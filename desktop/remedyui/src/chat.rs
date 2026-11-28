@@ -706,27 +706,6 @@ fn bubble_card(ui: &Ui, body: El, user: bool, system: bool) -> El {
         .child(body)
 }
 
-/// A quiet line in her reply: a run of steps, or the thought she is on. Hidden while empty.
-pub(crate) fn quiet_line(ui: &Ui, prefix: &'static str, text: impl Fn() -> String + 'static) -> El {
-    let colors = ui.theme().colors.clone();
-    let text = Rc::new(text);
-    let shown = text.clone();
-    let el = w::text(ui, "")
-        .text(move || {
-            let t = shown();
-            if t.is_empty() { String::new() } else { format!("{prefix}{t}") }
-        })
-        .style(tokens::typo(tokens::META).foreground(colors.muted))
-        .layout(|l| {
-            l.max_width = Length::Px(tokens::BUBBLE_MAX);
-            l.min_width = Length::Px(0.0);
-        });
-    let flag = el.clone();
-    el.bind(move || {
-        flag.clone().hidden(text().is_empty());
-    })
-}
-
 /// Her thinking inside the message: closed it is one line (the thought she is on, or
 /// "Thinking"), open it is all of it. `live` follows the thinking as it streams.
 pub(crate) fn thinking_row(ui: &Ui, thinking: impl Fn() -> String + 'static, live: bool) -> El {
@@ -907,15 +886,12 @@ fn saved_turn(ui: &Ui, studio: Studio, msg: &ChatMessage, name: &str) -> El {
         let thinking = msg.thinking.clone();
         cards = cards.child(thinking_row(ui, move || thinking.clone(), false));
     }
-    // What she said before a run of steps carries the time of the first of them (hover),
-    // and the steps follow as one quiet line.
+    // What she said before a run of steps carries the time of the first of them (hover).
+    // The steps themselves are in Coding / Actions: the chat is her thoughts and words.
     for (said, steps) in work::flow(&msg.steps) {
         if let Some(text) = said {
             let card = sealed_card(ui, studio.clone(), &text);
             cards = cards.child(with_time(ui, card, steps.first().and_then(|s| s.at)));
-        }
-        if let Some(line) = work::steps_line(&steps) {
-            cards = cards.child(quiet_line(ui, "▸ ", move || line.clone()));
         }
     }
     if show_body {
@@ -1018,32 +994,9 @@ fn live_turn(ui: &Ui, studio: Studio) -> El {
                     .nth(*i)
                     .and_then(|s| s.at)
             });
-            let i = *i;
-            let st_line = st_beat.clone();
-            w::column(&u_beat)
-                .gap(crate::tokens::space() * 2.0)
-                .layout(|l| l.width = Length::Percent(1.0))
-                .child(with_time(&u_beat, sealed_card(&u_beat, st_beat.clone(), beat), at))
-                .child(quiet_line(&u_beat, "▸ ", move || {
-                    work::flow(&st_line.live_steps.get())
-                        .into_iter()
-                        .filter(|(said, _)| said.is_some())
-                        .nth(i)
-                        .and_then(|(_, steps)| work::steps_line(&steps))
-                        .unwrap_or_default()
-                }))
+            with_time(&u_beat, sealed_card(&u_beat, st_beat.clone(), beat), at)
         },
     );
-    // Steps she ran before saying anything.
-    let st_lead = studio.clone();
-    let lead = quiet_line(ui, "▸ ", move || {
-        work::flow(&st_lead.live_steps.get())
-            .into_iter()
-            .next()
-            .filter(|(said, _)| said.is_none())
-            .and_then(|(_, steps)| work::steps_line(&steps))
-            .unwrap_or_default()
-    });
     let st_think = studio.clone();
     let thought = thinking_row(ui, move || st_think.live_thinking.get(), true);
     let react_id = studio
@@ -1090,7 +1043,6 @@ fn live_turn(ui: &Ui, studio: Studio) -> El {
         .gap(crate::tokens::space() * 2.0)
         .layout(|l| l.width = Length::Percent(1.0))
         .child(thought)
-        .child(lead)
         .child(sealed)
         .child(live);
     // Reactions close the message, after everything she has said so far.

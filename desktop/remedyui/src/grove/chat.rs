@@ -117,10 +117,9 @@ fn feed(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
             let g = body;
             move || {
                 let who = g.partner();
-                let (g_think, g_step, g_text) = (g.clone(), g.clone(), g.clone());
+                let (g_think, g_text) = (g.clone(), g.clone());
                 her_column(&ui, &who)
                     .child(crate::chat::thinking_row(&ui, move || g_think.thinking.get(), true))
-                    .child(crate::chat::quiet_line(&ui, "▸ ", move || g_step.process.get().last().cloned().unwrap_or_default()))
                     .child(w::text(&ui, "").selectable(true).text(move || {
                         let t = g_text.partial.get();
                         let quiet = g_text.thinking.get().trim().is_empty() && g_text.process.get().is_empty();
@@ -228,11 +227,7 @@ fn message_row(ui: &Ui, grove: &Grove, msg: &StoryMessage) -> El {
         bubble(ui, &who, user, move || plain_rich(&text))
     } else {
         let g = grove.clone();
-        let steps = tools_line(&msg.tool_calls);
         let mut col = her_column(ui, &who);
-        if let Some(line) = steps {
-            col = col.child(crate::chat::quiet_line(ui, "▸ ", move || line.clone()));
-        }
         if !text.trim().is_empty() {
             col = col.child(crate::depth::blocks(ui, &text, true, move |src| g.studio.depth.show_image(src)));
         }
@@ -292,25 +287,6 @@ fn her_column(ui: &Ui, who: &str) -> El {
             l.shrink = 1.0;
         })
         .child(w::text(ui, who.to_string()).variant("muted"))
-}
-
-/// The steps a saved reply ran, as one quiet line ("Bash ×3 · Read").
-fn tools_line(calls: &[logic::ToolCall]) -> Option<String> {
-    let mut order: Vec<(String, usize)> = Vec::new();
-    for call in calls {
-        let name = crate::work::short_tool(&call.name);
-        match order.iter_mut().find(|(n, _)| *n == name) {
-            Some((_, c)) => *c += 1,
-            None => order.push((name, 1)),
-        }
-    }
-    (!order.is_empty()).then(|| {
-        order
-            .iter()
-            .map(|(n, c)| if *c > 1 { format!("{n} ×{c}") } else { n.clone() })
-            .collect::<Vec<_>>()
-            .join(" · ")
-    })
 }
 
 fn plain_rich(text: &str) -> RichText {
