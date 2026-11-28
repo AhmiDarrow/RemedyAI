@@ -61,6 +61,17 @@ pub fn drawing_now() -> &'static str {
     }
 }
 
+/// What is drawing the main window, and why not the graphics card when it is not (the
+/// engine's reason: the error, and any backend this machine's record passes over).
+pub fn drawing_report() -> String {
+    let now = drawing_now();
+    let why = crate::settings::host().and_then(|a| a.graphics_problem());
+    match why {
+        Some(why) if now != "the graphics card" => format!("{now}. The graphics card is not used: {why}"),
+        _ => now.to_string(),
+    }
+}
+
 /// The renderer the windows start with, from the saved choice.
 pub fn renderer_choice(id: &str) -> remedy_ui::RendererChoice {
     match id {

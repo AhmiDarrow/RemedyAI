@@ -292,7 +292,7 @@ fn drawing(ui: &Ui) -> El {
             ui,
             format!(
                 "Graphics card is the fastest; it falls back to the processor if it fails. Automatic starts on the processor and moves when the window gets busy. Applies the next time Remedy starts. Drawing now with {}.",
-                crate::prefs::drawing_now()
+                crate::prefs::drawing_report()
             ),
         ))
 }

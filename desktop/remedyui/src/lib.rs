@@ -144,7 +144,7 @@ pub fn app(app: &App) {
         prefs::bind_main_window(window);
         // A renderer that failed falls back silently: say in the log what draws the window.
         let _ = ui.after(std::time::Duration::from_secs(5), || {
-            runtime::log_desktop(&format!("drawing with {}", prefs::drawing_now()));
+            runtime::log_desktop(&format!("drawing with {}", prefs::drawing_report()));
         });
         runtime::contain_unowned_binding_panics(ui);
         runtime::log_window_failures(ui);
