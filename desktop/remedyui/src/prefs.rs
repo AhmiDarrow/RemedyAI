@@ -65,7 +65,7 @@ pub fn drawing_now() -> &'static str {
 /// engine's reason: the error, and any backend this machine's record passes over).
 pub fn drawing_report() -> String {
     let now = drawing_now();
-    let why = crate::settings::prefs::host().and_then(|a| a.graphics_problem());
+    let why = crate::settings::host().and_then(|a| a.graphics_problem());
     match why {
         Some(why) if now != "the graphics card" => format!("{now}. The graphics card is not used: {why}"),
         _ => now.to_string(),
