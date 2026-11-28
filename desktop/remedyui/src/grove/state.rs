@@ -1177,7 +1177,7 @@ impl Grove {
         dialog.title = "Attach a file, receipt, or image".into();
         dialog.multiple = true;
         let g = self.clone();
-        app.file_dialog(None, dialog, move |paths| g.upload_paths(paths));
+        app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| g.upload_paths(paths));
     }
 
     pub(crate) fn upload_paths(&self, paths: Vec<PathBuf>) {

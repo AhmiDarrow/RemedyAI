@@ -1,6 +1,6 @@
 [package]
 name = "remedy-connect"
-version = "2.1.2"
+version = "2.1.3"
 edition = "2021"
 publish = false
 description = "RemedyConnect: Grove on a paired phone"
@@ -15,11 +15,11 @@ remedy-desktop = { path = "../../desktop/remedyui" }
 # Pairing, the device key, the encrypted tunnel and its loopback shim.
 remedy-connect-core = { path = "../core" }
 # The same RemedyUI the desktop is pinned to.
-remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "4516004e63e700e93a3f5683ab87090f43592f7c", features = ["net", "image"] }
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "c3650294cf393834a3605a04dd8788c2cf180595", features = ["net", "image"] }
 
 [dev-dependencies]
 serde_json = "1"
-remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "4516004e63e700e93a3f5683ab87090f43592f7c", features = ["headless", "devtools", "net", "image"] }
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "c3650294cf393834a3605a04dd8788c2cf180595", features = ["headless", "devtools", "net", "image"] }
 
 [profile.release]
 lto = "fat"
@@ -28,5 +28,5 @@ codegen-units = 1
 strip = true
 # Unwind, never abort: the engine contains a failing binding or handler at an
 # error boundary and the window carries on. Abort turned every such failure
-# into the app closing (before 2.1.2, changing the text size).
+# into the app closing (before 2.1.3, changing the text size).
 panic = "unwind"
