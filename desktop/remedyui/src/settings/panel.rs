@@ -332,3 +332,66 @@ fn footer(ui: &Ui, s: Settings) -> El {
             .disabled(move || s.saving.get() || s.phase.get() != "ready"),
         )
 }
+
+#[cfg(test)]
+mod scroll_probe {
+    use super::*;
+    use remedy_ui::testing::TestApp;
+    use std::time::Instant;
+
+    thread_local! {
+        static SCROLL: std::cell::RefCell<Option<El>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// How long a frame takes while the Settings page scrolls with Appearance open.
+    /// Run with --ignored --nocapture; it measures, it does not assert.
+    #[test]
+    #[ignore]
+    fn settings_scroll_probe() {
+        let mut app = TestApp::window(|ui, _| {
+            let s = super::super::install_preview(ui);
+            s.open_ids.set(vec!["you-agent".into(), "theme".into(), "voice".into()]);
+            let scroll = w::scroll(ui).child(sections::all(ui, s)).layout(|l| {
+                l.width = Length::Percent(1.0);
+                l.height = Length::Px(700.0);
+            });
+            SCROLL.with(|c| *c.borrow_mut() = Some(scroll.clone()));
+            ui.root().child(scroll);
+        });
+        app.frames(3);
+        let scroll = SCROLL.with(|c| c.borrow().clone()).expect("mounted");
+        let mut times = Vec::new();
+        for i in 0..60 {
+            scroll.scroll_to(remedy_ui::core::Vec2::new(0.0, i as f32 * 40.0));
+            let t = Instant::now();
+            app.frames(1);
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let avg = times.iter().sum::<f64>() / times.len() as f64;
+        println!("PROBE scroll frames: avg {avg:.2} ms, median {:.2} ms, worst {:.2} ms", times[30], times[59]);
+    }
+}
+
+#[cfg(test)]
+mod raster_probe {
+    use std::time::Instant;
+
+    /// Processor-renderer cost of a whole Settings frame (build, layout, paint, raster) at
+    /// a small window and at a large high-density one. Measures; does not assert.
+    #[test]
+    #[ignore]
+    fn settings_raster_probe() {
+        for (w, h, scale) in [(1100.0f32, 700.0f32, 1.0f32), (1706.0, 960.0, 1.5)] {
+            let mut p = remedy_ui::devtools::Preview::new("probe", crate::preview_appearance).sizes(&[(w, h)]);
+            p.scale = scale;
+            let v = p.variations().into_iter().next().expect("one variation");
+            let _ = p.render(&v);
+            let t = Instant::now();
+            for _ in 0..5 {
+                let _ = p.render(&v);
+            }
+            println!("PROBE raster {w}x{h} @{scale}: {:.1} ms a frame", t.elapsed().as_secs_f64() * 1000.0 / 5.0);
+        }
+    }
+}
