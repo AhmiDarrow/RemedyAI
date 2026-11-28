@@ -103,7 +103,7 @@ pub fn browse_folder(s: Settings) {
     let mut dialog = remedy_ui::host::FileDialog::default();
     dialog.title = "Choose a project folder".into();
     dialog.folders = true;
-    app.file_dialog(None, dialog, move |paths| {
+    app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| {
         if let Some(path) = paths.into_iter().next() {
             s.project_path.set(path.display().to_string());
             s.banner.set("Folder selected — click Save to load project and reload Remedy".into());
@@ -119,7 +119,7 @@ pub fn browse_default_workspace(s: Settings) {
     let mut dialog = remedy_ui::host::FileDialog::default();
     dialog.title = "Choose the default workspace folder".into();
     dialog.folders = true;
-    app.file_dialog(None, dialog, move |paths| {
+    app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| {
         if let Some(path) = paths.into_iter().next() {
             s.default_workspace.set(path.display().to_string());
             s.banner.set("Default workspace selected — click Save to keep this folder.".into());

@@ -16,7 +16,7 @@ pub fn attach(ui: &Ui, app: &App) {
     custom.enable_theme(ui.theme());
     let app = app.clone();
     custom.set_file_picker(move |dialog, done| {
-        app.file_dialog(None, dialog, move |paths| done(paths));
+        app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| done(paths));
     });
     custom.attach(ui);
     LIVE.with(|slot| *slot.borrow_mut() = Some(custom));

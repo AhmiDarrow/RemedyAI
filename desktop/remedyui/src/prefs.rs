@@ -52,6 +52,12 @@ pub fn bind_main_window(window: &remedy_ui::Window) {
     MAIN.with(|m| *m.borrow_mut() = Some(window.clone()));
 }
 
+/// The main window: a file dialog opens over it (modal, as Windows expects; without a
+/// parent the window kept taking input it could not answer and Windows closed it as hung).
+pub fn main_window() -> Option<remedy_ui::Window> {
+    MAIN.with(|m| m.borrow().clone())
+}
+
 /// What is drawing the main window now, in words.
 pub fn drawing_now() -> &'static str {
     match MAIN.with(|m| m.borrow().as_ref().and_then(|w| w.renderer())) {
