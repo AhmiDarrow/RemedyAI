@@ -4,7 +4,7 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
-## [2.1.2] - 2026-11-28
+## [2.1.3] - 2026-11-28
 
 ### Added
 - Connectors: Remedy can use MCP servers you add (GitHub and other services), by URL or as a command on this computer. Settings → Connections → Connectors adds, removes and reconnects them and shows each one's state and tools; `/connectors` lists them. A connector's tools wait for you in Auto unless you set that connector to run without asking, and a message from outside can never use one. Tokens are kept in the secret store. Built on the official MCP Go SDK.
@@ -42,7 +42,7 @@ All notable changes to Remedy are documented here.
 - Removed: a no-progress check that could not fire, `[execution]` settings nothing read, and `REMEDY_LOCAL_CTX` shrinking a cloud model's window.
 - Frontier-sized tool and context limits: tool results keep 100,000 characters (8,000 on a small local window), old tool output is trimmed from 75% of the model's real context window and the conversation compacted at 92% (Settings, Models, Memory harness), job logs can be paged with `jobs read`, grep lines go to 2,000 characters, and truncation notes say how much was cut and how to read the rest.
 - The runtime no longer contains any code to start, attach to or talk to a Python worker, and no installer builds or bundles one. Three settings that only the worker read are gone: the two learn timeouts and daily voice drift.
-- One version number, 2.1.2, for the desktop, the phone app, the runtime and the command line.
+- One version number, 2.1.3, for the desktop, the phone app, the runtime and the command line.
 - The `remedy` command line runs in the Go runtime. The pip package (`remedy-ai`) is gone: install with the installers from the releases page, or on a machine without a desktop with the install script (`scripts/install.sh`, `scripts/install.ps1`). `remedy-mcp` is now `remedy mcp serve`, and `remedy update` checks the release feed and says how to update.
 - Usage, Harness shows what the runtime measured for the session: context fill, the compaction budget, turns, tokens saved, tool and provider results. It no longer lists figures nothing produced (nudges, stuck rate, goals).
 - The Memory harness setting works: Auto trims and compacts at the two percentages you set, Off leaves a conversation whole until it no longer fits. Before, the setting was saved and never read. The Manual mode is gone; it did nothing.
@@ -52,6 +52,8 @@ All notable changes to Remedy are documented here.
 - The fade-in on finished parts of a reply, which moved and softened the text for a moment.
 
 ### Fixed
+- Choosing a background image (or a theme picture, a Grove attachment, a folder in Settings) no longer closes Remedy. The picker opened without a parent window, so Windows judged Remedy hung while it was up and closed it.
+- Remedy draws with the graphics card again after one slow frame. The engine counted a frame that finished slowly as a hung driver and drew with the processor for a day. When it does draw with the processor, it uses every core but one instead of one core (RemedyUI 1.2.0).
 - With any text size but Medium the app hung on "Starting Remedy". Building Grove reset the house theme, which dropped the chosen size; Settings put it back, which built Grove again, without end. A window whose look Settings set is now left alone.
 - Changing the text size (or the theme) closed the app, and with the new size saved it closed again at every start. Studio's actions pane built its list once and mounted that same list again after the pane was torn down, so it ran over state the teardown had dropped; the list is now built fresh each time. The desktop and phone release builds aborted on any such failure, so the error boundaries that contain it in tests never ran in the shipped app. Release builds now unwind (the packaging check refuses `panic = "abort"`), and a failure no boundary takes is logged with where it came from and stopped. The window carries on.
 - An interrupt (Ctrl+Enter) no longer loses the message. It was sent while the old turn was still winding down, the runtime refused it as busy, and the desktop reported it as delivered; the old turn was stopped and nothing answered. The new turn now starts when the old one has ended, a refusal is retried, and a message that still cannot be sent stays queued and says so. The runtime also reads the interrupt reason the desktop sends, so the stopped reply is marked as interrupted.

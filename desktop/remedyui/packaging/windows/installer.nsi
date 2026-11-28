@@ -38,7 +38,7 @@ SetCompressor /SOLID lzma
 CRCCheck on
 
 !ifndef VERSION
-  !define VERSION "2.1.2"
+  !define VERSION "2.1.3"
 !endif
 !ifndef PRODUCTNAME
   !define PRODUCTNAME "Remedy Desktop"
