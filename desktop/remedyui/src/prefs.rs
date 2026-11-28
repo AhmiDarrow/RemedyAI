@@ -30,14 +30,35 @@ pub struct DesktopPrefs {
     /// empty for the machine's default.
     #[serde(default)]
     pub terminal_shell: String,
-    /// What draws the windows: "auto" (the CPU, moving to the graphics card when frames
-    /// get slow), "gpu" or "cpu". Read at start.
-    #[serde(default = "auto_renderer")]
+    /// What draws the windows: "gpu" (the graphics card, the processor if it fails),
+    /// "auto" (the processor, moving to the graphics card when frames get slow) or "cpu".
+    /// Read at start.
+    #[serde(default = "gpu_renderer")]
     pub renderer: String,
 }
 
-fn auto_renderer() -> String {
-    "auto".into()
+/// The graphics card by default: a full frame of the window drawn on the processor took
+/// about 90 ms at 2560x1440, so scrolling could not keep up.
+fn gpu_renderer() -> String {
+    "gpu".into()
+}
+
+thread_local! {
+    static MAIN: std::cell::RefCell<Option<remedy_ui::Window>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The main window, for saying what draws it.
+pub fn bind_main_window(window: &remedy_ui::Window) {
+    MAIN.with(|m| *m.borrow_mut() = Some(window.clone()));
+}
+
+/// What is drawing the main window now, in words.
+pub fn drawing_now() -> &'static str {
+    match MAIN.with(|m| m.borrow().as_ref().and_then(|w| w.renderer())) {
+        Some(remedy_ui::RendererKind::Gpu) => "the graphics card",
+        Some(remedy_ui::RendererKind::Cpu) => "the processor",
+        _ => "not known yet",
+    }
 }
 
 /// The renderer the windows start with, from the saved choice.
@@ -45,7 +66,8 @@ pub fn renderer_choice(id: &str) -> remedy_ui::RendererChoice {
     match id {
         "gpu" => remedy_ui::RendererChoice::Gpu,
         "cpu" => remedy_ui::RendererChoice::Cpu,
-        _ => remedy_ui::RendererChoice::Auto,
+        "auto" => remedy_ui::RendererChoice::Auto,
+        _ => remedy_ui::RendererChoice::Gpu,
     }
 }
 
@@ -53,8 +75,8 @@ pub fn renderer_choice(id: &str) -> remedy_ui::RendererChoice {
 pub fn save_renderer(id: &str) {
     let mut prefs = DesktopPrefs::load();
     prefs.renderer = match id {
-        "gpu" | "cpu" => id.to_string(),
-        _ => "auto".into(),
+        "auto" | "cpu" => id.to_string(),
+        _ => "gpu".into(),
     };
     prefs.save();
 }
@@ -83,7 +105,7 @@ impl Default for DesktopPrefs {
             font_scale: "md".into(),
             launch_at_login: false,
             terminal_shell: String::new(),
-            renderer: "auto".into(),
+            renderer: "gpu".into(),
         }
     }
 }

@@ -285,11 +285,14 @@ fn drawing(ui: &Ui) -> El {
         .child(bits::choice(
             ui,
             "Drawing",
-            &[("auto", "Automatic"), ("gpu", "Graphics card"), ("cpu", "Processor")],
+            &[("gpu", "Graphics card"), ("auto", "Automatic"), ("cpu", "Processor")],
             choice,
         ))
         .child(form::hint(
             ui,
-            "Automatic starts on the processor and moves to the graphics card when the window gets busy. Applies the next time Remedy starts.",
+            format!(
+                "Graphics card is the fastest; it falls back to the processor if it fails. Automatic starts on the processor and moves when the window gets busy. Applies the next time Remedy starts. Drawing now with {}.",
+                crate::prefs::drawing_now()
+            ),
         ))
 }
