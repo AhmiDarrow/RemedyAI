@@ -3644,7 +3644,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "remedy-ui-core",
  "remedy-ui-engine",
@@ -3662,7 +3662,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-bridge-web"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "js-sys",
  "remedy-ui-core",
@@ -3674,7 +3674,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-core"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "accesskit",
  "cpu-time",
@@ -3692,7 +3692,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-engine"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "ash",
  "fluent-bundle",
@@ -3718,12 +3718,12 @@ dependencies = [
 [[package]]
 name = "remedy-ui-fonts"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 
 [[package]]
 name = "remedy-ui-fonts-cjk"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "remedy-ui-fonts",
 ]
@@ -3731,7 +3731,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-macros"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -3742,7 +3742,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-media"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "image",
  "js-sys",
@@ -3758,7 +3758,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-media-playback"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "js-sys",
  "libloading",
@@ -3782,7 +3782,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-platform"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "accesskit_android",
  "accesskit_winit",
@@ -3837,7 +3837,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-text"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "fontique",
  "icu_normalizer",
@@ -3858,7 +3858,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-widgets"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",
@@ -3886,7 +3886,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-widgets-term"
 version = "1.2.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "base64 0.23.1",
  "remedy-ui-core",
@@ -3899,7 +3899,7 @@ dependencies = [
 [[package]]
 name = "remedy-vello-cpu"
 version = "0.4.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=c3650294cf393834a3605a04dd8788c2cf180595#c3650294cf393834a3605a04dd8788c2cf180595"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=7d7988145f4904a8a95184e001a293c6477391e4#7d7988145f4904a8a95184e001a293c6477391e4"
 dependencies = [
  "bytemuck",
  "crossbeam-channel",
