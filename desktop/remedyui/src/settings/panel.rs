@@ -360,13 +360,27 @@ mod scroll_probe {
         });
         app.frames(3);
         let scroll = SCROLL.with(|c| c.borrow().clone()).expect("mounted");
+        let ui = app.ui().expect("window");
         let mut times = Vec::new();
+        let (mut restyled, mut laid_out, mut repainted, mut layers) = (0usize, 0usize, 0usize, 0usize);
         for i in 0..60 {
             scroll.scroll_to(remedy_ui::core::Vec2::new(0.0, i as f32 * 40.0));
             let t = Instant::now();
             app.frames(1);
             times.push(t.elapsed().as_secs_f64() * 1000.0);
+            let st = ui.last_frame_stats();
+            restyled += st.restyled;
+            laid_out += st.laid_out;
+            repainted += st.repainted.len();
+            layers += usize::from(st.layers);
         }
+        println!(
+            "PROBE per scroll frame: restyled {:.0}, laid out {:.0}, repainted {:.0}, layers rebuilt {}/60",
+            restyled as f64 / 60.0,
+            laid_out as f64 / 60.0,
+            repainted as f64 / 60.0,
+            layers
+        );
         times.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let avg = times.iter().sum::<f64>() / times.len() as f64;
         println!("PROBE scroll frames: avg {avg:.2} ms, median {:.2} ms, worst {:.2} ms", times[30], times[59]);
