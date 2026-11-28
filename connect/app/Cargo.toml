@@ -15,11 +15,11 @@ remedy-desktop = { path = "../../desktop/remedyui" }
 # Pairing, the device key, the encrypted tunnel and its loopback shim.
 remedy-connect-core = { path = "../core" }
 # The same RemedyUI the desktop is pinned to.
-remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "c3650294cf393834a3605a04dd8788c2cf180595", features = ["net", "image"] }
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "7d7988145f4904a8a95184e001a293c6477391e4", features = ["net", "image"] }
 
 [dev-dependencies]
 serde_json = "1"
-remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "c3650294cf393834a3605a04dd8788c2cf180595", features = ["headless", "devtools", "net", "image"] }
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "7d7988145f4904a8a95184e001a293c6477391e4", features = ["headless", "devtools", "net", "image"] }
 
 [profile.release]
 lto = "fat"
