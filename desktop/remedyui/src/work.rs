@@ -882,40 +882,6 @@ pub fn flow(steps: &[WorkStep]) -> Vec<(Option<String>, Vec<WorkStep>)> {
     out
 }
 
-/// One quiet line for a run of her steps, as the chat shows it between what she says:
-/// what is running now, or what she ran ("Bash ×3 · Read · 1 failed").
-pub fn steps_line(steps: &[WorkStep]) -> Option<String> {
-    if steps.is_empty() {
-        return None;
-    }
-    if let Some(now) = steps.iter().rev().find(|s| s.status == StepStatus::Running) {
-        let what = step_inline_summary(&now.name, now.args_text.as_deref(), None, None).unwrap_or_default();
-        return Some(if what.is_empty() {
-            format!("Running {}…", short_tool(&now.name))
-        } else {
-            one_line(&format!("Running {}: {what}", short_tool(&now.name)), 140)
-        });
-    }
-    let mut order: Vec<(String, usize)> = Vec::new();
-    for step in steps {
-        let name = short_tool(&step.name);
-        match order.iter_mut().find(|(n, _)| *n == name) {
-            Some((_, count)) => *count += 1,
-            None => order.push((name, 1)),
-        }
-    }
-    let mut line = order
-        .iter()
-        .map(|(n, c)| if *c > 1 { format!("{n} ×{c}") } else { n.clone() })
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let failed = steps.iter().filter(|s| s.status == StepStatus::Error).count();
-    if failed > 0 {
-        line.push_str(&format!(" · {failed} failed"));
-    }
-    Some(line)
-}
-
 /// The thought she is on: the last paragraph of her thinking, on one line.
 pub fn latest_thought(thinking: &str) -> Option<String> {
     let last = thinking.trim().rsplit("\n\n").map(str::trim).find(|p| !p.is_empty())?;
@@ -938,12 +904,6 @@ mod tests {
         let flowed = flow(&[lead, a, b, c]);
         let shape: Vec<(Option<&str>, usize)> = flowed.iter().map(|(w, s)| (w.as_deref(), s.len())).collect();
         assert_eq!(shape, vec![(None, 1), (Some("Building it first."), 2), (Some("Now the config."), 1)]);
-        assert_eq!(steps_line(&flowed[1].1).as_deref(), Some("Bash ×2"));
-        assert_eq!(steps_line(&flowed[2].1).as_deref(), Some("Read file · 1 failed"));
-        let mut running = WorkStep::done("4", "bash");
-        running.status = StepStatus::Running;
-        running.args_text = Some(r#"{"command":"cargo build"}"#.into());
-        assert_eq!(steps_line(&[running]).as_deref(), Some("Running Bash: cargo build"));
         assert_eq!(latest_thought("First idea.\n\nChecking the frame size now.").as_deref(), Some("Checking the frame size now."));
     }
 
