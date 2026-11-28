@@ -170,7 +170,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54dae3d1d7b8956f3506c4e999a74e77f932a59153ccf38ab8cf96db74bb9dc0"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -4980,7 +4979,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "remedy-ui-core",
  "remedy-ui-engine",
@@ -4998,7 +4997,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-bridge-web"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "js-sys",
  "remedy-ui-core",
@@ -5010,7 +5009,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-core"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "accesskit",
  "cpu-time",
@@ -5028,7 +5027,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-engine"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "ash",
  "fluent-bundle",
@@ -5054,12 +5053,12 @@ dependencies = [
 [[package]]
 name = "remedy-ui-fonts"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 
 [[package]]
 name = "remedy-ui-fonts-cjk"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "remedy-ui-fonts",
 ]
@@ -5067,7 +5066,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-macros"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -5078,7 +5077,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-media"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "image",
  "js-sys",
@@ -5094,7 +5093,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-media-playback"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "js-sys",
  "libloading",
@@ -5118,7 +5117,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-platform"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "accesskit_android",
  "accesskit_winit",
@@ -5173,7 +5172,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-text"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "fontique",
  "icu_normalizer",
@@ -5194,7 +5193,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-widgets"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",
@@ -5222,7 +5221,7 @@ dependencies = [
 [[package]]
 name = "remedy-ui-widgets-term"
 version = "1.1.2"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "base64 0.23.1",
  "remedy-ui-core",
@@ -5235,7 +5234,7 @@ dependencies = [
 [[package]]
 name = "remedy-vello-cpu"
 version = "0.4.0"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=bca83066a153f7cbb8c7867c19f2a9062b7fc0c0#bca83066a153f7cbb8c7867c19f2a9062b7fc0c0"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=4516004e63e700e93a3f5683ab87090f43592f7c#4516004e63e700e93a3f5683ab87090f43592f7c"
 dependencies = [
  "bytemuck",
  "fearless_simd",
@@ -6126,7 +6125,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
