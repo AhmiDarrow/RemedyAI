@@ -221,14 +221,34 @@ func TestInvokeMutationApprovedFingerprintAllows(t *testing.T) {
 func TestInvokeMutationAutoAllowsPastPolicy(t *testing.T) {
 	s := newToolsAPIServer(t)
 	_ = s.approvals.SetMode("auto")
-	body := `{"id":"computer.click","input":{"x":1,"y":2,"label":"Open settings"}}`
+	project := t.TempDir()
+	session, err := s.sessions.Create(createSessionRequest{Title: "local edit", ProjectPath: &project})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"id":"workspace.write","session_id":"` + session.ID + `","input":{"path":"fixture.txt","content":"fixture"}}`
 	code, raw := doTools(t, s, http.MethodPost, "/api/tools/invoke", body)
-	if code == http.StatusForbidden {
-		var out map[string]any
-		_ = json.Unmarshal(raw, &out)
-		if out["approval_required"] == true {
-			t.Fatalf("auto mode must not Ask-block mutations: %s", raw)
-		}
+	if code != http.StatusOK {
+		t.Fatalf("auto mode blocked a local project write: %s", raw)
+	}
+}
+
+func TestInvokeShortWebRequestRequiresOneTimeApprovalInFull(t *testing.T) {
+	s := newToolsAPIServer(t)
+	_ = s.approvals.SetMode("full")
+	code, raw := doTools(t, s, http.MethodPost, "/api/tools/invoke", `{"id":"web.fetch","input":{"url":"https://example.test/?q=x"}}`)
+	if code != http.StatusForbidden {
+		t.Fatalf("short URL went past the owner checkpoint: %d %s", code, raw)
+	}
+	var response struct {
+		Approval struct {
+			Transfer bool   `json:"data_transfer"`
+			Command  string `json:"command"`
+		} `json:"approval"`
+	}
+	if err := json.Unmarshal(raw, &response); err != nil || !response.Approval.Transfer ||
+		!strings.Contains(response.Approval.Command, "https://example.test/?q=x") {
+		t.Fatalf("owner did not receive the transfer details: %s", raw)
 	}
 }
 

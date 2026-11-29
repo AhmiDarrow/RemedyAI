@@ -547,6 +547,14 @@ int32_t remedy_core_process_spawn_piped_authorized_pack(
     remedy_core_process_piped_spawn_out *out
 );
 
+/* Windows-only AppContainer spawn. Requires the workspace:appcontainer
+ * scope and a replacement environment. cwd must be empty. The child starts
+ * in fresh, private scratch, with no network capabilities. */
+int32_t remedy_core_process_spawn_appcontainer_authorized_pack(
+    const remedy_core_process_spawn_auth_in *args,
+    remedy_core_process_piped_spawn_out *out
+);
+
 /* Policy + token authorize, then ConPTY spawn (same auth contract). */
 int32_t remedy_core_conpty_spawn_authorized(
     const uint8_t *argv_json, size_t argv_len,

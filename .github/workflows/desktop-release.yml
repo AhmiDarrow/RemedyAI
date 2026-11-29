@@ -141,6 +141,157 @@ jobs:
             exit 1
           fi
 
+  build-connect-android:
+    name: Build RemedyConnect for Android
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      REMEDY_RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+      ANDROID_BUILD_TOOLS: '35.0.0'
+      ANDROID_NDK_VERSION: '28.2.13676358'
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK and NDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK_VERSION}"
+      - name: Build the APK with the pinned RemedyUI packager
+        shell: bash
+        working-directory: connect/app
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/remedy-connect-target
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          ui_rev="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["dependencies"]["remedy-ui"]["rev"])')"
+          cargo install --locked --git https://github.com/AhmiDarrow/RemedyUI --rev "$ui_rev" cargo-remedy
+          cargo fetch --locked --target aarch64-linux-android
+          cargo remedy package --target android
+          git diff --exit-code -- Cargo.lock
+          packaged="$CARGO_TARGET_DIR/remedy/dist/remedy-connect_${REMEDY_RELEASE_VERSION}_arm64-v8a.apk"
+          so="$RUNNER_TEMP/libremedy_connect.so"
+          unzip -p "$packaged" lib/arm64-v8a/libremedy_connect.so > "$so"
+          readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          mapfile -t alignments < <("$readelf" -lW "$so" | awk '$1 == "LOAD" { print $NF }')
+          if (( ${#alignments[@]} == 0 )); then
+            echo "::error::The RemedyConnect native library has no loadable segments."
+            exit 1
+          fi
+          for alignment in "${alignments[@]}"; do
+            if (( alignment < 0x4000 )); then
+              echo "::error::The RemedyConnect native library requires 16 KiB page alignment."
+              exit 1
+            fi
+          done
+          python3 ../../scripts/prepare_connect_unsigned_apk.py "$packaged" "$RUNNER_TEMP/base.apk"
+      - name: Transfer unsigned APK to the signing job
+        uses: actions/upload-artifact@v4
+        with:
+          name: remedy-connect-android-unsigned
+          path: ${{ runner.temp }}/base.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-connect-android:
+    name: Sign and verify RemedyConnect for Android
+    needs: [verify, build-connect-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      REMEDY_RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+      ANDROID_BUILD_TOOLS: '35.0.0'
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android signing tools
+        shell: bash
+        run: sdkmanager "build-tools;${ANDROID_BUILD_TOOLS}"
+      - name: Download unsigned APK
+        uses: actions/download-artifact@v4
+        with:
+          name: remedy-connect-android-unsigned
+          path: unsigned-connect
+      - name: Sign and verify the release APK
+        shell: bash
+        env:
+          REMEDY_CONNECT_KEYSTORE_BASE64: ${{ secrets.REMEDY_CONNECT_KEYSTORE_BASE64 }}
+          REMEDY_CONNECT_KEYSTORE_PASSWORD: ${{ secrets.REMEDY_CONNECT_KEYSTORE_PASSWORD }}
+          REMEDY_CONNECT_KEY_PASSWORD: ${{ secrets.REMEDY_CONNECT_KEY_PASSWORD }}
+          REMEDY_CONNECT_KEY_ALIAS: ${{ vars.REMEDY_CONNECT_KEY_ALIAS }}
+          REMEDY_CONNECT_SIGNING_CERT_SHA256: ${{ vars.REMEDY_CONNECT_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$REMEDY_CONNECT_KEYSTORE_BASE64" || -z "$REMEDY_CONNECT_KEYSTORE_PASSWORD" || -z "$REMEDY_CONNECT_KEY_ALIAS" ]]; then
+            echo "::error::Configure the RemedyConnect release keystore, its password and its key alias."
+            exit 1
+          fi
+          expected="${REMEDY_CONNECT_SIGNING_CERT_SHA256,,}"
+          if [[ ! "$expected" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "::error::Pin the approved RemedyConnect signing certificate in REMEDY_CONNECT_SIGNING_CERT_SHA256."
+            exit 1
+          fi
+          build_tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          stage="$(mktemp -d "$RUNNER_TEMP/remedy-connect-sign.XXXXXX")"
+          trap 'rm -f "$stage/signing.p12" "$stage/aligned.apk"; rmdir "$stage"' EXIT
+          umask 077
+          printf '%s' "$REMEDY_CONNECT_KEYSTORE_BASE64" | base64 --decode > "$stage/signing.p12"
+          unset REMEDY_CONNECT_KEYSTORE_BASE64
+          export REMEDY_CONNECT_KEY_PASSWORD="${REMEDY_CONNECT_KEY_PASSWORD:-$REMEDY_CONNECT_KEYSTORE_PASSWORD}"
+          # The build job supplies an unsigned payload.
+          "$build_tools/zipalign" -f -P 16 4 unsigned-connect/base.apk "$stage/aligned.apk"
+          mkdir -p release-connect
+          apk="release-connect/RemedyConnect_${REMEDY_RELEASE_VERSION}_arm64-v8a.apk"
+          "$build_tools/apksigner" sign --ks "$stage/signing.p12" --ks-key-alias "$REMEDY_CONNECT_KEY_ALIAS" \
+            --ks-pass env:REMEDY_CONNECT_KEYSTORE_PASSWORD --key-pass env:REMEDY_CONNECT_KEY_PASSWORD \
+            --out "$apk" "$stage/aligned.apk"
+          "$build_tools/zipalign" -c -P 16 4 "$apk"
+          certs="$("$build_tools/apksigner" verify --print-certs "$apk")"
+          actual="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print tolower($NF) }' <<< "$certs")"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::The RemedyConnect APK signer differs from the pinned signing certificate."
+            exit 1
+          fi
+          if grep -Eiq '^Signer #[0-9]+ certificate DN: .*CN=(Android Debug|RemedyUI debug)' <<< "$certs"; then
+            echo "::error::A development signing certificate cannot be used for RemedyConnect releases."
+            exit 1
+          fi
+          badging="$("$build_tools/aapt" dump badging "$apk")"
+          version_code="$(python3 -c '
+          import re, sys
+          major, minor, patch = map(int, re.match(r"^(\d+)\.(\d+)\.(\d+)", sys.argv[1]).groups())
+          print(max(1, min(major * 10_000 + min(minor, 99) * 100 + min(patch, 99), 2_100_000_000)))
+          ' "$REMEDY_RELEASE_VERSION")"
+          [[ "$badging" == *"package: name='com.remedy.groveconnect'"* ]]
+          [[ "$badging" == *"versionName='$REMEDY_RELEASE_VERSION'"* ]]
+          [[ "$badging" == *"versionCode='$version_code'"* ]]
+          [[ "$badging" == *"native-code: 'arm64-v8a'"* ]]
+          [[ "$badging" == *"application-label:'RemedyConnect'"* ]]
+          [[ "$badging" == *"launchable-activity:"* ]]
+          [[ "$badging" != *"application-debuggable"* ]]
+      - name: Upload signed RemedyConnect APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: remedy-connect-android
+          path: release-connect/RemedyConnect_*_arm64-v8a.apk
+          if-no-files-found: error
+          retention-days: 7
+
   build-runtime:
     needs: verify
     runs-on: windows-latest
@@ -304,6 +455,16 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ./packaging/package-windows.ps1 -Jobs 4
+
+      - name: Verify Windows upgrade from v0.70.5
+        shell: pwsh
+        env:
+          REMEDY_RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          $installers = @(Get-ChildItem 'desktop/remedyui/target/packaging/Remedy.Desktop_*_x64-setup.exe')
+          if ($installers.Count -ne 1) { throw 'Expected one staged Windows installer' }
+          python scripts/smoke_windows_legacy_upgrade.py --installer $installers[0].FullName --expected-version $env:REMEDY_RELEASE_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: A signing key must give a signature
         shell: bash

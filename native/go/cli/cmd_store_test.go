@@ -174,7 +174,7 @@ func TestCLIStoreVacuumSaysWhatItReclaimed(t *testing.T) {
 func TestCLIStoreBackupNamesTheFileItWrote(t *testing.T) {
 	home := t.TempDir()
 	storeSeed(t, home, httpapi.NewCLIMemoryEntry("note", "something", "body", nil, 0.5))
-	out, _, code := storeRun(t, home, "memory", "backup")
+	out, _, code := storeRun(t, home, "memory", "backup", "--plaintext")
 	m := regexp.MustCompile(`Backup created: (.+memory_backup_\d{8}_\d{6}\.db)`).FindStringSubmatch(out)
 	if code != 0 || m == nil {
 		t.Fatalf("code=%d out=%q", code, out)

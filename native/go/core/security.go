@@ -179,6 +179,18 @@ func IssueProcessSpawnToken(
 	replaceEnv bool,
 	ownerCheckpoint bool,
 ) ([]byte, uint64, error) {
+	return issueProcessSpawnToken(argv, env, replaceEnv, ownerCheckpoint, DefaultSpawnScope)
+}
+
+const appContainerSpawnScope = "workspace:appcontainer"
+
+// IssueAppContainerSpawnToken signs authorization for the isolated entry
+// point only, with a replacement environment.
+func IssueAppContainerSpawnToken(argv []string, env map[string]string) ([]byte, uint64, error) {
+	return issueProcessSpawnToken(argv, env, true, false, appContainerSpawnScope)
+}
+
+func issueProcessSpawnToken(argv []string, env map[string]string, replaceEnv, ownerCheckpoint bool, scope string) ([]byte, uint64, error) {
 	digest, err := PolicyHashSpawn(argv, env, replaceEnv)
 	if err != nil {
 		return nil, 0, err
@@ -194,7 +206,7 @@ func IssueProcessSpawnToken(
 	}
 	token, err := CapabilityIssue(
 		digest, rights,
-		DefaultSpawnSubject, DefaultSpawnScope,
+		DefaultSpawnSubject, scope,
 		now, now+TokenLifetimeMS, nonce,
 	)
 	if err != nil {

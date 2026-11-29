@@ -221,7 +221,7 @@ fn explain_block(ui: &Ui, grove: Grove) -> El {
         ui,
         move || {
             let id = g.explain_id.get();
-            g.current_decision().is_some_and(|d| id.as_deref() == Some(d.id.as_str()))
+            g.current_decision().is_some_and(|d| d.data_transfer || id.as_deref() == Some(d.id.as_str()))
         },
         {
             let ui = ui.clone();
@@ -244,7 +244,13 @@ fn explain_block(ui: &Ui, grove: Grove) -> El {
                         }
                     }
                 }
-                col
+                if d.data_transfer {
+                    w::scroll(&ui)
+                        .layout(|l| l.max_height = Length::Px(125.0))
+                        .child(col)
+                } else {
+                    col
+                }
             }
         },
     )

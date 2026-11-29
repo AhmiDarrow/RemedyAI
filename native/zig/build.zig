@@ -10,6 +10,8 @@ fn linkHostLibraries(module: *std.Build.Module, target: std.Build.ResolvedTarget
             module.linkSystemLibrary("shcore", .{});
             module.linkSystemLibrary("shell32", .{});
             module.linkSystemLibrary("kernel32", .{});
+            module.linkSystemLibrary("advapi32", .{});
+            module.linkSystemLibrary("userenv", .{});
             module.linkSystemLibrary("ole32", .{});
             module.linkSystemLibrary("oleaut32", .{});
             module.linkSystemLibrary("UIAutomationCore", .{});

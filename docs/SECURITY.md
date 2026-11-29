@@ -21,9 +21,9 @@ A turn from outside asks before every change, whatever the approval mode, never 
 
 - **Ask**: changes wait for your yes.
 - **Auto**: routine work inside your project runs without asking. The safeguards below still ask, and so does handing a mission to another coding agent (delegate), because that agent's own commands and web fetches are outside Remedy's checks.
-- **Full**: everything runs without asking. Use it knowingly.
+- **Full**: routine actions run without asking. Owner checkpoints still apply.
 
-In every mode these always need your approval on a card, for that exact action: sending mail or a message, payments, entering credentials, a sensitive settings change (model provider and address, keys, approval mode, access scope, project folder, privacy, phone access, the safeguards on this page).
+In every mode, the owner must approve payments, credentials, sending mail or messages, sensitive settings, unsandboxed commands, external helpers, and data-carrying web and connector tools. The card shows the request and the destination Remedy can identify. Browser controls can submit data that is already present in the page.
 
 Approving **Just this once** covers the one call you were shown. An approval is tied to the whole request, not to the part that fits on the card.
 
@@ -31,38 +31,13 @@ Approving **Just this once** covers the one call you were shown. An approval is 
 
 Each of these only ever adds a question. None of them lets through what the approval mode would have stopped. You change them in Settings → Security & power → Safeguards (desktop) or Settings → Advanced → Safeguards (web UI), or in `config.toml`. Remedy cannot change them by herself, and a paired phone cannot change them.
 
-### Shell commands in Auto: `shell_in_auto`
+### Shell commands and external helpers
 
-| Value | What happens in Auto mode |
-|---|---|
-| `guard` (default) | A plain command inside your project runs. A command waits for you when it names a place keys are kept (also through a wildcard or `{a,b}` list, or by starting in such a folder), reaches outside the folders the conversation may write, contacts a network address or runs a network program (`curl`, `wget`, `ssh`, `nc`, ...), or is built while it runs (variables, `$(...)`, encoded PowerShell, `python -c`, piping into a shell). |
-| `ask` | Every shell command waits for you. |
-| `allow` | No shell command waits. This is how Remedy behaved before 2.1.3. |
+The Windows scratch sandbox can run commands with no network or project access. A command that needs the real project, a host toolchain, WSL, or a coding helper requires one-time approval. The legacy `shell_in_auto` option cannot waive that checkpoint. Built-in file editing in the selected project keeps its existing Ask and Auto behavior.
 
-Why it exists: the write jail checks where a program is started and with which arguments, but a shell command is one piece of text, and text can be written so the jail cannot read it.
+### Approval for web requests
 
-What it does not cover:
-
-- It reads the text of the command. A script or program the command starts can do things its name does not say. This is a filter, not a sandbox.
-- **Full** mode and `allow` skip it.
-- Expect extra questions in Auto for commands that use shell variables or fetch from the network. Approve one **for this session** and the same command stops asking.
-
-### Web pages that could carry data out: `web_fetch_guard`
-
-| Value | What happens |
-|---|---|
-| `payload` (default) | Fetching an ordinary page needs no approval. A fetch waits for you when its address has room to carry data: more than 256 characters after the `?` or `#`, one path step longer than 96 characters, or a path longer than 512 characters in all. |
-| `ask` | Every fetch waits for you. |
-| `off` | No fetch waits. |
-
-Why it exists: reading a page is harmless, but an address can also be used to send something. A hidden instruction could have Remedy read a file and then "fetch" an address with the file's contents in it.
-
-What it does not cover:
-
-- Small amounts of data can still leave in several short addresses.
-- **Full** approval mode does not ask (a turn from outside still does).
-- Web search queries are sent to the search provider you configured.
-- Fetches to this PC, your home network and cloud metadata addresses are always refused; that is separate and has no off switch.
+An address or search query can send data even when it is short. Model-initiated web requests and browser actions that can submit text or page contents need one-time approval in every mode. This checkpoint takes priority over the legacy `web_fetch_guard` option. Web search goes to the configured search provider. Fetching this PC, the home network, and cloud metadata addresses is always refused.
 
 ### What people on your messenger allow lists may read: `messenger_tools`
 
@@ -91,10 +66,10 @@ acts as you on an outside service, with whatever its token allows.
 
 | Value | What happens in Auto mode |
 |---|---|
-| `ask` (default) | Each use of that connector's tools waits for you. Approve one **for this session** and the same call stops asking. |
-| `auto` | That connector's tools run like Remedy's own. |
+| `ask` (default) | Connector tools require explicit approval. |
+| `auto` | Routine connector actions follow the current approval mode. |
 
-In Ask mode every use waits; in Full mode none does.
+Model-initiated connector calls also pass the one-time data-sharing checkpoint in every mode. The connector's approval option cannot waive that checkpoint.
 
 What does not depend on the setting:
 
@@ -117,6 +92,7 @@ Default `128`. A request that says it is larger is refused with HTTP 413; one th
 
 - **Remedy's own secrets** (`.remedy/auth`): file tools never open them and searches never walk into them, including when your project folder is your home folder, in full access scope, and through Windows short names and alternate spellings.
 - **Other assistant profiles**: Remedy's built-in file tools skip account-level Codex and Claude profiles, including custom locations configured with `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. To share a chat, choose a text or Markdown export with **Import Session**. Shell commands and external programs still run with their own operating-system permissions.
+- **Local database files**: Built-in file tools block the standard saved-chat and memory database, its SQLite sidecars, its backups, and the attachment store. Use the conversation, memory, or explicit export controls to work with that data.
 - **The local API** listens on `127.0.0.1` only, needs a token, and refuses token requests from other web sites. The RemedyUI desktop checks it is talking to Remedy's own runtime before sending the token; the Tauri desktop does not make that check yet, so a program that takes the API port before Remedy starts could receive the token from it.
 - **Phone**: a new phone can be paired only from this PC or the home network. Removing a phone cuts it off on every path. A phone cannot change the model address, approval mode, access scope, project folder or the safeguards.
 - **Downloads Remedy makes herself** (voice and listening models) are checked against pinned checksums.
@@ -125,11 +101,17 @@ Default `128`. A request that says it is larger is refused with HTTP 413; one th
 
 We would rather you read these here than find them out.
 
-- **No operating-system sandbox.** Remedy's tools run as your user. The write jail and the shell safeguard decide by reading paths and command text. A program that Remedy starts is not confined once it runs.
-- **Full mode trusts the model completely.** A hidden instruction that gets past the model's own judgement can do anything your account can, except the always-approve actions listed above.
-- **Reading is not asked about for you.** In your own turns, read-only tools run without approval in every mode. If Remedy reads a page with a hidden instruction and then reads a private file, the remaining barrier to that file leaving the PC is the fetch safeguard and the approval on sending mail and messages.
+- **Windows scratch sandbox.** A command with `sandbox: true` runs in a fresh AppContainer with its own scratch directory and no network capability. Workspace files remain outside the container. Ordinary host shell commands and external coding helpers need one-time approval in every mode. Host commands still run as your user and can reach what that account can reach.
+- **Full mode permits routine actions automatically.** A hidden instruction can still steer local actions that fall outside the required owner checkpoints.
+- **Ordinary reads can happen without a prompt.** In your own turns, Remedy may read project files automatically. Outbound browser, web and connector actions that could disclose their contents still need one-time approval. Model providers receive the context needed to answer your request.
 - **Other programs running as you** can read Remedy's profile with your account's file permissions. The native runtime stores saved chats and memory in unencrypted SQLite. The legacy `memory_encrypt` option does not encrypt them.
 - **A messenger sender, once you set `messenger_tools` to `all`,** can read whatever Remedy can.
+
+## Encrypted database backups
+
+Run `remedy memory backup` for a passphrase-protected snapshot of saved chats and memory. It uses SQLite's online backup API and writes encrypted output without a plaintext staging file. The snapshot size limit is 256 MiB. Attachments and other profile files live separately.
+
+Run `remedy memory recover <backup.db.age> <new.db>` to recover to a new plaintext SQLite file. Recovery checks the entire encrypted file before writing and refuses to overwrite an existing file. Keep the passphrase separately from the backup. For existing scripts that explicitly need the legacy format, `remedy memory backup --plaintext` writes an unencrypted snapshot.
 
 ## Reporting a problem
 

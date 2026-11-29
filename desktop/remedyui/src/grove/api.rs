@@ -237,6 +237,8 @@ pub struct Approval {
     pub summary: String,
     /// Money, password, or send.
     pub sensitive: bool,
+    /// Transfer or host-execution details should be visible before consent.
+    pub data_transfer: bool,
     /// Origin channel.
     pub origin: String,
     /// Legacy origin.
@@ -738,6 +740,7 @@ pub fn approvals(client: &Client) -> Result<Vec<Approval>, String> {
                 reason: str_of(&a, "reason"),
                 summary: str_of(&a, "summary"),
                 sensitive: bool_of(&a, "sensitive"),
+                data_transfer: bool_of(&a, "data_transfer"),
                 origin: str_of(&a, "origin"),
                 channel: str_of(&a, "channel"),
                 session_id: str_of(&a, "session_id"),

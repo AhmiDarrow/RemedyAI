@@ -146,6 +146,8 @@ pub struct Approval {
     pub session_id: String,
     pub tool: String,
     pub summary: String,
+    pub transfer_details: String,
+    pub sensitive: bool,
     pub blocking: bool,
     pub origin: String,
 }

@@ -36,6 +36,15 @@ PATHS = {
     "cargo_connect": ROOT / "connect" / "app" / "Cargo.toml",
     "go_api_version": ROOT / "native" / "go" / "httpapi" / "api.go",
 }
+LOCK_PACKAGES = {
+    PATHS["cargo_lock"]: ("app",),
+    PATHS["cargo_remedyui"].with_name("Cargo.lock"): ("remedy-desktop",),
+    PATHS["cargo_connect"].with_name("Cargo.lock"): ("remedy-connect", "remedy-desktop"),
+}
+
+
+def _lock_version_pattern(package: str) -> str:
+    return rf'(?m)^(name = "{re.escape(package)}"\nversion = ")([^"\n]+)(")'
 
 def _pyproject_version() -> str:
     text = PATHS["pyproject"].read_text(encoding="utf-8")
@@ -68,26 +77,14 @@ def _bump_package_lock(ver: str) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def _bump_cargo_lock(ver: str) -> None:
-    """Bump the local app package version in Cargo.lock (name = \"app\")."""
-    path = PATHS["cargo_lock"]
-    if not path.exists():
-        return
-    text = path.read_text(encoding="utf-8")
-    # Tauri crate name is "app" (Cargo.toml); no legacy remedy-desktop package.
-    marker = 'name = "app"\nversion = "'
-    idx = text.find(marker)
-    if idx < 0:
-        marker = 'name = "app"\r\nversion = "'
-        idx = text.find(marker)
-    if idx < 0:
-        return
-    start = idx + len(marker)
-    end = text.find('"', start)
-    if end < 0:
-        return
-    text = text[:start] + ver + text[end:]
-    path.write_text(text, encoding="utf-8")
+def _bump_cargo_locks(ver: str) -> None:
+    for path, packages in LOCK_PACKAGES.items():
+        text = path.read_text(encoding="utf-8")
+        for package in packages:
+            text, count = re.subn(_lock_version_pattern(package), rf'\g<1>{ver}\g<3>', text)
+            if count != 1:
+                raise SystemExit(f"Expected one {package!r} package in {path}")
+        path.write_text(text, encoding="utf-8")
 
 
 def _bump_tauri_conf(ver: str) -> None:
@@ -217,14 +214,11 @@ def _check_aligned(expected: str) -> int:
         cm = re.search(r'(?m)^version\s*=\s*"([^"]*)"', cargo)
         rows.append(("Cargo.toml", cm.group(1) if cm else "?"))
 
-    if PATHS["cargo_lock"].exists():
-        clock = PATHS["cargo_lock"].read_text(encoding="utf-8")
-        # Prefer the local app package entry.
-        am = re.search(
-            r'(?ms)name = "app"\s*\nversion = "([^"]*)"',
-            clock,
-        )
-        rows.append(("Cargo.lock (app)", am.group(1) if am else "?"))
+    for path, packages in LOCK_PACKAGES.items():
+        lock = path.read_text(encoding="utf-8") if path.is_file() else ""
+        for package in packages:
+            versions = re.findall(_lock_version_pattern(package), lock)
+            rows.append((f"{path.relative_to(ROOT)} ({package})", versions[0][1] if len(versions) == 1 else "?"))
 
     if PATHS["latest_json"].exists():
         latest = json.loads(PATHS["latest_json"].read_text(encoding="utf-8"))
@@ -292,8 +286,16 @@ def main():
     _bump_cargo_toml(new_ver)
     print("  Updated Cargo.toml (tauri, remedyui, connect)")
 
-    _bump_cargo_lock(new_ver)
-    print("  Updated Cargo.lock")
+    _bump_cargo_locks(new_ver)
+    print("  Updated Cargo locks")
+    api = PATHS["go_api_version"]
+    text, count = re.subn(
+        r'(?m)^const Version = "[^"\n]+"$', f'const Version = "{new_ver}"', api.read_text(encoding="utf-8")
+    )
+    if count != 1:
+        raise SystemExit(f"Expected one runtime version in {api}")
+    api.write_text(text, encoding="utf-8")
+    print("  Updated runtime version")
 
     _bump_latest_json(new_ver)
     print("  Updated scripts/latest.json")

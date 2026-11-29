@@ -31,6 +31,7 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -38,6 +39,7 @@ import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 OWNER = "AhmiDarrow"
@@ -63,6 +65,7 @@ WANT_MAIN = (
     r"_amd64\.deb$",
     r"_aarch64\.dmg$",
     r"_x64\.dmg$",
+    r"^RemedyConnect_.*_arm64-v8a\.apk$",
 )
 # Artifact name in the GitHub run -> staging directory (the old job's layout).
 ARTIFACT_DIRS = {
@@ -71,6 +74,7 @@ ARTIFACT_DIRS = {
     "remedy-linux": "dist-linux",
     "remedy-macos-aarch64": "dist-macos",
     "remedy-macos-x64": "dist-macos",
+    "remedy-connect-android": "dist-connect",
     "remedy-runtime-bins": "dist-native-win",
     "remedy-runtime-linux": "dist-native-linux",
     "remedy-runtime-linux-arm": "dist-native-linux-arm",
@@ -201,6 +205,8 @@ def check_release_sets(
     for pat in WANT_MAIN:
         if sum(1 for n in main if re.search(pat, n)) != 1:
             errors.append(f"main release needs exactly one file matching {pat}")
+    if connect_apk_name(version) not in main:
+        errors.append(f"main release is missing {connect_apk_name(version)}")
     for name in (
         "remedy-native-SHA256SUMS.txt",
         "remedy-voice-female.wav",
@@ -364,7 +370,54 @@ def stage_native(work: Path) -> Path:
     return out
 
 
+def connect_apk_name(version: str) -> str:
+    return f"RemedyConnect_{version}_arm64-v8a.apk"
+
+
+def verify_connect_apk(apk: Path, expected: str, signer: str) -> None:
+    """Require the Android payload and the previously approved release signer."""
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ReleaseError("REMEDY_CONNECT_SIGNING_CERT_SHA256 must be a SHA-256 certificate fingerprint")
+    try:
+        with ZipFile(apk) as archive:
+            required = {"AndroidManifest.xml", "classes.dex", "lib/arm64-v8a/libremedy_connect.so"}
+            if not required.issubset(archive.namelist()):
+                raise ReleaseError(f"{apk.name} is missing the RemedyConnect manifest or ARM64 app payload")
+    except (OSError, BadZipFile) as exc:
+        raise ReleaseError(f"invalid RemedyConnect APK {apk.name}: {exc}") from exc
+    result = _run([signer, "verify", "--print-certs", str(apk)], capture=True)
+    certs = re.findall(r"^signer #\d+ certificate sha-256 digest: ([0-9a-f]+)$", result.lower(), re.M)
+    if certs != [expected]:
+        raise ReleaseError(f"{apk.name} does not have the pinned RemedyConnect signing certificate")
+    if re.search(r"^signer #\d+ certificate dn: .*cn=(android debug|remedyui debug)", result.lower(), re.M):
+        raise ReleaseError(f"{apk.name} is signed with an Android development certificate")
+
+
+def stage_connect_apk(work: Path, version: str) -> Path:
+    directory = work / "dist-connect"
+    apk = directory / connect_apk_name(version)
+    if not directory.is_dir() or sorted(directory.iterdir()) != [apk] or not apk.is_file():
+        raise ReleaseError(f"expected exactly one signed RemedyConnect artifact named {apk.name}")
+    expected = _run(
+        [
+            "gh", "variable", "get", "REMEDY_CONNECT_SIGNING_CERT_SHA256", "-R", f"{OWNER}/{REPO}",
+            "--json", "value", "--jq", ".value",
+        ],
+        capture=True,
+    ).strip().lower()
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    signer_name = "apksigner.bat" if os.name == "nt" else "apksigner"
+    sdk_signer = Path(sdk) / "build-tools" / "35.0.0" / signer_name if sdk else None
+    signer = str(sdk_signer) if sdk_signer and sdk_signer.is_file() else shutil.which("apksigner")
+    if not signer:
+        raise ReleaseError("install Android SDK Build Tools 35.0.0 and set ANDROID_HOME to verify RemedyConnect")
+    verify_connect_apk(apk, expected, signer)
+    _say(f"  [ok] {apk.name} matches the RemedyConnect release certificate")
+    return apk
+
+
 def assemble(work: Path, version: str) -> tuple[Path, Path]:
+    connect_apk = stage_connect_apk(work, version)
     dist = work / "dist"
     installers = list(dist.glob("*.exe"))
     if len(installers) != 1:
@@ -410,6 +463,7 @@ def assemble(work: Path, version: str) -> tuple[Path, Path]:
             shutil.rmtree(d)
         d.mkdir()
     shutil.copy2(installer, main)
+    shutil.copy2(connect_apk, main)
     shutil.copy2(dist / "latest.json", main)
     for p in linux.iterdir():
         if p.name.endswith((".AppImage", ".deb")):
@@ -465,11 +519,14 @@ def main_notes(version: str, prerelease: bool) -> str:
 | Mac with Apple Silicon (M1 and later) | `Remedy.Desktop_{v}_aarch64.dmg` |
 | Mac with Intel | `Remedy.Desktop_{v}_x64.dmg` |
 | Linux (x86_64) | `.AppImage` (any distro) or `.deb` (Debian/Ubuntu) |
+| Android phone (ARM64) | `RemedyConnect_{v}_arm64-v8a.apk` |
 | No desktop (server, SSH) | the install script, see below |
 
 The Mac app is unsigned: the first time, right-click it in Applications and choose **Open**. `latest.json` is for the in-app updater. Runtime and signature files are on the [runtime-v{v}](https://github.com/{OWNER}/{REPO}/releases/tag/runtime-v{v}) companion release, and you never need to download them.
 
 One partner on **Windows, Linux, and macOS**. Continuity stays in `~/.remedy`.
+
+On Android, install the signed RemedyConnect APK and pair it with your desktop from Settings.
 
 What changed: [What's new](https://github.com/{OWNER}/{REPO}/blob/master/docs/manual/13-whats-new.md).
 

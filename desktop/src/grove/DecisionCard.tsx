@@ -91,7 +91,7 @@ export function DecisionCard({
     return () => clearTimeout(t)
   }, [itemId])
   const armed = !!item && armedId === item.id
-  const explain = !!item && explainId === item.id
+  const explain = !!item && (item.data_transfer || explainId === item.id)
   const toggleExplain = () => setExplainId((cur) => (item && cur !== item.id ? item.id : null))
 
   const decide = useCallback(
@@ -167,7 +167,7 @@ export function DecisionCard({
       <div className="dc-top">
         <span className="dc-kicker">
           <span aria-hidden>{sensitive ? '🔒' : '✋'}</span>
-          {sensitive ? 'Your call — money, password or send' : 'Remedy is asking'}
+          {sensitive ? 'One-time approval' : 'Remedy is asking'}
         </span>
         {items.length > 1 && <span className="dc-count">1 of {items.length}</span>}
         <button type="button" className="dc-later" onClick={() => setTucked(true)} title="Decide later (Esc)">
@@ -185,7 +185,7 @@ export function DecisionCard({
             : 'Remedy will pick this up once you decide.'}
       </div>
       {explain && (
-        <div className="dc-explain">
+        <div className="dc-explain" style={item.data_transfer ? { maxHeight: 160, overflow: 'auto' } : undefined}>
           {!isGenericReason(item.reason) && item.reason !== headline && <p>{item.reason}</p>}
           <p className="dc-explain-label">Exactly what Remedy would do:</p>
           {(() => {
@@ -214,10 +214,12 @@ export function DecisionCard({
           {sensitive ? 'Not now' : 'No'}
           <kbd aria-hidden>N</kbd>
         </button>
-        <button type="button" className="dc-explain-btn" aria-expanded={explain} onClick={toggleExplain}>
-          {explain ? 'Hide details' : 'Explain'}
-          <kbd aria-hidden>E</kbd>
-        </button>
+        {!item.data_transfer && (
+          <button type="button" className="dc-explain-btn" aria-expanded={explain} onClick={toggleExplain}>
+            {explain ? 'Hide details' : 'Explain'}
+            <kbd aria-hidden>E</kbd>
+          </button>
+        )}
         {!sensitive && (
           <button
             type="button"

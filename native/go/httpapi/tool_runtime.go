@@ -248,6 +248,8 @@ type RegistryPolicy struct {
 	// through unchanged, so without this a model could call shell.exec, the
 	// internal prompt.* steps or setup.session by their Tool ABI ids.
 	ModelSurface bool
+	// ProtectOutbound requires a one-time approval for data-carrying tools.
+	ProtectOutbound bool
 }
 
 // askUnlessApproved is an Ask the owner's earlier yes for this exact call
@@ -383,6 +385,18 @@ func (p *RegistryPolicy) Decide(_ context.Context, call cognition.ToolCall) cogn
 	desc, err := p.Registry.Latest(call.Name)
 	if err != nil {
 		return cognition.Deny
+	}
+	if p.ProtectOutbound {
+		if destination := transferDestination(call, p.livePageContext()); destination != "" {
+			if len(call.Input) > toolCommandPreviewLimit {
+				return cognition.Deny
+			}
+			preview := transferApprovalPreview(call, destination)
+			if p.Approvals != nil && p.Approvals.IsOneShotApproved(call.Name, preview, p.SessionID, p.Origin, call.ID) {
+				return cognition.Allow
+			}
+			return cognition.Ask
+		}
 	}
 	switch desc.Risk {
 	case tools.RiskReadOnly:
@@ -596,8 +610,10 @@ func bindToolInput(call cognition.ToolCall, b toolBinding) cognition.ToolCall {
 	case strings.HasPrefix(name, "workspace.") || strings.HasPrefix(name, "workspace_"):
 		call.Input = injectWorkspaceRoot(call.Input, root)
 	case isShell:
-		call.Input = injectShellCwd(call.Input, root, b.Scope)
-		call.Input = injectShellWriteRoots(call.Input, root, b.Scope)
+		if !tools.RequestsSandbox(call.Input) {
+			call.Input = injectShellCwd(call.Input, root, b.Scope)
+			call.Input = injectShellWriteRoots(call.Input, root, b.Scope)
+		}
 	case strings.HasPrefix(name, "memory.") || strings.HasPrefix(name, "memory_") ||
 		strings.HasPrefix(name, "skill.") || strings.HasPrefix(name, "skill_"):
 		call.Input = injectProjectPathField(call.Input, root)

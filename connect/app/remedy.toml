@@ -1,7 +1,7 @@
 # How `cargo remedy package` builds and labels the app.
 
 [app]
-name = "Remedy"
+name = "RemedyConnect"
 # The id the Kotlin RemedyConnect shipped under, so an update replaces it.
 id = "com.remedy.groveconnect"
 publisher = "RemedyAI"
@@ -21,7 +21,8 @@ permissions = ["internet", "notifications"]
 foreground = ["data-sync"]
 icon_foreground = "assets/icon-foreground.png"
 icon_background = ["#07120e", "#0e2a20"]
-# Sign for release with your keystore (and REMEDY_ANDROID_KEYSTORE_PASSWORD); without one,
-# packages are signed with a debug key made for this build.
+# Local packages use a development key unless configured otherwise.
+# The release workflow signs the unsigned payload and checks the repository's
+# approved Android signing certificate before uploading the publishable APK.
 # keystore = "release.keystore"
 # key_alias = "release"

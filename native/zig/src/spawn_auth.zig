@@ -35,6 +35,7 @@ const env_denied_status: i32 = @intFromEnum(Status.env_denied);
 
 const default_subject = "agent:remedy";
 const default_scope = "workspace:local";
+const appcontainer_scope = "workspace:appcontainer";
 
 var g_mutex: std.atomic.Mutex = .unlocked;
 var g_key: [Hmac.key_length]u8 = undefined;
@@ -226,6 +227,21 @@ export fn remedy_core_capability_issue(
 /// / `host.resolveEnvMap`, so the expected operation hash is recomputed from
 /// the environment the child actually gets; a mismatch is a denial.
 fn authorizeLocked(
+    arena: std.mem.Allocator,
+    argv: []const []const u8,
+    cwd: []const u8,
+    env_json: []const u8,
+    token: []const u8,
+    subject: []const u8,
+    scope: []const u8,
+    owner_confirmed: bool,
+    now_ms: u64,
+) !void {
+    if (std.mem.eql(u8, scope, appcontainer_scope)) return error.AccessDenied;
+    return authorizeLockedForScope(arena, argv, cwd, env_json, token, subject, scope, owner_confirmed, now_ms);
+}
+
+fn authorizeLockedForScope(
     arena: std.mem.Allocator,
     argv: []const []const u8,
     cwd: []const u8,
@@ -556,6 +572,53 @@ export fn remedy_core_process_spawn_piped_authorized_pack(
         &o.stdout_read,
         &o.stderr_read,
     );
+}
+
+/// A distinct entry point makes an older DLL fail closed. Sandbox tokens
+/// cannot be consumed by any ordinary host-spawn entry point.
+export fn remedy_core_process_spawn_appcontainer_authorized_pack(
+    args: ?*const ProcessSpawnAuthIn,
+    out: ?*ProcessPipedSpawnOut,
+) callconv(.c) i32 {
+    const o = out orelse return invalid_status;
+    o.* = .{ .pid = 0, .handle = 0, .stdin_write = 0, .stdout_read = 0, .stderr_read = 0 };
+    if (!is_windows) return unsupported_status;
+    const a = args orelse return invalid_status;
+    if (a.cwd_len != 0 or a.owner_confirmed != 0 or
+        !std.mem.eql(u8, slice(a.scope, a.scope_len), appcontainer_scope))
+        return denied_status;
+
+    var arena = std.heap.ArenaAllocator.init(host.allocator);
+    defer arena.deinit();
+    const argv_json = slice(a.argv_json, a.argv_len);
+    const env_json = slice(a.env_json, a.env_len);
+    const argv = host.parseArgv(arena.allocator(), argv_json) catch return invalid_status;
+    const env = spawnEnv(arena.allocator(), env_json, false) catch return invalid_status;
+    if (!env.replace) return denied_status;
+
+    lock();
+    const auth = authorizeLockedForScope(
+        arena.allocator(),
+        argv,
+        "",
+        env_json,
+        slice(a.token, a.token_len),
+        subjectOrDefault(a.subject, a.subject_len),
+        appcontainer_scope,
+        false,
+        a.now_ms,
+    );
+    unlock();
+    auth catch |err| return authStatus(err);
+    const spawned = windows_host.spawnAppContainer(argv_json, env_json) catch |err| return host.statusOf(err);
+    o.* = .{
+        .pid = spawned.pid,
+        .handle = spawned.handle,
+        .stdin_write = spawned.stdin_write,
+        .stdout_read = spawned.stdout_read,
+        .stderr_read = spawned.stderr_read,
+    };
+    return ok_status;
 }
 
 fn deliverCaptureOwned(

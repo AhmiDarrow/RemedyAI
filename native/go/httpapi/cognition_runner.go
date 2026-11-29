@@ -786,18 +786,19 @@ func (r *CognitionTurnRunner) turnPolicy(req TurnRequest) cognition.Policy {
 			cfg = LoadConfig(r.HomeDir)
 		}
 		return &RegistryPolicy{
-			Registry:       r.Registry,
-			Approvals:      r.Approvals,
-			SessionID:      ownerApprovalSessionID(req),
-			ForceAsk:       !OriginIsOwner(req.Origin),
-			Conservative:   normalizeTrustProfile(cfg["trust_profile"]) == "conservative",
-			HiveRestricted: strings.HasPrefix(origin, "hive:"),
-			LiveContext:    r.LiveContext,
-			Guards:         loadToolGuards(cfg),
-			Origin:         req.Origin,
-			Root:           root,
-			Scope:          effectiveAccessScope(cfgString(cfg, "access_scope", "project"), req.ProjectPath),
-			ModelSurface:   !r.reachHiddenTools,
+			Registry:        r.Registry,
+			Approvals:       r.Approvals,
+			SessionID:       ownerApprovalSessionID(req),
+			ForceAsk:        !OriginIsOwner(req.Origin),
+			Conservative:    normalizeTrustProfile(cfg["trust_profile"]) == "conservative",
+			HiveRestricted:  strings.HasPrefix(origin, "hive:"),
+			LiveContext:     r.LiveContext,
+			Guards:          loadToolGuards(cfg),
+			Origin:          req.Origin,
+			Root:            root,
+			Scope:           effectiveAccessScope(cfgString(cfg, "access_scope", "project"), req.ProjectPath),
+			ModelSurface:    !r.reachHiddenTools,
+			ProtectOutbound: true,
 		}
 	case r.Policy != nil:
 		return r.Policy
@@ -858,7 +859,7 @@ func (r *CognitionTurnRunner) approvalGate(req TurnRequest, safeEmit func(string
 		}
 		sid := ownerApprovalSessionID(req)
 		for _, call := range pending {
-			if item := enqueueToolApprovalIn(r.Approvals, r.Registry, sid, call, root, live, req.Origin); item != nil {
+			if item := enqueueToolApprovalWithTransfer(r.Approvals, r.Registry, sid, call, root, live, req.Origin, r.Registry != nil); item != nil {
 				ids = append(ids, item.ID)
 			}
 		}
@@ -1485,7 +1486,7 @@ func (r *CognitionTurnRunner) enqueuePendingApproval(req TurnRequest, call cogni
 	if r.LiveContext != nil {
 		live = r.LiveContext(req.SessionID)
 	}
-	_ = enqueueToolApprovalIn(r.Approvals, r.Registry, ownerApprovalSessionID(req), call, r.turnRoot(req), live, req.Origin)
+	_ = enqueueToolApprovalWithTransfer(r.Approvals, r.Registry, ownerApprovalSessionID(req), call, r.turnRoot(req), live, req.Origin, r.Registry != nil)
 }
 
 // turnRoot is the folder this turn's tools are bound to. The banner names it
@@ -1515,6 +1516,13 @@ func enqueueToolApprovalIn(
 	liveContext string,
 	origin string,
 ) *pendingApproval {
+	return enqueueToolApprovalWithTransfer(approvals, registry, sessionID, call, boundRoot, liveContext, origin, false)
+}
+
+func enqueueToolApprovalWithTransfer(approvals *approvalQueue, registry *tools.Registry,
+	sessionID string, call cognition.ToolCall, boundRoot, liveContext, origin string,
+	protectOutbound bool,
+) *pendingApproval {
 	if approvals == nil {
 		return nil
 	}
@@ -1525,6 +1533,24 @@ func enqueueToolApprovalIn(
 		sid = &s
 	}
 	reason := "Tool requires your approval"
+	if protectOutbound {
+		if destination := transferDestination(call, liveContext); destination != "" {
+			switch toolNameDotted(call.Name) {
+			case "bash", "shell.exec":
+				summary = "Allow this command to run on your computer outside the sandbox?"
+			case "delegate":
+				// Keep the helper name and working folder in the visible card.
+			default:
+				if classifySensitiveComputer(call, liveContext) {
+					summary = "Review this sensitive computer action at " + destination + "."
+				} else {
+					summary = "Allow this tool to send data to " + destination + "?"
+				}
+			}
+			preview = transferApprovalPreview(call, destination)
+			return approvals.EnqueueOrigin(call.Name, preview, transferApprovalReason, sid, summary, origin)
+		}
+	}
 	checkpoint := false
 	if registry != nil {
 		if desc, err := registry.Latest(call.Name); err == nil && desc.Risk == tools.RiskCheckpoint {

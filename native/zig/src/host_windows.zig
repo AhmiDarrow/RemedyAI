@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const host = @import("host.zig");
+const policy = @import("policy.zig");
 
 const Error = host.Error;
 const allocator = host.allocator;
@@ -111,6 +112,30 @@ const STARTUPINFOW = extern struct {
     hStdOutput: ?HANDLE,
     hStdError: ?HANDLE,
 };
+
+const STARTUPINFOEXW = extern struct {
+    startup: STARTUPINFOW,
+    attributes: ?*anyopaque,
+};
+
+const SECURITY_CAPABILITIES = extern struct {
+    AppContainerSid: *anyopaque,
+    Capabilities: ?*const anyopaque = null,
+    CapabilityCount: DWORD = 0,
+    Reserved: DWORD = 0,
+};
+
+extern "advapi32" fn SystemFunction036(buffer: [*]u8, len: DWORD) callconv(.winapi) u8;
+extern "advapi32" fn FreeSid(sid: *anyopaque) callconv(.winapi) ?*anyopaque;
+extern "advapi32" fn ConvertSidToStringSidW(sid: *anyopaque, text: *?[*:0]u16) callconv(.winapi) BOOL;
+extern "kernel32" fn LocalFree(memory: *anyopaque) callconv(.winapi) ?*anyopaque;
+extern "userenv" fn CreateAppContainerProfile(name: [*:0]const u16, display: [*:0]const u16, description: [*:0]const u16, caps: ?*anyopaque, count: DWORD, sid: *?*anyopaque) callconv(.winapi) HRESULT;
+extern "userenv" fn DeleteAppContainerProfile(name: [*:0]const u16) callconv(.winapi) HRESULT;
+extern "userenv" fn GetAppContainerFolderPath(sid: [*:0]const u16, path: *?[*:0]u16) callconv(.winapi) HRESULT;
+extern "ole32" fn CoTaskMemFree(ptr: ?*anyopaque) callconv(.winapi) void;
+extern "kernel32" fn InitializeProcThreadAttributeList(list: ?*anyopaque, count: DWORD, flags: DWORD, size: *usize) callconv(.winapi) BOOL;
+extern "kernel32" fn UpdateProcThreadAttribute(list: *anyopaque, flags: DWORD, attribute: usize, value: *const anyopaque, size: usize, previous: ?*anyopaque, returned: ?*usize) callconv(.winapi) BOOL;
+extern "kernel32" fn DeleteProcThreadAttributeList(list: *anyopaque) callconv(.winapi) void;
 
 const PROCESS_INFORMATION = extern struct {
     hProcess: HANDLE,
@@ -1136,6 +1161,7 @@ const Process = struct {
     process: HANDLE,
     job: HANDLE,
     pid: u32,
+    container_name: ?ContainerName = null,
 };
 
 pub const Spawned = struct { pid: u32, handle: u64 };
@@ -1236,10 +1262,15 @@ pub fn processWait(handle: u64, timeout_ms: u32) Error!WaitOutcome {
 
 pub fn processClose(handle: u64) Error!void {
     const process = try processFrom(handle);
-    _ = CloseHandle(process.process);
+    defer allocator.destroy(process);
+    defer _ = CloseHandle(process.process);
     // Closing the last job handle terminates whatever is still running in it.
     _ = CloseHandle(process.job);
-    allocator.destroy(process);
+    if (process.container_name) |*name| {
+        _ = WaitForSingleObject(process.process, 3000);
+        const result = DeleteAppContainerProfile(name);
+        if (result < 0) return containerError(result);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1254,21 +1285,100 @@ pub const PipedSpawned = struct {
     stderr_read: u64,
 };
 
+const container_prefix = std.unicode.utf8ToUtf16LeStringLiteral("RemedyWorker");
+const ContainerName = [container_prefix.len + 32:0]u16;
+
+fn containerError(hr: HRESULT) Error {
+    host.setOsError(@bitCast(hr));
+    return error.OperationFailed;
+}
+
+const ContainerProfile = struct {
+    name: ContainerName,
+    sid: *anyopaque,
+    folder: [*:0]u16,
+
+    fn create() Error!ContainerProfile {
+        var nonce: [16]u8 = undefined;
+        if (SystemFunction036(&nonce, nonce.len) == 0) return fail();
+        var name = std.mem.zeroes(ContainerName);
+        @memcpy(name[0..container_prefix.len], container_prefix);
+        for (nonce, 0..) |value, i| {
+            name[container_prefix.len + i * 2] = "0123456789abcdef"[value >> 4];
+            name[container_prefix.len + i * 2 + 1] = "0123456789abcdef"[value & 15];
+        }
+        var sid: ?*anyopaque = null;
+        const created = CreateAppContainerProfile(&name, &name, &name, null, 0, &sid);
+        if (created < 0) return containerError(created);
+        errdefer _ = DeleteAppContainerProfile(&name);
+        const profile_sid = sid orelse return error.OperationFailed;
+        errdefer _ = FreeSid(profile_sid);
+        var sid_string: ?[*:0]u16 = null;
+        if (ConvertSidToStringSidW(profile_sid, &sid_string) == 0) return fail();
+        const sid_z = sid_string orelse return error.OperationFailed;
+        defer _ = LocalFree(@ptrCast(sid_z));
+        var folder: ?[*:0]u16 = null;
+        const resolved = GetAppContainerFolderPath(sid_z, &folder);
+        if (resolved < 0) return containerError(resolved);
+        return .{ .name = name, .sid = profile_sid, .folder = folder orelse return error.OperationFailed };
+    }
+
+    fn environment(self: *const ContainerProfile, gpa: std.mem.Allocator, env_json: []const u8) Error![]u16 {
+        const spec = (try host.parseEnvSpec(gpa, env_json)) orelse return error.EnvDenied;
+        if (!spec.replace) return error.EnvDenied;
+        policy.checkEnvBase(spec.pairs) catch return error.EnvDenied;
+        const folder = std.unicode.utf16LeToUtf8Alloc(gpa, std.mem.span(self.folder)) catch return error.OperationFailed;
+        const redirected = [_][]const u8{ "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "REMEDY_SCRATCH" };
+        var pairs: std.ArrayList(host.EnvPair) = .empty;
+        for (spec.pairs) |entry| {
+            for (redirected) |key| {
+                if (std.ascii.eqlIgnoreCase(entry.key, key)) break;
+            } else {
+                pairs.append(gpa, entry) catch return error.OutOfMemory;
+            }
+        }
+        for (redirected) |key| pairs.append(gpa, .{ .key = key, .value = folder }) catch return error.OutOfMemory;
+        const sorted = try host.mergedEnvPairs(gpa, .{ .pairs = pairs.items, .replace = true });
+        return host.envBlock(gpa, sorted);
+    }
+};
+
+pub fn spawnAppContainer(argv_json: []const u8, env_json: []const u8) Error!PipedSpawned {
+    return spawnPiped3Internal(argv_json, "", env_json, true);
+}
+
 /// Hidden CreateProcess with separate stdin/stdout/stderr pipes inside a
 /// kill-on-close job. Parent ends are non-inheritable and transferred to the
 /// caller (not closed by `processClose`). Equal-or-better than Popen pipes.
 pub fn spawnPiped3(argv_json: []const u8, cwd: []const u8, env_json: []const u8) Error!PipedSpawned {
+    return spawnPiped3Internal(argv_json, cwd, env_json, false);
+}
+
+fn spawnPiped3Internal(argv_json: []const u8, cwd: []const u8, env_json: []const u8, restricted: bool) Error!PipedSpawned {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     const gpa = arena.allocator();
 
     const argv = try host.parseArgv(gpa, argv_json);
     const command_line = try host.commandLine(gpa, argv);
-    const directory: ?[*:0]const u16 = if (cwd.len == 0) null else (try host.utf8ToUtf16Z(gpa, cwd)).ptr;
-    const environment: ?*anyopaque = if (try host.resolveEnvBlock(gpa, env_json)) |block|
-        @ptrCast(block.ptr)
+    const profile: ?ContainerProfile = if (restricted) try .create() else null;
+    // Keep the profile on a successful spawn so its scratch directory remains
+    // available for the job's lifetime. The SID and path here are caller-owned.
+    errdefer if (profile) |p| {
+        _ = DeleteAppContainerProfile(&p.name);
+    };
+    defer if (profile) |p| {
+        CoTaskMemFree(@ptrCast(p.folder));
+        _ = FreeSid(p.sid);
+    };
+    const directory: ?[*:0]const u16 = if (profile) |p|
+        p.folder
+    else if (cwd.len != 0)
+        (try host.utf8ToUtf16Z(gpa, cwd)).ptr
     else
         null;
+    const env_block = if (profile) |*p| try p.environment(gpa, env_json) else try host.resolveEnvBlock(gpa, env_json);
+    const environment: ?*anyopaque = if (env_block) |block| @ptrCast(block.ptr) else null;
 
     var sa = SECURITY_ATTRIBUTES{
         .nLength = @sizeOf(SECURITY_ATTRIBUTES),
@@ -1349,8 +1459,7 @@ pub fn spawnPiped3(argv_json: []const u8, cwd: []const u8, env_json: []const u8)
     startup.hStdOutput = child_stdout;
     startup.hStdError = child_stderr;
     var info: PROCESS_INFORMATION = undefined;
-    const flags = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
-    if (CreateProcessW(null, command_line.ptr, null, null, 1, flags, environment, directory, &startup, &info) == 0) {
+    createPipedProcess(gpa, command_line.ptr, environment, directory, startup, profile, &info) catch |err| {
         closeOptHandle(child_stdin);
         closeOptHandle(parent_stdin);
         closeOptHandle(parent_stdout);
@@ -1358,13 +1467,14 @@ pub fn spawnPiped3(argv_json: []const u8, cwd: []const u8, env_json: []const u8)
         closeOptHandle(parent_stderr);
         closeOptHandle(child_stderr);
         _ = CloseHandle(job);
-        return fail();
-    }
+        return err;
+    };
     closeOptHandle(child_stdin);
     closeOptHandle(child_stdout);
     closeOptHandle(child_stderr);
     errdefer {
         _ = TerminateProcess(info.hProcess, 1);
+        if (restricted) _ = WaitForSingleObject(info.hProcess, 3000);
         _ = CloseHandle(info.hThread);
         _ = CloseHandle(info.hProcess);
         closeOptHandle(parent_stdin);
@@ -1373,11 +1483,12 @@ pub fn spawnPiped3(argv_json: []const u8, cwd: []const u8, env_json: []const u8)
         _ = CloseHandle(job);
     }
     if (AssignProcessToJobObject(job, info.hProcess) == 0) return fail();
+    const process = allocator.create(Process) catch return error.OutOfMemory;
+    errdefer allocator.destroy(process);
     if (ResumeThread(info.hThread) == std.math.maxInt(DWORD)) return fail();
     _ = CloseHandle(info.hThread);
 
-    const process = allocator.create(Process) catch return error.OutOfMemory;
-    process.* = .{ .process = info.hProcess, .job = job, .pid = info.dwProcessId };
+    process.* = .{ .process = info.hProcess, .job = job, .pid = info.dwProcessId, .container_name = if (profile) |p| p.name else null };
     return .{
         .pid = info.dwProcessId,
         .handle = @intFromPtr(process),
@@ -1385,6 +1496,43 @@ pub fn spawnPiped3(argv_json: []const u8, cwd: []const u8, env_json: []const u8)
         .stdout_read = @intFromPtr(parent_stdout.?),
         .stderr_read = @intFromPtr(parent_stderr.?),
     };
+}
+
+fn createPipedProcess(
+    gpa: std.mem.Allocator,
+    command: [*:0]u16,
+    environment: ?*anyopaque,
+    directory: ?[*:0]const u16,
+    startup: STARTUPINFOW,
+    profile: ?ContainerProfile,
+    info: *PROCESS_INFORMATION,
+) Error!void {
+    const flags = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
+    var settings = STARTUPINFOEXW{ .startup = startup, .attributes = null };
+    const container = profile orelse {
+        if (CreateProcessW(null, command, null, null, 1, flags, environment, directory, &settings.startup, info) == 0)
+            return fail();
+        return;
+    };
+    var size: usize = 0;
+    _ = InitializeProcThreadAttributeList(null, 2, 0, &size);
+    if (size == 0) return fail();
+    const buffer = gpa.alignedAlloc(u8, .of(usize), size) catch return error.OutOfMemory;
+    const attrs: *anyopaque = @ptrCast(buffer.ptr);
+    if (InitializeProcThreadAttributeList(attrs, 2, 0, &size) == 0) return fail();
+    defer DeleteProcThreadAttributeList(attrs);
+    const caps = SECURITY_CAPABILITIES{ .AppContainerSid = container.sid };
+    const handles = [_]HANDLE{ startup.hStdInput.?, startup.hStdOutput.?, startup.hStdError.? };
+    const security_capabilities = 0x00020009;
+    const handle_list = 0x00020002;
+    if (UpdateProcThreadAttribute(attrs, 0, security_capabilities, &caps, @sizeOf(SECURITY_CAPABILITIES), null, null) == 0 or
+        UpdateProcThreadAttribute(attrs, 0, handle_list, &handles, @sizeOf(@TypeOf(handles)), null, null) == 0)
+        return fail();
+    settings.startup.cb = @sizeOf(STARTUPINFOEXW);
+    settings.attributes = attrs;
+    const extended_startupinfo_present = 0x00080000;
+    if (CreateProcessW(null, command, null, null, 1, flags | extended_startupinfo_present, environment, directory, &settings.startup, info) == 0)
+        return fail();
 }
 
 // ---------------------------------------------------------------------------

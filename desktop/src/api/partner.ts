@@ -1,6 +1,7 @@
 import { apiFetch } from './client'
 
 export interface PendingApproval {
+  data_transfer?: boolean
   id: string
   tool_name: string
   command: string

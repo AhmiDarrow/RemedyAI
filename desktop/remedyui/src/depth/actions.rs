@@ -1245,6 +1245,12 @@ fn parse_approvals(v: &Value) -> Vec<Approval> {
                 session_id: api::str_field(row, "session_id"),
                 tool,
                 summary,
+                transfer_details: if api::bool_field(row, "data_transfer") {
+                    api::str_field(row, "command")
+                } else {
+                    String::new()
+                },
+                sensitive: api::bool_field(row, "sensitive"),
                 blocking: row.get("blocking").is_none() || api::bool_field(row, "blocking"),
                 origin: {
                     let o = api::str_field(row, "origin");

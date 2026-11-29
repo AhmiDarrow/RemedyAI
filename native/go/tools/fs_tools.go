@@ -962,6 +962,9 @@ func walkBound(ctx context.Context, root *os.Root, base, pattern string, visit f
 		if !d.Type().IsRegular() {
 			return nil
 		}
+		if isProfileDatabaseFile(d.Name()) && toolPathProtection(filepath.Join(root.Name(), filepath.FromSlash(p)), profiles) != "" {
+			return nil
+		}
 		return visit(p, d)
 	})
 	if err != nil && !errors.Is(err, fs.SkipAll) {

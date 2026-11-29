@@ -76,6 +76,7 @@ def main() -> int:
         r'File "/oname=remedy-voice.exe" "${VOICESRCPATH}"',
         r'Delete "$INSTDIR\remedy-voice.exe"',
         "hooks.nsh",
+        "close_install_processes.ps1",
         "!ifndef HOOKS",
         r"${__FILEDIR__}\hooks.nsh",
         r"$LOCALAPPDATA\${PRODUCTNAME}",
@@ -93,6 +94,7 @@ def main() -> int:
 
     hooks = text(REPO / "desktop" / "remedyui" / "packaging" / "windows" / "hooks.nsh")
     for snippet in (
+        "close_install_processes.ps1",
         "/NOAUTOLAUNCH",
         "IfSilent",
         "Update-mode uninstall: keeping user data",
@@ -100,6 +102,8 @@ def main() -> int:
         "RemedyDesktop-UpdaterOwnsRelaunch.flag",
     ):
         need(snippet in hooks, f"hooks.nsh missing {snippet}")
+    need("taskkill" not in hooks.lower() and "netstat" not in hooks.lower(),
+         "installer hooks must only close processes in the selected installation")
 
     updater = text(ROOT / "src" / "update.rs")
     for snippet in (

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -81,6 +82,17 @@ func storePrintHandoffs(c *Ctx, notes []*httpapi.CLIHandoffNote) {
 }
 
 func cmdMemory(c *Ctx) int {
+	if c.P.Sub(1) == "recover" {
+		passphrase, err := cfgReadSecret(c, "Backup passphrase")
+		if err != nil {
+			return storeFail(c, err)
+		}
+		if err := httpapi.RecoverEncryptedBackup(c.P.Str("source"), c.P.Str("output"), passphrase); err != nil {
+			return storeFail(c, err)
+		}
+		c.Printf("Recovered a plaintext database at %s\n", c.P.Str("output"))
+		return 0
+	}
 	s, ok := storeOpen(c)
 	if !ok {
 		return 1
@@ -145,7 +157,18 @@ func cmdMemory(c *Ctx) int {
 			c.Printf("\nVacuumed: reclaimed %d bytes\n", reclaimed)
 		}
 	case "backup":
-		path, err := s.Backup()
+		var path string
+		var err error
+		if c.P.Bool("plaintext") {
+			path, err = s.Backup()
+		} else {
+			var passphrase string
+			passphrase, err = cfgReadSecret(c, "New backup passphrase (at least 12 characters)")
+			if err != nil {
+				return storeFail(c, err)
+			}
+			path, err = s.BackupEncrypted(context.Background(), passphrase)
+		}
 		if err != nil {
 			return storeFail(c, err)
 		}

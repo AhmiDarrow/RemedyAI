@@ -76,6 +76,7 @@ CRCCheck on
 !ifndef HOOKS
   !define HOOKS "${__FILEDIR__}\hooks.nsh"
 !endif
+!define CLOSE_INSTALL_PROCESSES "${__FILEDIR__}\close_install_processes.ps1"
 !ifndef UNINSTALL_OPTIONS
   !define UNINSTALL_OPTIONS "${__FILEDIR__}\uninstall_options.ps1"
 !endif

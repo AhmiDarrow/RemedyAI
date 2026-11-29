@@ -293,6 +293,27 @@ func ProcessSpawnPipedAuthorized(
 	ownerConfirmed bool,
 	nowMS uint64,
 ) (PipedProcess, error) {
+	return processSpawnPipedAuthorized("remedy_core_process_spawn_piped_authorized_pack",
+		argv, cwd, env, replaceEnv, token, subject, scope, ownerConfirmed, nowMS)
+}
+
+// ProcessSpawnAppContainerAuthorized starts a Windows child in fresh,
+// private scratch. An unsupported native core or sandbox error fails the call.
+func ProcessSpawnAppContainerAuthorized(argv []string, env map[string]string, token []byte, nowMS uint64) (PipedProcess, error) {
+	var proc PipedProcess
+	err := WithWriteJail(nil, func() error {
+		var err error
+		proc, err = processSpawnPipedAuthorized("remedy_core_process_spawn_appcontainer_authorized_pack",
+			argv, "", env, true, token, DefaultSpawnSubject, appContainerSpawnScope, false, nowMS)
+		return err
+	})
+	return proc, err
+}
+
+func processSpawnPipedAuthorized(
+	entry string, argv []string, cwd string, env map[string]string, replaceEnv bool,
+	token []byte, subject, scope string, ownerConfirmed bool, nowMS uint64,
+) (PipedProcess, error) {
 	var out PipedProcess
 	lib, err := Open()
 	if err != nil {
@@ -333,7 +354,7 @@ func ProcessSpawnPipedAuthorized(
 	*args = newSpawnAuthIn(argvRaw, cwdRaw, envRaw, tokenRaw, subjectRaw, scopeRaw, confirmed, nowMS)
 	spawned := new(processPipedSpawnOut)
 	status, err := lib.call(
-		"remedy_core_process_spawn_piped_authorized_pack",
+		entry,
 		uintptr(unsafe.Pointer(args)),
 		uintptr(unsafe.Pointer(spawned)),
 	)
@@ -348,7 +369,7 @@ func ProcessSpawnPipedAuthorized(
 	if err != nil {
 		return out, err
 	}
-	if err := lib.check("process_spawn_piped_authorized", int32(status)); err != nil {
+	if err := lib.check(entry, int32(status)); err != nil {
 		return out, err
 	}
 	out = PipedProcess{

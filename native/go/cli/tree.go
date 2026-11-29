@@ -26,7 +26,8 @@ func Root() *Command {
 		}, arg("title", "Entry title"), arg("content", "Entry content")),
 		leaf("consolidate", "Consolidate memory entries", cmdMemory, []Flag{intf("max-entries", "100", "")}, arg("session_id", "Session ID to consolidate")),
 		leaf("repair", "Run memory integrity checks", cmdMemory, []Flag{boolf("vacuum", "Also vacuum database")}),
-		leaf("backup", "Backup the memory database", cmdMemory, nil),
+		leaf("backup", "Create an encrypted backup of saved memory and chats", cmdMemory, []Flag{boolf("plaintext", "Write a legacy unencrypted SQLite backup")}),
+		leaf("recover", "Decrypt a backup to a new SQLite file", cmdMemory, nil, arg("source", "Encrypted backup file"), arg("output", "New SQLite file")),
 	)
 	user := group("user", "User profile operations", true,
 		leaf("show", "Show user profile", cmdUser, nil),

@@ -32,7 +32,7 @@ func RunAttached(ctx context.Context, argv []string, cwd string, env map[string]
 		return 127, false, err
 	}
 	full := append([]string{argv0}, argv[1:]...)
-	proc, err := spawnAuthorized(ctx, shellSpawnSpec{argv: full, cwd: cwd, env: env})
+	proc, err := spawnAuthorized(ctx, shellSpawnSpec{argv: full, cwd: cwd, env: env, inheritOwnerEnvironment: true})
 	if err != nil {
 		if isPolicyRefusal(err) {
 			return 2, false, errors.Join(ErrSpawnRefused, err)

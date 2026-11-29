@@ -30,6 +30,7 @@ var externalOwners = map[string]string{
 	"github.com/santhosh-tekuri/jsonschema/v6": "tools",
 	"golang.org/x/crypto":                      "connect",
 	"modernc.org/sqlite":                       "httpapi",
+	"filippo.io/age":                           "httpapi",
 }
 
 func main() {

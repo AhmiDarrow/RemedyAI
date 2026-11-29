@@ -112,42 +112,49 @@ fn approval_card(ui: &Ui, studio: Studio) -> El {
     } else {
         card.summary.clone()
     };
-    card_shell(ui, &messages().text(ui, "approval-title"), &summary).child(
-        w::row(ui)
-            .gap(crate::tokens::space() * 2.0)
-            .child(scope_button(
+    let mut shell = card_shell(ui, &messages().text(ui, "approval-title"), &summary);
+    if !card.transfer_details.is_empty() {
+        shell = shell.child(
+            w::scroll(ui)
+                .layout(|l| l.max_height = Length::Px(110.0))
+                .child(w::text(ui, card.transfer_details.clone()).variant("code")),
+        );
+    }
+    let mut actions = w::row(ui)
+        .gap(crate::tokens::space() * 2.0)
+        .child(scope_button(
                 ui,
                 studio.clone(),
                 &card,
                 "approval-once",
                 "once",
                 true,
-            ))
-            .child(scope_button(
+        ));
+    if !card.sensitive {
+        actions = actions.child(scope_button(
                 ui,
                 studio.clone(),
                 &card,
                 "approval-session",
                 "session",
                 true,
-            ))
-            .child(scope_button(
+        )).child(scope_button(
                 ui,
                 studio.clone(),
                 &card,
                 "approval-always",
                 "always",
                 true,
-            ))
-            .child(scope_button(
+        ));
+    }
+    shell.child(actions.child(scope_button(
                 ui,
                 studio,
                 &card,
                 "approval-deny",
                 "once",
                 false,
-            )),
-    )
+    )))
 }
 
 fn scope_button(

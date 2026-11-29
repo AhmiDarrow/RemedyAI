@@ -21,23 +21,35 @@ import (
 // agent's name, it is a real executable the authorized spawn can start (a .cmd
 // script is not), and it needs no toolchain at test time.
 
-const (
-	fakeAgentModeEnv = "REMEDY_FAKE_AGENT_MODE"
-	fakeAgentDirEnv  = "REMEDY_FAKE_AGENT_DIR"
-)
+var fakeAgentDir string
+
+type agentFixture struct{ Mode, Dir string }
 
 func TestMain(m *testing.M) {
-	switch os.Getenv(fakeAgentModeEnv) {
-	case "":
+	self, err := os.Executable()
+	if err != nil {
 		os.Exit(m.Run())
+	}
+	raw, err := os.ReadFile(self + ".fixture")
+	if os.IsNotExist(err) {
+		os.Exit(m.Run())
+	}
+	var fixture agentFixture
+	if err != nil || json.Unmarshal(raw, &fixture) != nil {
+		fmt.Fprintln(os.Stderr, "fake agent: invalid fixture")
+		os.Exit(9)
+	}
+	fakeAgentDir = fixture.Dir
+	if len(os.Args) == 2 && os.Args[1] == "--fixture-heartbeat" {
+		os.Exit(fakeAgentHeartbeat())
+	}
+	switch fixture.Mode {
 	case "stream":
 		os.Exit(fakeAgentStream(false))
 	case "fail":
 		os.Exit(fakeAgentStream(true))
 	case "hang":
 		os.Exit(fakeAgentHang())
-	case "heartbeat":
-		os.Exit(fakeAgentHeartbeat())
 	default:
 		fmt.Fprintln(os.Stderr, "fake agent: unknown mode")
 		os.Exit(9)
@@ -76,11 +88,10 @@ func fakeAgentStream(failing bool) int {
 // heartbeat file, so a test can prove the whole tree stopped.
 func fakeAgentHang() int {
 	recordFakeAgentInvocation()
-	dir := os.Getenv(fakeAgentDirEnv)
+	dir := fakeAgentDir
 	self, err := os.Executable()
 	if err == nil {
-		child := exec.Command(self)
-		child.Env = append(os.Environ(), fakeAgentModeEnv+"=heartbeat")
+		child := exec.Command(self, "--fixture-heartbeat")
 		if startErr := child.Start(); startErr == nil {
 			defer func() { _ = child.Process.Kill() }()
 		}
@@ -90,7 +101,7 @@ func fakeAgentHang() int {
 }
 
 func fakeAgentHeartbeat() int {
-	return beatUntilKilled(filepath.Join(os.Getenv(fakeAgentDirEnv), "grandchild.beat"))
+	return beatUntilKilled(filepath.Join(fakeAgentDir, "grandchild.beat"))
 }
 
 func beatUntilKilled(path string) int {
@@ -108,7 +119,7 @@ func beatUntilKilled(path string) int {
 // the argv Remedy built, the folder it was started in, and whether it inherited
 // the no-further-delegation marker.
 func recordFakeAgentInvocation() {
-	dir := os.Getenv(fakeAgentDirEnv)
+	dir := fakeAgentDir
 	if dir == "" {
 		return
 	}
@@ -157,8 +168,13 @@ func installFakeAgent(t *testing.T, mode string) fakeAgent {
 	scratch := t.TempDir()
 	project := t.TempDir()
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv(fakeAgentModeEnv, mode)
-	t.Setenv(fakeAgentDirEnv, scratch)
+	fixture, err := json.Marshal(agentFixture{Mode: mode, Dir: scratch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target+".fixture", fixture, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return fakeAgent{dir: scratch, project: project}
 }
 
@@ -516,16 +532,14 @@ func TestDelegateRefusesAnEmptyMission(t *testing.T) {
 func TestDelegateChildEnvironmentIsScrubbedAndMarked(t *testing.T) {
 	t.Setenv("PYTHONPATH", "C:/attacker")
 	t.Setenv("NODE_OPTIONS", "--require=/tmp/evil.js")
-	t.Setenv("ZZ_ORDINARY", "kept")
+	t.Setenv("ZZ_PRIVATE_VALUE", "fixture")
+	t.Setenv("ANTHROPIC_API_KEY", "fixture")
 
 	env := delegateChildEnv()
-	for _, key := range []string{"PYTHONPATH", "NODE_OPTIONS"} {
+	for _, key := range []string{"PYTHONPATH", "NODE_OPTIONS", "ZZ_PRIVATE_VALUE", "ANTHROPIC_API_KEY"} {
 		if _, present := env[key]; present {
 			t.Fatalf("%s must not reach the sub-agent", key)
 		}
-	}
-	if env["ZZ_ORDINARY"] != "kept" {
-		t.Fatal("the sub-agent still needs a real environment")
 	}
 	if env["PATH"] == "" && env["Path"] == "" {
 		t.Fatal("the sub-agent needs PATH to find its own tools")

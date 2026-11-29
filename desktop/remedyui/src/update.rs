@@ -312,8 +312,10 @@ pub(crate) struct WindowsWaiter<'a> {
     pub parent_pid: u32,
     pub installer: &'a str,
     pub prior_dir: &'a str,
+    pub expected_version: &'a str,
     pub flag_path: &'a str,
     pub log_path: &'a str,
+    pub boot_marker: &'a str,
 }
 
 fn ps_quote(s: &str) -> String {
@@ -325,18 +327,17 @@ pub fn windows_waiter_script(w: &WindowsWaiter<'_>) -> String {
     format!(
         r#"$ErrorActionPreference = 'Continue'
 $log = {log}
+$bootMarker = {boot_marker}
 $ownsFlag = {flag}
 $installer = {installer}
 $priorDir = {prior}
+$expectedVersion = {version}
 $parentPid = {pid}
 $lock = Join-Path $env:TEMP 'RemedyDesktop-Update.lock'
 $code = 0
 function Log($m) {{
   Add-Content -LiteralPath $log -Value (("{{0:u}} {{1}}" -f (Get-Date), $m)) -ErrorAction SilentlyContinue
 }}
-try {{
-  Add-Content -LiteralPath $log -Value (("{{0:u}} BOOT pid={{1}}" -f (Get-Date), $PID)) -ErrorAction SilentlyContinue
-}} catch {{}}
 # Three hosts start this script. One proceeds. A lock whose PID is gone is stale.
 function Take-Lock {{
   if (Test-Path -LiteralPath $lock) {{
@@ -361,71 +362,46 @@ function Take-Lock {{
 }}
 if (-not (Take-Lock)) {{ Log 'another waiter holds the lock'; exit 0 }}
 try {{
-  try {{ Set-Content -LiteralPath $ownsFlag -Value 'owned_by=update_script' -Encoding ASCII }} catch {{}}
+  [System.IO.File]::WriteAllText($bootMarker, [string]$PID)
+  Log ("BOOT pid=" + $PID)
+  $parentDeadline = (Get-Date).AddSeconds(30)
   while (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) {{
+    if ((Get-Date) -ge $parentDeadline) {{ throw 'Remedy Desktop did not close for the update.' }}
     Start-Sleep -Milliseconds 400
   }}
-  Start-Sleep -Seconds 1
-  Get-Process -ErrorAction SilentlyContinue | Where-Object {{
-    $n = $_.ProcessName
-    if ($n -match '^(powershell|pwsh|cmd|wscript|cscript|schtasks)$') {{ return $false }}
-    if ($n -match '^(app|remedy-desktop|Remedy Desktop)$') {{ return $true }}
-    if ($_.Path -and ($_.Path -like '*\Remedy Desktop.exe' -or $_.Path -like '*\app.exe')) {{ return $true }}
-    return $false
-  }} | ForEach-Object {{ Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }}
-  if (-not (Test-Path -LiteralPath $installer)) {{
-    Log 'ERROR: installer missing'
-    $code = 2
-  }} else {{
-    # Silent update. /UPDATE keeps user data. /NOAUTOLAUNCH plus the flag file:
-    # NSIS POSTINSTALL must not start the app. This script relaunches once.
-    $nsisArgs = @('/S', '/NCRC', '/UPDATE', '/NOAUTOLAUNCH')
-    if ($priorDir -and (Test-Path -LiteralPath $priorDir)) {{
-      $nsisArgs += "/D=$priorDir"
-      Log "Using /D=$priorDir"
-    }}
-    try {{ Set-Content -LiteralPath $ownsFlag -Value 'owned_by=update_script' -Encoding ASCII }} catch {{}}
-    Log ("Starting NSIS: $installer " + ($nsisArgs -join ' '))
-    $p = Start-Process -FilePath $installer -ArgumentList $nsisArgs -PassThru -WindowStyle Hidden
-    if (-not $p) {{
-      Log 'ERROR: Start-Process returned null'
-      $code = 3
-    }} else {{
-      try {{ Wait-Process -Id $p.Id -Timeout 420 -ErrorAction Stop }} catch {{ Log $_.Exception.Message }}
-      $candidates = @()
-      if ($priorDir) {{
-        $candidates += (Join-Path $priorDir 'Remedy Desktop.exe')
-      }}
-      $candidates += @(
-        (Join-Path $env:LOCALAPPDATA 'Remedy Desktop\Remedy Desktop.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Programs\Remedy Desktop\Remedy Desktop.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Remedy Desktop\app.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Programs\Remedy Desktop\app.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Programs\remedy-desktop\Remedy Desktop.exe')
-      )
-      $launch = $null
-      foreach ($c in $candidates) {{
-        if ($c -and (Test-Path -LiteralPath $c)) {{ $launch = $c; break }}
-      }}
-      if ($launch) {{
-        Start-Process -FilePath $launch
-        try {{ Remove-Item -LiteralPath $ownsFlag -Force -ErrorAction SilentlyContinue }} catch {{}}
-        $code = 0
-      }} else {{
-        Log 'ERROR: Remedy Desktop.exe was not found after install'
-        $code = 4
-      }}
-    }}
+  if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {{ throw 'Installer missing.' }}
+  if (-not $priorDir -or -not (Test-Path -LiteralPath $priorDir -PathType Container)) {{
+    throw 'Cannot resolve the installation directory to update.'
   }}
+  # The installer closes any remaining binaries in this specific install.
+  $nsisArgs = @('/S', '/NCRC', '/UPDATE', '/NOAUTOLAUNCH')
+  $nsisArgs += "/D=$priorDir"
+  Set-Content -LiteralPath $ownsFlag -Value 'owned_by=update_script' -Encoding ASCII -ErrorAction Stop
+  Log ("Starting NSIS: $installer " + ($nsisArgs -join ' '))
+  $p = Start-Process -FilePath $installer -ArgumentList $nsisArgs -PassThru -WindowStyle Hidden -ErrorAction Stop
+  if (-not $p.WaitForExit(420000)) {{ throw 'Installer did not finish within seven minutes.' }}
+  if ($p.ExitCode -ne 0) {{ throw "Installer exited with code $($p.ExitCode)." }}
+  $launch = Join-Path $priorDir 'Remedy Desktop.exe'
+  $installed = (Get-Item -LiteralPath $launch -ErrorAction Stop).VersionInfo.FileVersion
+  if ($installed -ne $expectedVersion) {{
+    throw "Installed Remedy Desktop version is $installed, expected $expectedVersion."
+  }}
+  Start-Process -FilePath $launch -ErrorAction Stop
+}} catch {{
+  Log ("ERROR: " + $_.Exception.Message)
+  $code = 1
 }} finally {{
+  try {{ Remove-Item -LiteralPath $ownsFlag -Force -ErrorAction SilentlyContinue }} catch {{}}
   try {{ Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue }} catch {{}}
 }}
 exit $code
 "#,
         log = ps_quote(w.log_path),
+        boot_marker = ps_quote(w.boot_marker),
         flag = ps_quote(w.flag_path),
         installer = ps_quote(w.installer),
         prior = ps_quote(w.prior_dir),
+        version = ps_quote(w.expected_version),
         pid = w.parent_pid,
     )
 }
@@ -629,7 +605,7 @@ pub(crate) fn spawn_apply(app: &App) {
     keep_applied(&file, &version);
     let app2 = app.clone();
     app.background(
-        move || apply_verified(&file),
+        move || apply_verified(&file, &version),
         move |result| match result {
             Ok(()) => app2.quit(),
             Err(e) => {
@@ -701,10 +677,10 @@ pub fn download_and_stage(release: &Release) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())
 }
 
-fn apply_verified(file: &Path) -> Result<(), String> {
+fn apply_verified(file: &Path, _expected_version: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
-        return apply_windows(file);
+        return apply_windows(file, _expected_version);
     }
     #[cfg(target_os = "linux")]
     {
@@ -722,7 +698,7 @@ fn apply_verified(file: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn apply_windows(installer: &Path) -> Result<(), String> {
+fn apply_windows(installer: &Path, expected_version: &str) -> Result<(), String> {
     let meta = std::fs::metadata(installer).map_err(|e| format!("Cannot stat installer: {e}"))?;
     if meta.len() < 512 * 1024 {
         return Err(format!(
@@ -743,26 +719,40 @@ fn apply_windows(installer: &Path) -> Result<(), String> {
                 .into(),
         );
     }
-    write_owns_flag()?;
-    let log = std::env::temp_dir().join("RemedyDesktop-Update.log");
-    let flag = std::env::temp_dir().join(OWNS_RELAUNCH_FLAG);
     let prior = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
-        .unwrap_or_default();
+        .ok_or_else(|| "Cannot resolve the current installation directory.".to_owned())?;
+    let expected_version = expected_version.trim().trim_start_matches(['v', 'V']);
+    let expected_version = expected_version.split(['-', '+']).next().unwrap_or_default();
+    if expected_version.is_empty() {
+        return Err("Cannot verify the version of this Windows update.".into());
+    }
+    let log = std::env::temp_dir().join("RemedyDesktop-Update.log");
+    let flag = std::env::temp_dir().join(OWNS_RELAUNCH_FLAG);
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| format!("Cannot create an update attempt ID: {e}"))?
+        .as_nanos();
+    let ps1 = std::env::temp_dir().join(format!(
+        "RemedyDesktop-Update-Run-{}-{timestamp}.ps1",
+        std::process::id()
+    ));
+    let boot_marker = ps1.with_extension("boot");
     let script = windows_waiter_script(&WindowsWaiter {
         parent_pid: std::process::id(),
         installer: &installer.to_string_lossy(),
         prior_dir: &prior,
+        expected_version,
         flag_path: &flag.to_string_lossy(),
         log_path: &log.to_string_lossy(),
+        boot_marker: &boot_marker.to_string_lossy(),
     });
-    let ps1 = std::env::temp_dir().join(format!("RemedyDesktop-Update-Run-{}.ps1", std::process::id()));
     std::fs::write(&ps1, script).map_err(|e| format!("Cannot write update script: {e}"))?;
     schedule_windows_waiter(&ps1)?;
-    if !wait_for_boot(&log) {
+    if !wait_for_boot(&boot_marker) {
         let _ = schedule_windows_waiter(&ps1);
-        if !wait_for_boot(&log) {
+        if !wait_for_boot(&boot_marker) {
             return Err(
                 "Could not start the install step after download. Install from GitHub Releases."
                     .into(),
@@ -770,16 +760,6 @@ fn apply_windows(installer: &Path) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-#[cfg(windows)]
-fn write_owns_flag() -> Result<(), String> {
-    let path = std::env::temp_dir().join(OWNS_RELAUNCH_FLAG);
-    std::fs::write(
-        &path,
-        format!("owned_by=remedy_desktop_updater\npid={}\n", std::process::id()),
-    )
-    .map_err(|e| format!("Cannot write relaunch flag: {e}"))
 }
 
 #[cfg(windows)]
@@ -902,11 +882,12 @@ fn schedule_windows_waiter(ps1: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn wait_for_boot(log: &Path) -> bool {
+fn wait_for_boot(marker: &Path) -> bool {
     for _ in 0..40 {
         std::thread::sleep(std::time::Duration::from_millis(150));
-        if let Ok(txt) = std::fs::read_to_string(log) {
-            if txt.contains("BOOT pid=") {
+        if let Ok(bytes) = std::fs::read(marker) {
+            if !bytes.is_empty() && bytes.iter().all(u8::is_ascii_digit) {
+                let _ = std::fs::remove_file(marker);
                 return true;
             }
         }
@@ -1175,7 +1156,7 @@ pub fn rollback() -> Result<(), String> {
     if !previous.exists() {
         return Err("No previous build is kept on this PC.".into());
     }
-    apply_verified(&previous)
+    apply_verified(&previous, &previous_version().unwrap_or_default())
 }
 
 pub(crate) fn press_rollback() {
@@ -1324,16 +1305,26 @@ mod tests {
             parent_pid: 42,
             installer: r"C:\Temp\Remedy.Desktop_1.0.0_x64-setup.exe",
             prior_dir: r"C:\Users\A\AppData\Local\Remedy Desktop",
+            expected_version: "1.0.0",
             flag_path: r"C:\Temp\RemedyDesktop-UpdaterOwnsRelaunch.flag",
             log_path: r"C:\Temp\RemedyDesktop-Update.log",
+            boot_marker: r"C:\Temp\RemedyDesktop-Update-Run-42-0.boot",
         });
         assert!(script.contains("$nsisArgs = @('/S', '/NCRC', '/UPDATE', '/NOAUTOLAUNCH')"));
         assert!(script.contains("$nsisArgs += \"/D=$priorDir\""));
         assert!(script.contains("-WindowStyle Hidden"));
         assert!(script.contains("RemedyDesktop-UpdaterOwnsRelaunch.flag"));
         assert!(script.contains("Join-Path $priorDir 'Remedy Desktop.exe'"));
+        assert!(script.contains("$p.WaitForExit(420000)"));
+        assert!(script.contains("$p.ExitCode -ne 0"));
+        assert!(script.contains("$installed -ne $expectedVersion"));
+        assert!(!script.contains("Stop-Process"));
+        assert!(!script.contains("$env:LOCALAPPDATA"));
         assert!(script.contains("another waiter holds the lock"));
         assert!(script.contains("CreateNew"));
+        let take_lock = script.find("if (-not (Take-Lock))").expect("lock check");
+        let ready = script.find("WriteAllText($bootMarker").expect("ready marker");
+        assert!(take_lock < ready);
         assert!(!script.contains(".remedy"));
         assert!(script.contains("$parentPid = 42"));
         let appimage = Path::new("/home/a/Remedy.Desktop_1.0.0_amd64.AppImage");

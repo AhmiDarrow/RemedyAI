@@ -359,6 +359,7 @@ def _good_sets(rl, ver: str = "1.2.0"):
         f"Remedy.Desktop_{ver}_amd64.deb",
         f"Remedy.Desktop_{ver}_aarch64.dmg",
         f"Remedy.Desktop_{ver}_x64.dmg",
+        f"RemedyConnect_{ver}_arm64-v8a.apk",
     ]
     runtime = [
         "remedy-native-SHA256SUMS.txt",
@@ -403,6 +404,7 @@ def test_runtime_assets_publish_on_a_companion_prerelease() -> None:
     # The family of broken release sets each fails with a reason.
     assert rl.check_release_sets("1.2.0", main + ["x.sig"], runtime, sums, manifest)
     assert rl.check_release_sets("1.2.0", main[:-1], runtime, sums, manifest)
+    assert rl.check_release_sets("1.2.0", main[:-1] + ["RemedyConnect_1.1.0_arm64-v8a.apk"], runtime, sums, manifest)
     assert rl.check_release_sets("1.2.0", main, runtime[1:], sums, manifest)
     assert rl.check_release_sets("1.2.0", main, runtime, sums + "cc  not-staged\n", manifest)
     unsigned = {**manifest, "platforms": {**platforms, "windows-x86_64": {**platforms["windows-x86_64"], "signature": ""}}}
@@ -434,6 +436,62 @@ def test_runtime_assets_publish_on_a_companion_prerelease() -> None:
     job = verify["jobs"]["verify-native-assets"]
     assert "runtime-v" in str(job.get("if", ""))
     assert "release.tag_name" in str(job["steps"][1]["env"]["TAG"])
+
+
+def test_android_release_uses_the_pinned_signer_and_requires_the_apk(tmp_path, monkeypatch) -> None:
+    from zipfile import ZipFile
+
+    import pytest
+
+    jobs = _workflow_jobs("desktop-release.yml")
+    build = _run_commands(jobs["build-connect-android"])
+    signing = jobs["sign-connect-android"]
+    sign = _run_commands(signing)
+    workflow_path = ROOT / ".github" / "workflows" / "desktop-release.yml"
+    workflow = yaml.safe_load(workflow_path.read_text("utf-8"))
+    assert workflow[True]["workflow_dispatch"]["inputs"]["dry_run"]["default"] is True
+    assert "if" not in jobs["build-connect-android"] and "if" not in signing
+    assert "gh release" not in build + sign
+    assert "secrets." not in str(jobs["build-connect-android"])
+    assert '${{ vars.REMEDY_CONNECT_SIGNING_CERT_SHA256 }}' in str(signing)
+    assert 'cargo install --locked --git https://github.com/AhmiDarrow/RemedyUI --rev "$ui_rev"' in build
+    assert 'apksigner" verify --print-certs' in sign
+    assert '[[ "$actual" != "$expected" ]]' in sign
+    assert "com.remedy.groveconnect" in sign
+
+    rl = _release_local_module()
+    assert rl.ARTIFACT_DIRS["remedy-connect-android"] == "dist-connect"
+    apk = tmp_path / rl.connect_apk_name("2.1.17")
+    with ZipFile(apk, "w") as archive:
+        for name in ("AndroidManifest.xml", "classes.dex", "lib/arm64-v8a/libremedy_connect.so"):
+            archive.writestr(name, "fixture")
+    fingerprint = "a" * 64
+    monkeypatch.setattr(rl, "_run", lambda *a, **k: f"Signer #1 certificate SHA-256 digest: {fingerprint}")
+    rl.verify_connect_apk(apk, fingerprint, "apksigner")
+    with pytest.raises(rl.ReleaseError, match="pinned RemedyConnect signing certificate"):
+        rl.verify_connect_apk(apk, "b" * 64, "apksigner")
+    debug = "Signer #1 certificate DN: CN=RemedyUI debug"
+    monkeypatch.setattr(rl, "_run", lambda *a, **k: f"{debug}\nSigner #1 certificate SHA-256 digest: {fingerprint}")
+    with pytest.raises(rl.ReleaseError, match="Android development certificate"):
+        rl.verify_connect_apk(apk, fingerprint, "apksigner")
+
+
+def test_android_packaging_strips_development_signature_entries(tmp_path) -> None:
+    from zipfile import ZipFile
+
+    from scripts.prepare_connect_unsigned_apk import write_unsigned_payload
+
+    packaged = tmp_path / "development.apk"
+    with ZipFile(packaged, "w") as archive:
+        archive.writestr("AndroidManifest.xml", "manifest")
+        archive.writestr("META-INF/DEBUG.SF", "signature metadata")
+        archive.writestr("META-INF/DEBUG.RSA", "signature payload")
+        archive.writestr("META-INF/application.properties", "app metadata")
+    unsigned = tmp_path / "unsigned.apk"
+    write_unsigned_payload(packaged, unsigned)
+    with ZipFile(unsigned) as archive:
+        assert archive.namelist() == ["AndroidManifest.xml", "META-INF/application.properties"]
+        assert archive.read("AndroidManifest.xml") == b"manifest"
 
 
 def test_updater_signatures_stay_raw_minisign() -> None:

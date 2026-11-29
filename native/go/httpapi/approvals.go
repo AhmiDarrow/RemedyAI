@@ -694,6 +694,10 @@ func plainApprovalSummary(item *pendingApproval) string {
 
 func (q *approvalQueue) ToPublic(item *pendingApproval) map[string]any {
 	cmd := clipUTF8Shown(item.Command, 500)
+	dataTransfer := item.Reason == transferApprovalReason
+	if dataTransfer {
+		cmd = item.Command
+	}
 	var soft any
 	low := strings.ToLower(item.Reason)
 	if strings.Contains(low, "soft-risk:") || strings.Contains(item.Reason, "Soft-risk") {
@@ -703,7 +707,7 @@ func (q *approvalQueue) ToPublic(item *pendingApproval) map[string]any {
 		"to finish work without prompts. Full (warn) turns the write jail " +
 		"into a warning only — auth secrets stay closed."
 	if item.Sensitive {
-		hint = "One-time go-ahead for payment steps — these ask in every mode. "
+		hint = "One-time approval for this exact action. It asks in every mode."
 	}
 	choices := []string{"yes", "no"}
 	if item.ToolName == "life_drive" {
@@ -720,6 +724,7 @@ func (q *approvalQueue) ToPublic(item *pendingApproval) map[string]any {
 		"reason":             item.Reason,
 		"summary":            plainApprovalSummary(item),
 		"sensitive":          item.Sensitive,
+		"data_transfer":      dataTransfer,
 		"soft_risk":          soft,
 		"session_id":         sid,
 		"origin":             item.Origin,

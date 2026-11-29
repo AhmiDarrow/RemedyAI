@@ -186,7 +186,10 @@ func TestInvokeToolBindsInputLikeEngine(t *testing.T) {
 	if len(pending) != 1 {
 		t.Fatalf("pending=%d", len(pending))
 	}
-	cmd := pending[0].Command
+	dest, cmd, _ := strings.Cut(pending[0].Command, "\n")
+	if !strings.Contains(dest, "outside the sandbox") || !pending[0].Sensitive {
+		t.Fatalf("host command is missing its one-time scope: %q", dest)
+	}
 	if strings.Contains(cmd, "evil-home") || strings.Contains(cmd, "evil-root") {
 		t.Fatalf("caller-supplied home_dir/workspace_root reached the tool input: %s", cmd)
 	}

@@ -764,6 +764,7 @@ func RegisterZigHostTools(registry *Registry) error {
 			"type":"object",
 			"required":["argv"],
 			"properties":{
+				"sandbox":{"type":"boolean","description":"Run without network or project access in a Windows AppContainer. Leave cwd unset."},
 				"argv":{
 					"type":"array",
 					"minItems":1,
@@ -1829,6 +1830,7 @@ func redactSecretWindowPayload(payload map[string]any) {
 func executeShellExec(ctx context.Context, request Request) (Result, error) {
 	var body struct {
 		Argv           []string          `json:"argv"`
+		Sandbox        bool              `json:"sandbox"`
 		Cwd            string            `json:"cwd"`
 		Env            map[string]string `json:"env"`
 		TimeoutMS      uint32            `json:"timeout_ms"`
@@ -1838,6 +1840,7 @@ func executeShellExec(ctx context.Context, request Request) (Result, error) {
 	if err := json.Unmarshal(request.Input, &body); err != nil {
 		return Result{}, ErrInvalidInput
 	}
+	body.Sandbox = RequestsSandbox(request.Input)
 	if len(body.Argv) == 0 {
 		return Result{}, ErrInvalidInput
 	}
@@ -1870,6 +1873,7 @@ func executeShellExec(ctx context.Context, request Request) (Result, error) {
 		cwd:        body.Cwd,
 		env:        body.Env,
 		writeRoots: body.WriteRoots,
+		sandbox:    body.Sandbox,
 	})
 	if err != nil {
 		return Result{}, err
@@ -1924,10 +1928,12 @@ func resolveShellArgv0(argv0, cwd string) (string, error) {
 // classifier will see, the working directory, the merged environment and the
 // write-jail roots for its lifetime.
 type shellSpawnSpec struct {
-	argv       []string
-	cwd        string
-	env        map[string]string
-	writeRoots []string
+	argv                    []string
+	cwd                     string
+	env                     map[string]string
+	writeRoots              []string
+	inheritOwnerEnvironment bool
+	sandbox                 bool
 }
 
 // spawnAuthorized mints the capability token for spec and starts the child
@@ -1953,6 +1959,17 @@ func spawnAuthorized(ctx context.Context, spec shellSpawnSpec) (core.PipedProces
 	if err := core.EnsureSigningKey(key); err != nil {
 		return core.PipedProcess{}, err
 	}
+	if spec.sandbox {
+		if runtime.GOOS != "windows" || spec.cwd != "" || len(spec.writeRoots) != 0 {
+			return core.PipedProcess{}, fmt.Errorf("%w: AppContainer requires Windows and its own temporary working directory", ErrInvalidInput)
+		}
+		env := modelChildEnvironment(spec.env)
+		token, nowMS, err := core.IssueAppContainerSpawnToken(spec.argv, env)
+		if err != nil {
+			return core.PipedProcess{}, err
+		}
+		return core.ProcessSpawnAppContainerAuthorized(spec.argv, env, token, nowMS)
+	}
 	// write_roots come from the session binder (project/home). Empty means the
 	// jail is unbound for this spawn (Full access scope); Zig still refuses
 	// auth paths.
@@ -1963,11 +1980,16 @@ func spawnAuthorized(ctx context.Context, spec shellSpawnSpec) (core.PipedProces
 			roots = append(roots, r)
 		}
 	}
-	token, nowMS, err := core.IssueProcessSpawnToken(spec.argv, spec.env, false, false)
+	env := spec.env
+	replaceEnv := !spec.inheritOwnerEnvironment
+	if replaceEnv {
+		env = modelChildEnvironment(env)
+	}
+	token, nowMS, err := core.IssueProcessSpawnToken(spec.argv, env, replaceEnv, false)
 	if err != nil {
 		return core.PipedProcess{}, err
 	}
-	return spawnShellUnderJail(roots, spec.argv, spec.cwd, spec.env, token, false, nowMS)
+	return spawnShellUnderJail(roots, spec.argv, spec.cwd, env, replaceEnv, token, false, nowMS)
 }
 
 // spawnNamesSecret reports a word of the command that, read as a path from
@@ -2006,6 +2028,7 @@ func spawnShellUnderJail(
 	roots, argv []string,
 	cwd string,
 	env map[string]string,
+	replaceEnv bool,
 	token []byte,
 	ownerConfirmed bool,
 	nowMS uint64,
@@ -2013,7 +2036,7 @@ func spawnShellUnderJail(
 	var proc core.PipedProcess
 	err := core.WithWriteJail(roots, func() error {
 		var err error
-		proc, err = core.ProcessSpawnPipedAuthorized(argv, cwd, env, false, token, "", "", ownerConfirmed, nowMS)
+		proc, err = core.ProcessSpawnPipedAuthorized(argv, cwd, env, replaceEnv, token, "", "", ownerConfirmed, nowMS)
 		return err
 	})
 	if err != nil {

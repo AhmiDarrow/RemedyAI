@@ -391,60 +391,10 @@ func requireDelegateDir(dir string) error {
 	return nil
 }
 
-// delegateEnvHijackKeys and delegateEnvHijackPrefixes are the loader and
-// startup hooks that make a benign executable run somebody else's code first.
-// They mirror policy.zig's env_denied_exact / env_denied_prefixes, which
-// refuses them as spawn overrides; dropping them here means the sub-agent
-// simply never has them.
-var (
-	delegateEnvHijackKeys = []string{
-		"LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT",
-		"GIT_SSH_COMMAND", "GIT_EXEC_PATH", "BROWSER",
-		"PYTHONSTARTUP", "PERL5OPT", "NODE_OPTIONS", "RUBYOPT",
-		"BASH_ENV", "ENV", "PROMPT_COMMAND",
-	}
-	delegateEnvHijackPrefixes = []string{"DYLD_"}
-)
-
-// delegateChildEnv is the environment the sub-agent runs in, built explicitly
-// rather than inherited: a coding agent needs a real environment (PATH, the
-// user profile, its own credentials), and this is where the interpreter and
-// loader hooks come out of it. The delegation marker goes in last, so a Remedy
-// reached from inside this tree refuses to delegate again.
+// Pass the platform environment and delegation marker. A delegate obtains
+// credentials from its own authorization flow instead of our runtime.
 func delegateChildEnv() map[string]string {
-	env := make(map[string]string, 64)
-	for _, entry := range os.Environ() {
-		key, value, ok := strings.Cut(entry, "=")
-		if !ok || strings.TrimSpace(key) == "" {
-			continue
-		}
-		if delegateEnvScrubbed(key) {
-			continue
-		}
-		env[key] = value
-	}
-	env[DelegateDepthEnv] = "1"
-	return env
-}
-
-func delegateEnvScrubbed(key string) bool {
-	if strings.EqualFold(key, DelegateDepthEnv) {
-		return true
-	}
-	if modelDeniedEnvKey(map[string]string{key: ""}) != "" {
-		return true
-	}
-	for _, denied := range delegateEnvHijackKeys {
-		if strings.EqualFold(key, denied) {
-			return true
-		}
-	}
-	for _, prefix := range delegateEnvHijackPrefixes {
-		if len(key) >= len(prefix) && strings.EqualFold(key[:len(prefix)], prefix) {
-			return true
-		}
-	}
-	return false
+	return modelChildEnvironment(map[string]string{DelegateDepthEnv: "1"})
 }
 
 func delegateTimeout(ms uint32) time.Duration {

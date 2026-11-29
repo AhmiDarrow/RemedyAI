@@ -199,15 +199,16 @@ func (s *Server) handleInvokeTool(w http.ResponseWriter, r *http.Request) {
 		SessionID:   sessionID,
 		LiveContext: func(sid string) string { return s.toolBindingFor(sid).PageContext },
 		// Without these Auto waved every shell command and fetch through here.
-		Guards: loadToolGuards(LoadConfig(s.remedyHomeDir())),
-		Root:   binding.Root,
-		Scope:  binding.Scope,
+		Guards:          loadToolGuards(LoadConfig(s.remedyHomeDir())),
+		Root:            binding.Root,
+		Scope:           binding.Scope,
+		ProtectOutbound: true,
 	}
 	switch policy.Decide(r.Context(), call) {
 	case cognition.Allow:
 		// proceed to execute
 	case cognition.Ask:
-		item := enqueueToolApprovalIn(s.approvals, reg, sessionID, call, "", s.toolBindingFor(sessionID).PageContext, "")
+		item := enqueueToolApprovalWithTransfer(s.approvals, reg, sessionID, call, "", policy.livePageContext(), "", true)
 		resp := map[string]any{
 			"ok":                false,
 			"id":                id,

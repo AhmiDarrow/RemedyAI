@@ -65,11 +65,20 @@ func toolPathProtection(abs string, profiles []string) string {
 // directories may hold instructions the owner wants workspace tools to edit.
 func assistantProfileRoots() []string {
 	paths := []string{os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("CODEX_HOME")}
+	remedyHomes := []string{resolveToolHome()}
 	if home := userHomeDir(); home != "" {
 		paths = append(paths, filepath.Join(home, ".claude"), filepath.Join(home, ".codex"))
+		remedyHomes = append(remedyHomes, filepath.Join(home, ".remedy"))
 	}
 	if dir, err := os.UserConfigDir(); err == nil {
 		paths = append(paths, filepath.Join(dir, "Claude"))
+	}
+	for _, home := range remedyHomes {
+		if home != "" {
+			for _, name := range []string{"memory.db", "memory.db-wal", "memory.db-shm", "memory.db-journal", "backups", "attachments"} {
+				paths = append(paths, filepath.Join(home, name))
+			}
+		}
 	}
 	var roots []string
 	for _, raw := range paths {
@@ -86,6 +95,15 @@ func assistantProfileRoots() []string {
 		}
 	}
 	return roots
+}
+
+func isProfileDatabaseFile(name string) bool {
+	switch strings.ToLower(winName(name)) {
+	case "memory.db", "memory.db-wal", "memory.db-shm", "memory.db-journal":
+		return true
+	default:
+		return false
+	}
 }
 
 // underAuthHome reports whether p is inside the tool home's auth folder, as
@@ -384,6 +402,9 @@ func walkHost(ctx interface{ Err() error }, base, pattern string, visit func(rel
 			return nil
 		}
 		if !d.Type().IsRegular() {
+			return nil
+		}
+		if isProfileDatabaseFile(d.Name()) && toolPathProtection(p, profiles) != "" {
 			return nil
 		}
 		return visit(rel, p, d)

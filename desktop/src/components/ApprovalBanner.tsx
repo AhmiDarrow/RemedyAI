@@ -131,8 +131,8 @@ export function ApprovalBanner({ sessionId, onResolved }: ApprovalBannerProps) {
             className="font-semibold mb-1.5 flex items-center gap-1.5 text-[0.72rem] uppercase tracking-wide"
             style={{ color: 'var(--warning)' }}
           >
-            <span aria-hidden>{item.sensitive ? '💳' : '⚠'}</span>
-            {item.sensitive ? t('approval.payment') : t('approval.required')}
+            <span aria-hidden>{item.sensitive && !item.data_transfer ? '💳' : '⚠'}</span>
+            {item.sensitive && !item.data_transfer ? t('approval.payment') : t('approval.required')}
           </div>
           {/* Plain-language headline first (Grove premise) with the origin
               channel when the request came from elsewhere; raw reason/command
@@ -142,10 +142,10 @@ export function ApprovalBanner({ sessionId, onResolved }: ApprovalBannerProps) {
           </div>
           {item.sensitive && (
             <div className="mb-1.5 text-[0.72rem]" style={{ color: 'var(--warning)' }}>
-              {t('approval.paymentNote')}
+              {item.data_transfer ? item.approval_mode_hint : t('approval.paymentNote')}
             </div>
           )}
-          <details className="mb-2.5">
+          <details className="mb-2.5" open={item.data_transfer || undefined}>
             <summary
               className="text-[0.7rem] cursor-pointer select-none"
               style={{ color: 'var(--text-muted)' }}
@@ -156,7 +156,7 @@ export function ApprovalBanner({ sessionId, onResolved }: ApprovalBannerProps) {
               {item.reason}
             </div>
             <code
-              className="block mt-1 px-2.5 py-1.5 rounded-lg break-all text-[0.7rem] font-mono"
+              className="block mt-1 px-2.5 py-1.5 rounded-lg break-all whitespace-pre-wrap max-h-40 overflow-auto text-[0.7rem] font-mono"
               style={{
                 background: 'color-mix(in srgb, var(--bg-tertiary) 85%, transparent)',
                 color: 'var(--text-primary)',
