@@ -167,7 +167,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager "platforms;android-35" "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK_VERSION}"
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager="$(command -v sdkmanager)" || { echo "::error::Android sdkmanager is missing under $sdk_root and on PATH."; exit 1; }
+          fi
+          "$sdkmanager" --sdk_root="$sdk_root" "platforms;android-35" "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK_VERSION}"
+          printf 'ANDROID_HOME=%s\n' "$sdk_root" >> "$GITHUB_ENV"
       - name: Build the APK with the pinned RemedyUI packager
         shell: bash
         working-directory: connect/app
@@ -221,7 +227,18 @@ jobs:
           java-version: '17'
       - name: Install Android signing tools
         shell: bash
-        run: sdkmanager "build-tools;${ANDROID_BUILD_TOOLS}"
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          build_tools="$sdk_root/build-tools/$ANDROID_BUILD_TOOLS"
+          if [[ ! -x "$build_tools/zipalign" || ! -x "$build_tools/apksigner" || ! -x "$build_tools/aapt" ]]; then
+            sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+            if [[ ! -x "$sdkmanager" ]]; then
+              sdkmanager="$(command -v sdkmanager)" || { echo "::error::Android sdkmanager is missing under $sdk_root and on PATH."; exit 1; }
+            fi
+            "$sdkmanager" --sdk_root="$sdk_root" "build-tools;${ANDROID_BUILD_TOOLS}"
+          fi
+          printf 'ANDROID_HOME=%s\n' "$sdk_root" >> "$GITHUB_ENV"
       - name: Download unsigned APK
         uses: actions/download-artifact@v4
         with:
