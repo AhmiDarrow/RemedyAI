@@ -333,7 +333,13 @@ try {
         }
         $logRoot = Join-Path $recoveryRoot "sessions/$($original.id)/turns"
         $recorded = Get-ChildItem -LiteralPath $logRoot -Filter '*.jsonl' |
-            Select-String -Pattern '"t":"tool_result".*"multiply"' | Select-Object -First 1
+            Get-Content | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object {
+                $_.t -eq 'message' -and ($_.blocks | Where-Object {
+                    $_.type -eq 'tool_result' -and $_.name -eq 'multiply' -and
+                    ($_.content | Where-Object { $_.text -eq '437' })
+                })
+            } | Select-Object -First 1
         if (!$recorded) {
             throw 'The encrypted export did not recover the protected Studio tool evidence.'
         }

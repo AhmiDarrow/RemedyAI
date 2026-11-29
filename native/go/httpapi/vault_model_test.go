@@ -93,6 +93,19 @@ func TestVaultStudioTurnUsesScopedModelToolsAndProfile(t *testing.T) {
 	if len(turns) != 1 {
 		t.Fatalf("expected one protected turn log: %v", turns)
 	}
+	foundEvidence := false
+	if err := readTurnRecords(turns[0], func(rec turnRecord) bool {
+		for _, block := range rec.Blocks {
+			if rec.T == "message" && block.Type == "tool_result" && block.Name == "multiply" &&
+				len(block.Content) == 1 && block.Content[0].Text == "437" {
+				foundEvidence = true
+				return false
+			}
+		}
+		return true
+	}); err != nil || !foundEvidence {
+		t.Fatalf("protected turn log is missing its tool evidence: %v", err)
+	}
 	if _, err := os.Stat(fallback); !os.IsNotExist(err) {
 		t.Fatalf("ordinary profile was created or accessed: %v", err)
 	}
