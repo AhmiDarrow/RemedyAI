@@ -11,11 +11,11 @@ use remedy_ui::a11y::{Role, Semantics};
 use remedy_ui::core::{Color, Insets};
 use remedy_ui::host::Notification;
 use remedy_ui::input::{Key, KeyEvent, Modifiers};
-use remedy_ui::layout::{AUTO, Align, Justify, Length, Position};
+use remedy_ui::layout::{Align, Justify, Length, Position, AUTO};
 use remedy_ui::reactive::Signal;
 use remedy_ui::style::StylePatch;
 use remedy_ui::widgets as w;
-use remedy_ui::{App, El, Ui, Window, catch_errors};
+use remedy_ui::{catch_errors, App, El, Ui, Window};
 
 use std::cell::{Cell, RefCell};
 
@@ -28,7 +28,7 @@ use crate::server_menu;
 use crate::studio::{Studio, WorkMode};
 use crate::titlebar;
 use crate::updates::{self, VERSION};
-use crate::{Fonts, fonts};
+use crate::{fonts, Fonts};
 
 thread_local! {
     static LIVE: Cell<Option<Chrome>> = const { Cell::new(None) };
@@ -415,6 +415,7 @@ impl Chrome {
         self.window.get()
     }
 
+
     /// Switch the window to Grove, when this chrome has a Grove handle.
     pub fn show_grove(self) {
         if let Some(grove) = self.grove.get() {
@@ -638,21 +639,20 @@ impl Chrome {
             return;
         };
         let c = self;
-        runtime::post_json(
-            &client,
-            "auth/bootstrap-link",
-            serde_json::json!({}),
-            move |res| {
-                let _ = wake.post(move || {
-                    let url = res
-                        .ok()
-                        .and_then(|v| v.get("url").and_then(|u| u.as_str()).map(|s| s.to_string()))
-                        .filter(|s| is_minted_web_link(s, &origin))
-                        .unwrap_or(fallback);
-                    c.open_url(&url);
-                });
-            },
-        );
+        runtime::post_json(&client, "auth/bootstrap-link", serde_json::json!({}), move |res| {
+            let _ = wake.post(move || {
+                let url = res
+                    .ok()
+                    .and_then(|v| {
+                        v.get("url")
+                            .and_then(|u| u.as_str())
+                            .map(|s| s.to_string())
+                    })
+                    .filter(|s| is_minted_web_link(s, &origin))
+                    .unwrap_or(fallback);
+                c.open_url(&url);
+            });
+        });
         self.toast(ui, messages().text(ui, "toast-web"));
     }
 
@@ -961,23 +961,11 @@ impl Chrome {
                 studio.add();
                 true
             }
-            Key::Character(c)
-                if ctrl
-                    && !e.modifiers.shift
-                    && !e.modifiers.alt
-                    && !e.modifiers.meta
-                    && c == "1" =>
-            {
+            Key::Character(c) if ctrl && !e.modifiers.shift && !e.modifiers.alt && !e.modifiers.meta && c == "1" => {
                 self.show_grove();
                 true
             }
-            Key::Character(c)
-                if ctrl
-                    && !e.modifiers.shift
-                    && !e.modifiers.alt
-                    && !e.modifiers.meta
-                    && c == "2" =>
-            {
+            Key::Character(c) if ctrl && !e.modifiers.shift && !e.modifiers.alt && !e.modifiers.meta && c == "2" => {
                 self.show_studio();
                 true
             }
@@ -1072,9 +1060,7 @@ fn allow_in_input(e: &KeyEvent) -> bool {
         return true;
     }
     match &e.key {
-        Key::Character(c) if e.modifiers.ctrl && (c == "b" || c == "/" || c == "1" || c == "2") => {
-            true
-        }
+        Key::Character(c) if e.modifiers.ctrl && (c == "b" || c == "/" || c == "1" || c == "2") => true,
         Key::Character(c) if e.modifiers.ctrl && e.modifiers.shift && (c == "[" || c == "{") => {
             true
         }
@@ -1734,10 +1720,7 @@ fn is_minted_web_link(url: &str, origin: &str) -> bool {
     url.strip_prefix(origin)
         .and_then(|rest| rest.strip_prefix("/?bootstrap="))
         .is_some_and(|nonce| {
-            !nonce.is_empty()
-                && nonce
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            !nonce.is_empty() && nonce.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         })
 }
 
@@ -1748,10 +1731,7 @@ mod tests {
     #[test]
     fn web_link_must_be_remedys_own_shape() {
         let origin = "http://127.0.0.1:7400";
-        assert!(is_minted_web_link(
-            "http://127.0.0.1:7400/?bootstrap=Ab9_-x",
-            origin
-        ));
+        assert!(is_minted_web_link("http://127.0.0.1:7400/?bootstrap=Ab9_-x", origin));
         for url in [
             "http://127.0.0.1.example.com/?bootstrap=abc",
             "http://127.0.0.1:7400@example.com/?bootstrap=abc",
