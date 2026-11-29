@@ -1,0 +1,32 @@
+name: Windows vault verification
+
+on:
+  push:
+    branches: [vault-windows-verification]
+
+permissions:
+  contents: read
+
+jobs:
+  vault:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify runner elevation
+        shell: pwsh
+        run: |
+          $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+          if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'This job requires an elevated disposable Windows VM.'
+          }
+          Write-Output 'Elevated Windows VM verified.'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go/go.mod
+          cache: false
+      - name: Verify encrypted recovery
+        working-directory: native/go
+        run: go test -race -count=1 ./httpapi ./cli -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive'
