@@ -32,6 +32,7 @@ PATHS = {
     "cargo": ROOT / "desktop" / "src-tauri" / "Cargo.toml",
     "cargo_lock": ROOT / "desktop" / "src-tauri" / "Cargo.lock",
     "latest_json": ROOT / "scripts" / "latest.json",
+    "remedyui_latest_json": ROOT / "desktop" / "remedyui" / "packaging" / "latest.json",
     "cargo_remedyui": ROOT / "desktop" / "remedyui" / "Cargo.toml",
     "cargo_connect": ROOT / "connect" / "app" / "Cargo.toml",
     "go_api_version": ROOT / "native" / "go" / "httpapi" / "api.go",
@@ -108,12 +109,10 @@ def _bump_cargo_toml(ver: str) -> None:
         PATHS[key].write_text(text, encoding="utf-8")
 
 
-def _bump_latest_json(ver: str) -> None:
-    if not PATHS["latest_json"].exists():
-        return
+def _bump_latest_json(path: Path, ver: str) -> None:
     from datetime import datetime
 
-    data = json.loads(PATHS["latest_json"].read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
     old_raw = str(data.get("version", "")).lstrip("v")
     data["version"] = f"v{ver}"
     data["notes"] = f"Remedy Desktop v{ver} — Windows installer, Linux AppImage, and macOS app"
@@ -167,7 +166,7 @@ def _bump_latest_json(ver: str) -> None:
         else:
             plat.setdefault("signature", "")
 
-    PATHS["latest_json"].write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 _SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
@@ -220,10 +219,11 @@ def _check_aligned(expected: str) -> int:
             versions = re.findall(_lock_version_pattern(package), lock)
             rows.append((f"{path.relative_to(ROOT)} ({package})", versions[0][1] if len(versions) == 1 else "?"))
 
-    if PATHS["latest_json"].exists():
-        latest = json.loads(PATHS["latest_json"].read_text(encoding="utf-8"))
+    for key in ("latest_json", "remedyui_latest_json"):
+        path = PATHS[key]
+        latest = json.loads(path.read_text(encoding="utf-8"))
         lv = str(latest.get("version", "?")).lstrip("v")
-        rows.append(("scripts/latest.json", lv))
+        rows.append((str(path.relative_to(ROOT)), lv))
         # Installer asset naming: Remedy.Desktop_* (not Remedy_Desktop_*)
         for plat in (latest.get("platforms") or {}).values():
             url = str(plat.get("url") or "")
@@ -297,8 +297,9 @@ def main():
     api.write_text(text, encoding="utf-8")
     print("  Updated runtime version")
 
-    _bump_latest_json(new_ver)
-    print("  Updated scripts/latest.json")
+    for key in ("latest_json", "remedyui_latest_json"):
+        _bump_latest_json(PATHS[key], new_ver)
+    print("  Updated both updater feed templates")
 
     print(f"\nDone! Version bumped from {current} -> {new_ver}")
     # Re-check from source

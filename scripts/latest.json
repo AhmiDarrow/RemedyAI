@@ -1,7 +1,7 @@
 {
   "version": "v2.1.17",
   "notes": "Remedy Desktop v2.1.17 \u2014 Windows installer, Linux AppImage, and macOS app",
-  "pub_date": "2026-11-29T18:54:07Z",
+  "pub_date": "2026-11-29T19:01:34Z",
   "platforms": {
     "windows-x86_64": {
       "signature": "",
