@@ -81,6 +81,27 @@ func storePrintHandoffs(c *Ctx, notes []*httpapi.CLIHandoffNote) {
 	}
 }
 
+func cmdProfileArchive(c *Ctx) int {
+	destination := c.P.Str("output")
+	passphrase, err := cfgReadSecret(c, "Profile archive passphrase")
+	if err != nil {
+		return storeFail(c, err)
+	}
+	ctx := context.Background()
+	if c.P.Sub(1) == "backup-profile" {
+		if err := httpapi.BackupProfileArchive(ctx, c.Home, destination, passphrase); err != nil {
+			return storeFail(c, err)
+		}
+		c.Printf("Encrypted profile archive created at %s\n", destination)
+		return 0
+	}
+	if err := httpapi.RecoverProfileArchive(ctx, c.P.Str("source"), destination, passphrase); err != nil {
+		return storeFail(c, err)
+	}
+	c.Printf("Profile data recovered at %s\n", destination)
+	return 0
+}
+
 func cmdMemory(c *Ctx) int {
 	if c.P.Sub(1) == "recover" {
 		passphrase, err := cfgReadSecret(c, "Backup passphrase")

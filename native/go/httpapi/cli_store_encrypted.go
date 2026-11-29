@@ -185,13 +185,32 @@ func checkRecoveryDestination(path string) error {
 	return nil
 }
 
-func verifyRecoveredSQLite(path string) error {
+func recoverySQLiteURL(path string, immutable bool) string {
 	filePath := filepath.ToSlash(path)
 	if filepath.VolumeName(path) != "" && !strings.HasPrefix(filePath, "/") {
 		filePath = "/" + filePath
 	}
-	dsn := url.URL{Scheme: "file", Path: filePath, RawQuery: "mode=ro&immutable=1"}
-	db, err := sql.Open("sqlite", dsn.String())
+	dsn := url.URL{Scheme: "file", Path: filePath, RawQuery: "mode=ro"}
+	if immutable {
+		dsn.RawQuery += "&immutable=1"
+	}
+	return dsn.String()
+}
+
+func verifyRecoveredSQLite(path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	var signature [16]byte
+	_, readErr := io.ReadFull(file, signature[:])
+	if err := errors.Join(readErr, file.Close()); err != nil {
+		return err
+	}
+	if string(signature[:]) != "SQLite format 3\x00" {
+		return errors.New("recovered file is not a SQLite database")
+	}
+	db, err := sql.Open("sqlite", recoverySQLiteURL(path, true))
 	if err != nil {
 		return fmt.Errorf("verify recovered SQLite database: %w", err)
 	}

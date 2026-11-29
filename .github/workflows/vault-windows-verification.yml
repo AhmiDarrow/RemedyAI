@@ -30,3 +30,6 @@ jobs:
       - name: Verify encrypted recovery
         working-directory: native/go
         run: go test -race -count=1 ./httpapi ./cli -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive'
+      - name: Restore as a separate Windows user
+        shell: pwsh
+        run: ./.github/workflows/verify-vault-accounts.ps1

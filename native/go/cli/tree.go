@@ -28,6 +28,8 @@ func Root() *Command {
 		leaf("repair", "Run memory integrity checks", cmdMemory, []Flag{boolf("vacuum", "Also vacuum database")}),
 		leaf("backup", "Create an encrypted backup of saved memory and chats", cmdMemory, []Flag{boolf("plaintext", "Write a legacy unencrypted SQLite backup")}),
 		leaf("recover", "Decrypt a backup to a new SQLite file", cmdMemory, nil, arg("source", "Encrypted backup file"), arg("output", "New SQLite file")),
+		leaf("backup-profile", "Encrypt chats, memory, attachments and turn logs", cmdProfileArchive, nil, arg("output", "New encrypted archive")),
+		leaf("recover-profile", "Recover a profile archive to a new directory", cmdProfileArchive, nil, arg("source", "Encrypted profile archive"), arg("output", "New profile directory")),
 	)
 	user := group("user", "User profile operations", true,
 		leaf("show", "Show user profile", cmdUser, nil),

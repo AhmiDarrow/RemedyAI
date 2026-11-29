@@ -13,12 +13,16 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func createRecoveryFile(dir string) (*os.File, error) {
+func recoverySecurityDescriptor(inheritance string) (*windows.SECURITY_DESCRIPTOR, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return nil, err
 	}
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;" + user.User.Sid.String() + ")(A;;FA;;;SY)")
+	return windows.SecurityDescriptorFromString("D:P(A;" + inheritance + ";FA;;;" + user.User.Sid.String() + ")(A;" + inheritance + ";FA;;;SY)")
+}
+
+func createRecoveryFile(dir string) (*os.File, error) {
+	sd, err := recoverySecurityDescriptor("")
 	if err != nil {
 		return nil, err
 	}
@@ -54,4 +58,30 @@ func publishRecoveryFile(source, destination string) error {
 		return &os.PathError{Op: "recover", Path: destination, Err: os.ErrExist}
 	}
 	return err
+}
+
+func createProfileRecoveryDir(dir string) (string, error) {
+	sd, err := recoverySecurityDescriptor("OICI")
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, ".remedy-profile-"+rand.Text()+".partial")
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return "", err
+	}
+	attributes := windows.SecurityAttributes{
+		Length:             uint32(unsafe.Sizeof(windows.SecurityAttributes{})),
+		SecurityDescriptor: sd,
+	}
+	err = windows.CreateDirectory(name, &attributes)
+	runtime.KeepAlive(sd)
+	if err != nil {
+		return "", &os.PathError{Op: "create private recovery directory", Path: path, Err: err}
+	}
+	return path, nil
+}
+
+func publishRecoveryDirectory(source, destination string) error {
+	return publishRecoveryFile(source, destination)
 }
