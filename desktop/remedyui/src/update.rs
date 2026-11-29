@@ -1212,7 +1212,7 @@ mod tests {
 
     #[test]
     fn one_oh_is_newer_than_last_tauri() {
-        assert_eq!(APP_VERSION, "2.1.3");
+        assert!(release_is_newer(APP_VERSION, "0.70.5"));
         assert!(release_is_newer("1.0.0", "0.70.5"));
         assert!(release_is_newer("v1.0.0", "v0.70.5"));
         assert!(!release_is_newer("0.70.5", "1.0.0"));
@@ -1256,7 +1256,7 @@ mod tests {
         assert!(signing.contains(MINISIGN_PUBKEY_B64));
         assert_eq!(pubkey_line_from_blob(MINISIGN_PUBKEY_B64).as_deref(), Some(MINISIGN_PUBKEY));
         let cfg = updater_config();
-        assert_eq!(cfg.current, "2.1.3");
+        assert_eq!(cfg.current, APP_VERSION);
         match cfg.trust {
             remedy_ui::update::Trust::Minisign(key) => assert_eq!(key, MINISIGN_PUBKEY),
             other => panic!("expected minisign trust, got {other:?}"),
@@ -1267,15 +1267,15 @@ mod tests {
     fn feed_template_uses_the_same_shape() {
         let raw = include_str!("../packaging/latest.json");
         let v: serde_json::Value = serde_json::from_str(raw).unwrap();
-        assert_eq!(v["version"], "v2.1.3");
+        assert_eq!(v["version"], format!("v{APP_VERSION}"));
         for (key, url_end) in [
-            ("windows-x86_64", "/v2.1.3/Remedy.Desktop_2.1.3_x64-setup.exe"),
-            ("linux-x86_64", "/v2.1.3/Remedy.Desktop_2.1.3_amd64.AppImage"),
-            ("darwin-aarch64", "/runtime-v2.1.3/Remedy.Desktop_2.1.3_aarch64.app.tar.gz"),
-            ("darwin-x86_64", "/runtime-v2.1.3/Remedy.Desktop_2.1.3_x64.app.tar.gz"),
+            ("windows-x86_64", format!("/v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_x64-setup.exe")),
+            ("linux-x86_64", format!("/v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_amd64.AppImage")),
+            ("darwin-aarch64", format!("/runtime-v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_aarch64.app.tar.gz")),
+            ("darwin-x86_64", format!("/runtime-v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_x64.app.tar.gz")),
         ] {
             let url = v["platforms"][key]["url"].as_str().unwrap();
-            assert!(url.ends_with(url_end), "{key} url {url}");
+            assert!(url.ends_with(&url_end), "{key} url {url}");
             assert!(v["platforms"][key].get("signature").is_some());
         }
         assert_eq!(FEED_URL, "https://github.com/AhmiDarrow/RemedyAI/releases/latest/download/latest.json");

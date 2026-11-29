@@ -53,6 +53,9 @@ func TestPublicAndAuthRoutes(t *testing.T) {
 	base, shutdown := startTestServer(t, Config{Token: token, Version: "0.50.2"})
 	defer shutdown()
 	client := &http.Client{Timeout: 3 * time.Second}
+	// Use the test database for auth checks so a cold skill install cannot
+	// exhaust the request deadline on Windows. Skill discovery has its own tests.
+	const protectedPath = "/api/sessions"
 
 	tests := []struct {
 		name       string
@@ -118,7 +121,7 @@ func TestPublicAndAuthRoutes(t *testing.T) {
 		{
 			name:       "protected 401 without token",
 			method:     http.MethodGet,
-			path:       "/api/skills",
+			path:       protectedPath,
 			wantStatus: http.StatusUnauthorized,
 			check: func(t *testing.T, body map[string]any, _ http.Header) {
 				if body["error"] != "Unauthorized" {
@@ -129,22 +132,16 @@ func TestPublicAndAuthRoutes(t *testing.T) {
 		{
 			name:   "protected ok with Bearer",
 			method: http.MethodGet,
-			path:   "/api/skills",
+			path:   protectedPath,
 			headers: map[string]string{
 				"Authorization": "Bearer " + token,
 			},
 			wantStatus: http.StatusOK,
-			check: func(t *testing.T, body map[string]any, _ http.Header) {
-				// list endpoint returns a JSON array (decoded into nil map here).
-				if body != nil && body["error"] != nil {
-					t.Fatalf("skills list error body = %#v", body)
-				}
-			},
 		},
 		{
 			name:   "protected ok with X-Remedy-Token",
 			method: http.MethodGet,
-			path:   "/api/skills",
+			path:   protectedPath,
 			headers: map[string]string{
 				"X-Remedy-Token": token,
 			},
@@ -153,7 +150,7 @@ func TestPublicAndAuthRoutes(t *testing.T) {
 		{
 			name:   "protected 401 wrong token",
 			method: http.MethodGet,
-			path:   "/api/skills",
+			path:   protectedPath,
 			headers: map[string]string{
 				"Authorization": "Bearer wrong-token-value!!",
 			},
@@ -190,7 +187,7 @@ func TestPublicAndAuthRoutes(t *testing.T) {
 		{
 			name:   "options preflight no auth",
 			method: http.MethodOptions,
-			path:   "/api/skills",
+			path:   protectedPath,
 			headers: map[string]string{
 				"Origin":                        "tauri://localhost",
 				"Access-Control-Request-Method": "GET",

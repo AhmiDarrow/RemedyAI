@@ -17,9 +17,13 @@ import { isTauri, tauriListen } from '../api/tauri'
 
 export function useWorkspaceChrome(opts: {
   setPanel: (p: 'memory' | 'skills' | 'settings' | null) => void
+  openWithSessions?: boolean
 }) {
-  const { setPanel } = opts
-  const [wsLayout, setWsLayout] = useState<WorkspaceLayout>(() => loadWorkspaceLayout())
+  const { setPanel, openWithSessions } = opts
+  const [wsLayout, setWsLayout] = useState<WorkspaceLayout>(() => {
+    const layout = loadWorkspaceLayout()
+    return openWithSessions ? layoutOpenSlideInRail(layout, 'sessions') : layout
+  })
   const [popout, setPopout] = useState<{
     id: SlideId
     fullscreen: boolean

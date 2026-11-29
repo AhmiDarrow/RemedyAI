@@ -99,22 +99,31 @@ export function ChatWorkspace({
       const sign = side === 'left' ? 1 : -1
       const handle = e.currentTarget
       handle.setPointerCapture(e.pointerId)
-      setDragging(true)
-      document.body.style.cursor = 'col-resize'
-      document.body.style.userSelect = 'none'
+      let started = false
       const move = (ev: PointerEvent) => {
+        if (ev.pointerId !== e.pointerId) return
+        const delta = ev.clientX - startX
+        if (!started) {
+          if (Math.abs(delta) < 4) return
+          started = true
+          setDragging(true)
+          document.body.style.cursor = 'col-resize'
+          document.body.style.userSelect = 'none'
+        }
         const nextW = clampChatActionsWidth(
-          startW + sign * (ev.clientX - startX),
+          startW + sign * delta,
           startW,
           shell.clientWidth,
         )
         setPrefs((p) => ({ ...p, actionsWidth: nextW }))
       }
       const up = (ev: PointerEvent) => {
-        handle.releasePointerCapture(ev.pointerId)
+        if (ev.pointerId !== e.pointerId) return
+        if (handle.hasPointerCapture(ev.pointerId)) handle.releasePointerCapture(ev.pointerId)
         handle.removeEventListener('pointermove', move)
         handle.removeEventListener('pointerup', up)
         handle.removeEventListener('pointercancel', up)
+        if (!started) return
         document.body.style.cursor = ''
         document.body.style.userSelect = ''
         setDragging(false)
@@ -183,6 +192,7 @@ export function ChatWorkspace({
         toolProcessMode={feed.toolProcessMode}
         sessionId={feed.sessionId}
         lastUserId={lastUserId}
+        stickNonce={feed.stickNonce}
       />
     </section>
   )

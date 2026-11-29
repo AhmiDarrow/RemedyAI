@@ -131,7 +131,7 @@ func TestBindToolInputBindsTheFrontierTools(t *testing.T) {
 	}
 }
 
-func TestJobsListAndTailReadWhileKillAsks(t *testing.T) {
+func TestJobsReadOnlyActionsAndKillApproval(t *testing.T) {
 	reg, err := NewDefaultToolRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestJobsListAndTailReadWhileKillAsks(t *testing.T) {
 	policy := &RegistryPolicy{Registry: reg, Approvals: q, SessionID: "s1"}
 	ctx := context.Background()
 
-	for _, action := range []string{"list", "tail"} {
+	for _, action := range []string{"list", "tail", "read", "wait"} {
 		call := cognition.ToolCall{Name: "jobs", Input: []byte(`{"action":"` + action + `","job_id":"job_1"}`)}
 		if got := policy.Decide(ctx, call); got != cognition.Allow {
 			t.Fatalf("jobs %s must not ask the owner: %v", action, got)

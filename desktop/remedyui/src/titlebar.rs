@@ -132,7 +132,7 @@ pub fn bar(ui: &Ui, _studio: &Studio, chrome: Chrome) -> El {
         .align(Align::Center)
         .style(
             StylePatch::new()
-                .background(colors.panel)
+                .background(crate::tokens::surface_header(&colors))
                 .foreground(colors.text)
                 .border_side(
                     remedy_ui::style::BorderEdge::Bottom,
@@ -599,5 +599,5 @@ fn surface_chip(ui: &Ui, chrome: Chrome, studio: bool) -> El {
 }
 
 fn switch_style(colors: &remedy_ui::style::ColorRoles, on: bool) -> StylePatch {
-    crate::tokens::chip(colors, on).weight(550.0)
+    crate::tokens::navigation_style(colors, on).weight(550.0)
 }

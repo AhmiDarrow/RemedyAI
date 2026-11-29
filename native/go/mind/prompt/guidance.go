@@ -2,8 +2,16 @@ package prompt
 
 import "regexp"
 
+// This stays in the working system prompt so it also applies to short replies
+// that supply a missing detail, such as a postal code after a shopping request.
+const personalAssistanceRules = `Working together on this PC:
+- When the owner asks to shop, show nearby businesses, or take them along on the web, use the available browser tools. In Grove, computer.navigate opens Alongside for browsing together. Start with a relevant search or retailer page and verify what opened. A search snippet alone does not verify a store's price or stock.
+- If nearby options need a location, ask once for a city or postal code and continue when it arrives. Gather public options before asking about choices that only matter at checkout. Payments, order submission, credentials, and other owner checkpoints still require the owner's explicit action or approval.
+- Describe meaningful progress and what you need in plain words for spoken or written chat. At a checkpoint, identify the site or action and the exact choice. If you cannot finish, say what you verified and complete any useful safe preparation.
+- Built-in calling is currently a local loopback test. For a real call, help find the contact number or prepare the call notes. Say whether a real call happened only when a live calling tool confirms it.`
+
 // Gates and accessors for the computer-use and away-mode addenda.
-// Text: guidance_text_gen.go (generated from the Python constants).
+// Text: guidance_text_gen.go (originally ported from the Python constants).
 
 // cuHintRE is _CU_HINT_RE in src/remedy/core/computer/guidance.py.
 var cuHintRE = regexp.MustCompile(`(?i)(` +
@@ -37,8 +45,8 @@ var awayRE = regexp.MustCompile(`(?i)\b(` +
 // context as context + "\n\n" + playbook; that separator is the caller's.
 func computerUsePlaybook() string { return computerUseAddendum }
 
-// computerUseGuidance is the computer-use playbook addendum, verbatim from
-// the Python, or "" when the message does not ask for screen or browser work.
+// computerUseGuidance returns the playbook when the message asks for screen or
+// browser work.
 //
 // Gate shortcut: the Python first asks browse_intent (wants_page_interaction,
 // is_pure_action_kick, is_open_only_browse, parse_browse_navigate_url) and

@@ -35,8 +35,11 @@ pub(super) enum RoomKind {
 
 pub(super) fn pane(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> El {
     let unit = ui.theme().spacing.unit;
+    let colors = ui.theme().colors.clone();
+    let notebook = crate::tokens::workspace_style() == crate::tokens::WorkspaceStyle::Notebook;
     w::column(ui)
-        .gap(unit)
+        .gap(if notebook { unit * 2.0 } else { unit })
+        .padding(Insets::all(if notebook { unit } else { 0.0 }))
         .layout(|l| {
             l.grow = 1.0;
             l.basis = Length::Px(0.0);
@@ -45,6 +48,7 @@ pub(super) fn pane(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> E
             l.width = Length::Percent(1.0);
             l.height = Length::Percent(1.0);
         })
+        .style(crate::tokens::panel_surface(&colors))
         .child(feed(ui, grove.clone(), &kind))
         .child(errors(ui, grove.clone()))
         .child(attach_rail(ui, grove.clone()))
@@ -53,30 +57,36 @@ pub(super) fn pane(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> E
 }
 
 fn feed(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
-    let unit = ui.theme().spacing.unit;
-    let colors = ui.theme().colors.clone();
+    let theme = ui.theme();
+    let unit = theme.spacing.unit;
     let list = w::column(ui)
-        .gap(unit * 2.0)
-        .padding(Insets::all(unit * 2.0))
+        .gap(crate::tokens::density_spacing(theme.density, 7.0, 17.0))
+        .padding(Insets::symmetric(
+            crate::tokens::density_spacing(theme.density, 7.0, 15.0),
+            unit * 2.0,
+        ))
         .layout(|l| l.width = Length::Percent(1.0));
     // Only the latest messages are built (as in Studio): a long conversation
     // cost by what was built, and every streamed word laid all of it out.
     let shown = Signal::new(crate::depth::RECENT_MESSAGES);
+    let following = Signal::new(true);
     let hidden = Signal::new(0usize);
     let recent: Signal<Vec<StoryMessage>> = Signal::new(Vec::new());
     let _ = list.clone().bind({
         let (g, shown, hidden, recent) = (grove.clone(), shown.clone(), hidden.clone(), recent.clone());
         let last_session = std::cell::RefCell::new(String::new());
+        let window = std::cell::RefCell::new(crate::chat::MessageWindow::default());
         move || {
             // Another conversation opens at its latest messages again.
             let session = g.session_id.get();
             if *last_session.borrow() != session {
-                *last_session.borrow_mut() = session;
+                *last_session.borrow_mut() = session.clone();
                 shown.set_if_changed(crate::depth::RECENT_MESSAGES);
             }
             let keep = shown.get().max(1);
+            let following = following.get();
             let (rows, left_out) = g.messages.with(|all| {
-                let cut = all.len().saturating_sub(keep);
+                let cut = window.borrow_mut().start(&session, all, |row| &row.id, keep, following);
                 (all[cut..].to_vec(), cut)
             });
             hidden.set_if_changed(left_out);
@@ -129,82 +139,58 @@ fn feed(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
         })
         .el()
     };
+    let content = w::column(ui)
+        .fill_width()
+        .child(earlier)
+        .child(list)
+        .child(partial)
+        .child(feed_extras(ui, grove.clone(), kind))
+        .child(empty_state(ui, grove.clone(), kind));
     let scroll = w::scroll(ui)
-        .style(StylePatch::new().background(colors.bg))
         .layout(|l| {
             l.width = Length::Percent(1.0);
             l.grow = 1.0;
             l.basis = Length::Px(0.0);
             l.min_height = Length::Px(0.0);
         })
-        .semantics(Semantics::new(Role::Region).label("Chat feed"))
-        .child(earlier)
-        .child(list)
-        .child(partial)
-        .child(feed_extras(ui, grove.clone(), kind))
-        .child(empty_state(ui, grove.clone(), kind));
-    follow_newest(ui, scroll, grove)
-}
-
-/// Keeps the feed on its newest message: when it opens, when a message or a
-/// piece of the reply arrives, and when another conversation is opened. Scrolling
-/// up to read lets go; the next message the person sends takes hold again.
-fn follow_newest(ui: &Ui, scroll: El, grove: Grove) -> El {
-    use std::cell::{Cell, RefCell};
-    use std::rc::Rc;
-    let stuck = Rc::new(Cell::new(true));
-    // The feed getting shorter (another conversation) also moves the offset up;
-    // that one is not the person reading back.
-    let own_move = Rc::new(Cell::new(false));
-    let last_y = Rc::new(Cell::new(0.0f32));
-    let shown = Rc::new(RefCell::new(String::new()));
-    let was_streaming = Rc::new(Cell::new(false));
-    let waiting = Rc::new(Cell::new(0u8));
-    let (stuck_s, own_s, last_s) = (stuck.clone(), own_move.clone(), last_y.clone());
-    let scroller = scroll.clone();
-    let ui = ui.clone();
-    scroll
-        .on_scroll(move |off| {
-            if off.y + 2.0 < last_s.get() && !own_s.replace(false) {
-                stuck_s.set(false);
-            }
-            last_s.set(off.y);
+        .semantics(Semantics::new(Role::Region).label("Chat feed"));
+    let (scroll, end) = crate::chat::measured_feed(ui, scroll, content, following, || true);
+    let viewport = scroll.clone();
+    let go_latest = move || {
+        following.set_if_changed(true);
+        viewport.scroll_to_exact(remedy_ui::core::Vec2::new(0.0, end.get()));
+    };
+    let read = grove.clone();
+    let resume = go_latest.clone();
+    let active = std::cell::RefCell::new(None);
+    let scroll = scroll.bind(move || {
+        let state = (read.session_id.get(), read.follow_chat.get());
+        if active.borrow().as_ref() != Some(&state) {
+            *active.borrow_mut() = Some(state);
+            resume();
+        }
+    });
+    let unread = Signal::new(0);
+    let stats = std::cell::RefCell::new(crate::chat::UnreadMessages::default());
+    let latest = crate::chat::latest_overlay(
+        ui, move || !following.get(), unread, "latest", "latest-unread", go_latest,
+    ).bind(move || {
+        let session = grove.session_id.get();
+        let (following, streaming) = (following.get(), grove.streaming.get());
+        let next = grove.messages.with(|rows| stats.borrow_mut().observe(
+            &session, rows, |row| &row.id, following, streaming,
+        ));
+        unread.set_if_changed(next);
+    });
+    w::column(ui)
+        .fill_width()
+        .grow(1.0)
+        .layout(|l| {
+            l.basis = Length::Px(0.0);
+            l.min_height = Length::Px(0.0);
         })
-        .bind(move || {
-            let _ = grove.messages.get();
-            let _ = grove.partial.get();
-            let session = grove.session_id.get();
-            let streaming = grove.streaming.get();
-            let moved = *shown.borrow() != session;
-            if moved {
-                *shown.borrow_mut() = session;
-            }
-            if moved || (streaming && !was_streaming.get()) {
-                stuck.set(true);
-            }
-            was_streaming.set(streaming);
-            if stuck.get() {
-                own_move.set(true);
-                scroller.scroll_to(remedy_ui::core::Vec2::new(0.0, 1.0e9));
-                // The new rows have no height until the next layout, so the end is
-                // not the end yet: go there again once they have been measured.
-                // One pair of follow-ups at a time, not a pair per streamed word.
-                if waiting.get() == 0 {
-                    waiting.set(2);
-                    for ms in [60u64, 350] {
-                        let (again, tree, own, held, waiting) =
-                            (scroller.clone(), ui.clone(), own_move.clone(), stuck.clone(), waiting.clone());
-                        let _ = ui.after(std::time::Duration::from_millis(ms), move || {
-                            waiting.set(waiting.get().saturating_sub(1));
-                            if held.get() && tree.tree().contains(again.id()) {
-                                own.set(true);
-                                again.scroll_to(remedy_ui::core::Vec2::new(0.0, 1.0e9));
-                            }
-                        });
-                    }
-                }
-            }
-        })
+        .child(scroll)
+        .child(latest)
 }
 
 fn message_row(ui: &Ui, grove: &Grove, msg: &StoryMessage) -> El {
@@ -229,7 +215,7 @@ fn message_row(ui: &Ui, grove: &Grove, msg: &StoryMessage) -> El {
         let g = grove.clone();
         let mut col = her_column(ui, &who);
         if !text.trim().is_empty() {
-            col = col.child(crate::depth::blocks(ui, &text, true, move |src| g.studio.depth.show_image(src)));
+            col = col.child(crate::depth::blocks(ui, &text, true, move |src, image| g.studio.depth.show_image(src, image)));
         }
         col
     };
@@ -243,27 +229,16 @@ fn message_row(ui: &Ui, grove: &Grove, msg: &StoryMessage) -> El {
 fn bubble(ui: &Ui, who: &str, user: bool, text: impl Fn() -> RichText + 'static) -> El {
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
-    let (fg, surface) = if user {
-        (colors.text, crate::tokens::well_surface(&colors))
-    } else {
-        (colors.text, crate::tokens::raised_surface(&colors))
-    };
     let who_owned = who.to_string();
     let body = w::column(ui)
         .gap(unit * 0.5)
-        .padding(Insets {
-            top: unit * 2.0,
-            end: unit * 3.0,
-            bottom: unit * 2.0,
-            start: unit * 3.0,
-        })
         .layout(|l| {
-            l.max_width = Length::Px(crate::tokens::BUBBLE_MAX);
+            l.min_width = Length::Px(0.0);
             l.shrink = 1.0;
         })
-        .style(surface.foreground(fg))
         .child(w::text(ui, who_owned.clone()).variant("muted"))
         .child(w::text(ui, "").text(text).selectable(true));
+    let body = crate::chat::style_message(ui, body, user);
     let row = w::row(ui)
         .align(Align::End)
         .gap(unit)
@@ -276,17 +251,18 @@ fn bubble(ui: &Ui, who: &str, user: bool, text: impl Fn() -> RichText + 'static)
     }
 }
 
-/// Her side of the conversation: her name, then what she says, as text (no box), as in Studio.
+/// Her name and reply, using the same message style as Studio.
 fn her_column(ui: &Ui, who: &str) -> El {
     let unit = ui.theme().spacing.unit;
-    w::column(ui)
+    let column = w::column(ui)
         .gap(unit)
         .layout(|l| {
-            l.max_width = Length::Px(crate::tokens::BUBBLE_MAX);
+            l.width = Length::Percent(1.0);
             l.min_width = Length::Px(0.0);
             l.shrink = 1.0;
         })
-        .child(w::text(ui, who.to_string()).variant("muted"))
+        .child(w::text(ui, who.to_string()).variant("muted"));
+    crate::chat::style_message(ui, column, false)
 }
 
 fn plain_rich(text: &str) -> RichText {
@@ -357,6 +333,8 @@ fn empty_state(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
         RoomKind::Goal(_) => logic::goal_starters(),
         _ => logic::home_starters(),
     };
+    let face_in_sidebar = !grove.phone && matches!(kind, RoomKind::Home)
+        && grove.visiting.get().is_none();
     let g = grove.clone();
     show(
         ui,
@@ -371,13 +349,6 @@ fn empty_state(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
                 let colors = ui.theme().colors.clone();
                 let g = grove.clone();
                 let size = crate::theme_pack::layout().presence_home;
-                let face_ui = ui.clone();
-                let face_g = g.clone();
-                let face = crate::presence::swap(
-                    &face_ui,
-                    move || crate::presence::from_studio(&face_g.studio),
-                    size,
-                );
                 let title = w::text(&ui, "")
                     .text_align(remedy_ui::style::TextAlign::Center)
                     .text(move || greeting_title(&g))
@@ -420,7 +391,7 @@ fn empty_state(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
                         .style(crate::tokens::chip(&colors, false));
                     row = row.child(b);
                 }
-                let panel = w::column(&ui)
+                let mut panel = w::column(&ui)
                     .align(Align::Center)
                     .gap(unit * 3.0)
                     .padding(Insets::all(unit * 5.0))
@@ -429,8 +400,16 @@ fn empty_state(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
                         l.max_width = Length::Px(crate::tokens::BUBBLE_MAX);
                         l.min_width = Length::Px(0.0);
                     })
-                    .style(crate::tokens::presence_frame(&colors))
-                    .child(face)
+                    .style(crate::tokens::presence_frame(&colors));
+                if !face_in_sidebar {
+                    let studio = grove.studio.clone();
+                    panel = panel.child(crate::presence::swap(
+                        &ui,
+                        move || crate::presence::from_studio(&studio),
+                        size,
+                    ));
+                }
+                let panel = panel
                     .child(title)
                     .child(sub)
                     .child(row)
@@ -726,13 +705,12 @@ fn composer(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> El {
         });
 
     let g_stop = grove.clone();
-    let pause = show(ui, move || g_stop.streaming.get(), {
+    let stop = show(ui, move || g_stop.streaming.get(), {
         let ui = ui.clone();
         let g = grove.clone();
         move || {
             let g = g.clone();
-            w::button(&ui, "Pause", move || g.stop())
-                .semantics(Semantics::new(Role::Button).label("Pause").action(Action::Click))
+            w::button(&ui, "Stop reply", move || g.stop())
         }
     })
     .el();
@@ -781,13 +759,18 @@ fn composer(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> El {
             l.min_height = Length::Px(52.0);
             l.shrink = 0.0;
         })
-        .style(
-            StylePatch::new()
+        .style(match crate::tokens::workspace_style() {
+            crate::tokens::WorkspaceStyle::Workbench => StylePatch::new()
                 .background(colors.panel)
                 .radius(ui.theme().radii.large)
                 .border(line)
                 .border_width(1.0),
-        )
+            crate::tokens::WorkspaceStyle::Open => StylePatch::new().border_side(
+                remedy_ui::style::BorderEdge::Top,
+                remedy_ui::style::BorderSide::new(1.0, line),
+            ),
+            crate::tokens::WorkspaceStyle::Notebook => crate::tokens::raised_surface(&colors),
+        })
         // Files and the microphone belong to the PC Remedy runs on. The
         // phone's own keyboard already takes dictation.
         .child(if grove.phone { ui.el("grove-no-attach") } else { attach })
@@ -797,7 +780,7 @@ fn composer(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> El {
             l.min_width = Length::Px(0.0);
         }))
         .child(if grove.phone { ui.el("grove-no-mic") } else { mic })
-        .child(pause)
+        .child(stop)
         .child(send);
 
     w::column(ui)

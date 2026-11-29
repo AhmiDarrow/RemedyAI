@@ -116,7 +116,7 @@ fn connect(ui: &Ui, s: Settings) -> El {
         });
         let loop_warn = form::notice(&ui, "warn", logic::CONNECT_LOOPBACK_WARNING);
         let loop_warn = bits::visible_when(loop_warn, move || logic::is_connect_loopback(&bind.get()));
-        let panes = pane_list(&ui, s);
+        let panes = form::foldout(&ui, "Phone permissions", move |ui| pane_list(ui, s));
         let qr = show(
             &ui,
             {
@@ -561,9 +561,9 @@ fn assistant(ui: &Ui, s: Settings) -> El {
         form::stack(ui)
             .child(form::hint(ui, "Calendar, mail, and budget stay on this computer. Connect asks before any account is linked."))
             .child(form::toggle(ui, "Personal assistant", "Include the assistant in the next Save.", enabled))
-            .child(form::toggle(ui, "Morning brief", "A short brief at the hour below. Saved with Settings.", brief))
-            .child(bits::field(ui, "Brief hour (0–23)", hour, "7"))
-            .child(form::action(ui, "Keep brief in the draft", "quiet", move || {
+            .child(form::toggle(ui, "Morning brief preference", "Store your preferred brief hour. Schedule delivery with a routine in Grove.", brief))
+            .child(bits::field(ui, "Preferred brief hour (0–23)", hour, "7"))
+            .child(form::action(ui, "Keep brief preference in the draft", "quiet", move || {
                 let n = hour.get().trim().parse::<i64>().unwrap_or(7).clamp(0, 23);
                 let mut draft = s.assistant_draft.get();
                 let mut brief_obj = draft.get("brief").cloned().unwrap_or_else(|| json!({}));
@@ -571,7 +571,7 @@ fn assistant(ui: &Ui, s: Settings) -> El {
                 bits::set_obj(&mut brief_obj, "hour_local", json!(n));
                 bits::set_obj(&mut draft, "brief", brief_obj);
                 s.assistant_draft.set(draft);
-                s.banner.set("Brief is included in the next Save.".into());
+                s.banner.set("Brief preference is included in the next Save.".into());
             }))
             .child(planned)
             .child(form::action(ui, "Connect Google", "primary", {

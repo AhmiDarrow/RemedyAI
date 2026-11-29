@@ -3,8 +3,8 @@
 ## Requirements
 
 - Windows 10/11 **x64**
-- Network for LLM providers (or local Ollama only)
-- ~200 MB disk for the app; more for models if using Ollama
+- A cloud provider connection or a local model such as RMB or Ollama for chat
+- Additional disk space if you choose to install a local model
 - No Python required. Voice runs in the native `remedy-voice` helper; its
   speech models download on first use.
 
@@ -61,12 +61,11 @@ both binaries.
 ## First launch
 
 1. Splash screen waits for the local API (`http://127.0.0.1:7400`).
-2. On a fresh install, **Getting Remedy’s mind ready** downloads and verifies the local mind (this is not part of the NSIS installer).
-3. When the mind is ready, Remedy starts a short setup conversation. **Traditional setup** is always available. If the mind cannot start, the form opens with an explanation and a retry. See [SETUP.md](../SETUP.md) and [First run](02-first-run).
+2. On a fresh install without an active local model, complete **Traditional setup** or skip to Grove. See [First run](02-first-run.md).
+3. Configure a cloud provider, connect an existing local provider, or install an optional GGUF from **Settings → Models → Local models**.
 
-Remedy also installs Claimidx after first launch. It is downloaded rather than
-bundled, verified before installation, and runs as a private loopback helper.
-An offline Claimidx download does not delay or disable Remedy.
+If you enable ClaimIDX, Remedy verifies and installs it separately as a
+private loopback helper. Setup is independent of ClaimIDX.
 
 ## Always-ready (optional)
 

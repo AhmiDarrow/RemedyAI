@@ -1,16 +1,20 @@
 # RMB and local muscle
 
-RMB (Remedy Muscle Bridge) is the optional **local muscle**: a larger
-GGUF on a managed llama-server (`127.0.0.1:8787`) for coding and long
-tool loops. It is not her mind. The mind is the always-on Qwen3.5-4B
-host on `127.0.0.1:8740` (see `docs/INFERENCE_ENGINE.md`).
+RMB (Remedy Muscle Bridge) is the optional local llama.cpp host
+(`127.0.0.1:8787` by default). RemedyAI installs without model weights.
+You can connect an existing provider or choose a GGUF in
+**Settings → Local models**.
 
 A user-run local server — Ollama, LM Studio, vLLM, or another
 llama-server — is also muscle, as long as it speaks OpenAI-compatible
 HTTP. Remedy will discover it, measure what she can, and adapt. She
 does not start, stop, or tune someone else's server.
 
-## How they share one GPU
+## Earlier two-host design
+
+The sections below describe the earlier architecture with a dedicated 4B
+host. The current desktop uses one optional RMB host, including image
+descriptions when a matching projector is loaded.
 
 A VRAM planner (`remedy.runtime.rmb.coresidence`) probes VRAM, RAM, and
 CPU, subtracts any VRAM already used by a discovered local server, and

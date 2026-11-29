@@ -258,6 +258,62 @@ func TestBackgroundJobIsListedTailedAndKilled(t *testing.T) {
 	}
 }
 
+func TestJobsWaitReturnsOnCompletionAndLeavesRunningJobAlone(t *testing.T) {
+	home := t.TempDir()
+	const session = "sess-wait"
+	dir, err := jobsDir(home, session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := jobRecord{ID: newJobID(), SessionID: session, Status: "running", LogPath: filepath.Join(dir, "build.log")}
+	if err := os.WriteFile(record.LogPath, []byte("build output\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJobRecord(dir, record); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	jobDone.Store(record.ID, done)
+	t.Cleanup(func() { jobDone.Delete(record.ID) })
+	registry := shellRegistry(t)
+	input := map[string]any{"action": "wait", "job_id": record.ID, "home_dir": home, "session_id": session, "wait_ms": 1}
+	result := mustCall(t, registry, "jobs", input)
+	if result["job"].(map[string]any)["status"] != "running" {
+		t.Fatalf("an expired wait must leave the job running: %v", result)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := waitJob(ctx, dir, record.ID, 1000); err != context.Canceled {
+		t.Fatalf("canceled wait returned %v", err)
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	wake := make(chan struct{})
+	close(wake)
+	woken, err := waitJob(WithSteerWake(ctx, wake), dir, record.ID, 60_000)
+	if err != nil || !strings.Contains(string(woken.Output), "The job is still running.") {
+		t.Fatalf("the steer did not end the wait while the job kept running: %s (%v)", woken.Output, err)
+	}
+	// Write the final state and signal, as the supervisor does when the log closes.
+	code := int64(7)
+	record.Status, record.ExitCode = "exited", &code
+	if err := writeJobRecord(dir, record); err != nil {
+		t.Fatal(err)
+	}
+	close(done)
+	input["wait_ms"] = 60_000
+	result = mustCall(t, registry, "jobs", input)
+	if job := result["job"].(map[string]any); job["status"] != "exited" || job["exit_code"] != float64(code) {
+		t.Fatalf("missing final status and exit code: %v", result)
+	}
+	if output, _ := result["output"].(string); !strings.Contains(output, "build output") {
+		t.Fatalf("missing recent output: %v", result)
+	}
+}
+
 func TestPageJobLogPagesFromStartAndTail(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "job.log")

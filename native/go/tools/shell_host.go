@@ -80,7 +80,7 @@ func describeHostShell() string {
 func bashToolDescription() string {
 	return "Run a shell command string in " + describeHostShell() + " and capture its output. " +
 		"Foreground commands return exit_code; a failed command includes that exit code and the last 40 lines of stderr and stdout, never a bare failure. " +
-		"Set background:true to return a job_id for a long-running command, then follow it with the jobs tool (list includes a short log tail). " +
+		"Use background:true for long builds or tests. Use jobs wait when you need the result; it can return early for a user message while the job keeps running. " +
 		"On Windows, do not use findstr, dir /s, or type to search or read files — use grep, glob, or read; those tools accept drive-letter paths, backslashes and ~. " +
 		"Set wsl:true to run the command in WSL bash; Windows paths (C:\\...) in the command and cwd are converted to /mnt/c/.... " +
 		"Temporary scripts belong in the session scratch directory (scratch_dir in the result, also $REMEDY_SCRATCH), not the project root. " +
@@ -89,9 +89,10 @@ func bashToolDescription() string {
 }
 
 func jobsToolDescription() string {
-	return "List, tail, read or kill the background commands started by bash with background:true. " +
+	return "Manage the background commands started by bash with background:true. " +
 		"list returns a short log tail for each job so you can see progress without a separate tail call; tail reads more of one log; " +
-		"read pages a full job log with offset/limit; kill terminates the whole process tree."
+		"read pages a full job log; wait returns a job's exit status and recent output as soon as it finishes or the wait limit is reached; " +
+		"kill terminates the whole process tree. Use wait instead of sleeping in a separate shell command."
 }
 
 // resolveHostShellFor picks the wrapper binary and its flags. look and getenv

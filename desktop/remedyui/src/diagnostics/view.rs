@@ -322,7 +322,7 @@ fn snapshot_body(ui: &Ui, view: &DiagnosticsView, rounds: &[RoundLine], gap: f32
         .child(fact_card(ui, "RMB host", &view.rmb, false))
         .child(hardware_card(ui, &view.hardware))
         .child(providers_card(ui, &view.providers))
-        .child(fact_card(ui, "Vision (SmolVLM)", &view.vision, false))
+        .child(fact_card(ui, "Local image descriptions", &view.vision, false))
         .child(fact_card(ui, "Computer host", &view.computer, false));
     body = body.child(grid);
     if !rounds.is_empty() {

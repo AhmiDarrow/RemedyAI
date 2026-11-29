@@ -15,15 +15,7 @@ import {
   FormStatusRow,
   FormToggle,
 } from './formUi'
-import {
-  activateVisionBundle,
-  installVision,
-  cancelVisionInstall,
-  reinstallVisionRuntime,
-  startVisionServer,
-  stopVisionServer,
-  formatDownloadGb,
-} from '../../api/vision'
+import { cancelVisionInstall, reinstallVisionRuntime } from '../../api/vision'
 import {
   startRmb,
   stopRmb,
@@ -160,7 +152,7 @@ function HfPullPanel({
         if (stop) return
         const p = r.progress || null
         setProgress(p)
-        if (p?.phase === 'ready') {
+        if (p?.phase === 'done' || p?.phase === 'ready') {
           onMsgRef.current(p.message || `Saved ${p.filename || 'GGUF'}`)
           onBusyRef.current(false)
           onLoadedRef.current(p.path || undefined)
@@ -281,7 +273,6 @@ function HfPullPanel({
         filename,
         url: selected?.url,
         expected_size: selected?.size,
-        load: true,
       })
       if (!r.ok) {
         onMsg(r.error || 'Pull failed')
@@ -370,7 +361,7 @@ function HfPullPanel({
             disabled={disabled || searching || pulling || !repo || !filePath}
             onClick={() => void runPull()}
           >
-            Pull and load
+            Download GGUF
           </FormActionButton>
         </>
       ) : null}
@@ -417,7 +408,6 @@ export function SettingsSections_localModels(p: SettingsFormProps): ReactNode {
     setRmbMsg,
     refreshRmb,
     onSettingsSaved,
-    onOpenHelp,
   } = p
 
   /** One-shot knob save: patch, refresh, message. Shared by advanced knobs. */
@@ -480,12 +470,7 @@ export function SettingsSections_localModels(p: SettingsFormProps): ReactNode {
           <FormStatusRow label="Runtime">
             {rmb?.runtime_present
               ? (rmb.runtime_binary || 'llama-server').replace(/^.*[\\/]/, '')
-              : 'Missing — install Local vision once'}
-          </FormStatusRow>
-          <FormStatusRow label="SmolVLM">
-            {rmb?.vision_suspended || rmb?.running
-              ? 'Suspended (RMB exclusive)'
-              : 'Available when RMB stops'}
+              : 'Missing — install llama.cpp below'}
           </FormStatusRow>
           </>}
         </FormStatusCard>
@@ -690,17 +675,39 @@ export function SettingsSections_localModels(p: SettingsFormProps): ReactNode {
           />
         </div>
 
+        <div className="flex flex-wrap gap-1.5">
+          {[{ label: 'CPU', cuda: false }, { label: 'NVIDIA', cuda: true }].map(({ label, cuda }) => (
+            <FormActionButton key={label} disabled={visionBusy || rmb?.running} onClick={() => {
+              setVisionBusy(true)
+              setVisionMsg('Downloading llama.cpp…')
+              void reinstallVisionRuntime(cuda).then((result) => {
+                if (result.ok === false) throw new Error(result.error || 'Install failed')
+                startVisionInstallPoll()
+              }).catch((err: unknown) => {
+                setVisionMsg(String(err))
+                setVisionBusy(false)
+              })
+            }}>
+              Install llama.cpp ({label})
+            </FormActionButton>
+          ))}
+          {visionBusy ? (
+            <FormActionButton variant="ghost" onClick={() => {
+              void cancelVisionInstall().catch((err: unknown) => setVisionMsg(String(err)))
+            }}>
+              Cancel runtime download
+            </FormActionButton>
+          ) : null}
+          <a href="https://huggingface.co/models?library=gguf" target="_blank" rel="noreferrer">Browse Hugging Face GGUFs</a>
+        </div>
+        {visionMsg ? <FormHint>{visionMsg}</FormHint> : null}
         <SettingsFlow title="Download a model" summary="Find a model on Hugging Face">
         <HfPullPanel
           disabled={rmbBusy}
           onBusy={setRmbBusy}
           onMsg={setRmbMsg}
-          onLoaded={(path) => {
-            void (async () => {
-              const st = await refreshRmb()
-              emitRmbChatModel(st, path)
-              onSettingsSaved?.()
-            })()
+          onLoaded={() => {
+            void refreshRmb()
           }}
         />
         </SettingsFlow>
@@ -1623,331 +1630,19 @@ export function SettingsSections_localModels(p: SettingsFormProps): ReactNode {
         </FormHint>
       </SettingsSection>
 
-      {/* Local vision — SmolVLM2 image decode */}
-      <SettingsSection
-        {...sectionProps('vision')}
-      >
-        <FormHint>
-          Local <strong style={{ color: 'var(--text-secondary)' }}>SmolVLM2 2.2B</strong>{' '}
-          (Apache 2.0 · llama.cpp) — image understanding + local assist. Downloads with
-          Remedy (~1.6 GB, one-time). Starts with Remedy. Not optional.
-        </FormHint>
-        {(vision?.warnings?.length || 0) > 0 && (
-          <FormNotice tone="warn">
-            {(vision?.warnings || []).map((w) => (
-              <div key={w.slice(0, 48)}>{w}</div>
-            ))}
-          </FormNotice>
-        )}
-        <FormStatusCard>
-          <FormStatusRow label="Model">
-            {vision?.model?.name || 'SmolVLM2 2.2B'}
-          </FormStatusRow>
-          <FormStatusRow label="Status">
-            {!vision
-              ? '…'
-              : vision.ready
-                ? vision.running
-                  ? 'Ready (running)'
-                  : 'Ready (idle)'
-                : vision.installed
-                  ? vision.enabled
-                    ? 'Installed'
-                    : 'Installed · disabled'
-                  : vision.progress?.phase === 'downloading' ||
-                      vision.progress?.phase === 'extracting' ||
-                      vision.progress?.phase === 'verifying'
-                    ? `${vision.progress?.resumed ? 'Resuming…' : 'Installing…'} ${vision.progress?.message || ''}`
-                    : vision.progress?.phase === 'cancelled'
-                      ? 'Cancelled (resume available)'
-                      : 'Not installed'}
-          </FormStatusRow>
-          {vision?.runtime_version ? (
-            <FormStatusRow label="llama.cpp">{vision.runtime_version}</FormStatusRow>
-          ) : null}
-          {vision?.health?.cpu_runtime != null ? (
-            <FormStatusRow label="Runtime">
-              {vision.health.cpu_runtime ? 'CPU' : 'GPU/CUDA'}
-              {vision.health.nvidia_detected ? ' · NVIDIA seen' : ''}
-            </FormStatusRow>
-          ) : null}
-          {vision?.health?.ram_gb != null || vision?.health?.disk_free_gb != null ? (
-            <FormStatusRow label="Resources">
-              {vision.health?.ram_gb != null ? `RAM ~${vision.health.ram_gb} GB` : ''}
-              {vision.health?.ram_gb != null && vision.health?.disk_free_gb != null
-                ? ' · '
-                : ''}
-              {vision.health?.disk_free_gb != null
-                ? `Disk free ~${vision.health.disk_free_gb} GB`
-                : ''}
-            </FormStatusRow>
-          ) : null}
-          {(vision?.progress?.phase === 'downloading'
-            || vision?.progress?.phase === 'extracting'
-            || vision?.progress?.phase === 'verifying') ? (
-            <FormDownloadProgress
-              label={
-                vision.progress?.current_file
-                  ? `${formatDownloadGb(vision.progress?.bytes_done)} / ${formatDownloadGb(vision.progress?.bytes_total)} · ${vision.progress.current_file}`
-                  : vision.progress?.message
-                    || `${formatDownloadGb(vision.progress?.bytes_done)} / ${formatDownloadGb(vision.progress?.bytes_total)}`
-              }
-              percent={
-                (vision.progress?.bytes_total || 0) > 0
-                  ? Math.round(
-                      (100 * (vision.progress?.bytes_done || 0))
-                        / (vision.progress?.bytes_total || 1),
-                    )
-                  : null
-              }
-            />
-          ) : null}
-        </FormStatusCard>
-        {p.settingsMode === 'advanced' ? (
+      <SettingsSection {...sectionProps('vision')} title="Local image descriptions" summary="Optional RMB image projector">
+        <FormHint>Use the source document, browser, or app to read exact text. A compatible RMB model can describe images.</FormHint>
         <FormToggle
-          checked={Boolean(vision?.enabled)}
-          disabled={!vision?.installed || visionBusy}
-          label="Enable for text-only chat models"
-          description="When the provider cannot see images, decode locally into text."
-          onChange={(on) => {
-            void (async () => {
-              setVisionBusy(true)
-              setVisionMsg('')
-              try {
-                await updateSettings({ vision_enabled: on })
-                await refreshVision()
-                setVisionMsg(on ? 'Decoder enabled' : 'Decoder disabled')
-              } catch (err) {
-                setVisionMsg(err instanceof Error ? err.message : String(err))
-              } finally {
-                setVisionBusy(false)
-              }
-            })()
+          label="Enable RMB image descriptions"
+          checked={vision?.enabled ?? false}
+          disabled={visionBusy}
+          onChange={(enabled) => {
+            void updateSettings({ vision_enabled: enabled })
+              .then(() => refreshVision())
+              .catch((err: unknown) => setVisionMsg(String(err)))
           }}
         />
-        ) : null}
-        {p.settingsMode === 'advanced' ? (
-        <FormToggle
-          checked={Boolean(vision?.force_decode)}
-          disabled={!vision?.installed || !vision?.enabled || visionBusy}
-          label="Prefer local decoder even if chat model has vision"
-          description="Sends a short text brief to the provider instead of image pixels."
-          onChange={(on) => {
-            void (async () => {
-              setVisionBusy(true)
-              setVisionMsg('')
-              try {
-                await updateSettings({ vision_force_decode: on })
-                await refreshVision()
-                setVisionMsg(
-                  on
-                    ? 'Prefer local decoder even when the chat model has vision'
-                    : 'Using provider vision when the model supports it',
-                )
-              } catch (err) {
-                setVisionMsg(err instanceof Error ? err.message : String(err))
-              } finally {
-                setVisionBusy(false)
-              }
-            })()
-          }}
-        />
-        ) : null}
-        <div className="flex flex-wrap gap-1.5">
-          {!vision?.installed ? (
-            <>
-              {(vision?.progress?.phase === 'downloading'
-                || vision?.progress?.phase === 'extracting'
-                || vision?.progress?.phase === 'verifying') ? (
-                <FormHint>Downloading with Remedy…</FormHint>
-              ) : (
-              <FormActionButton
-                variant="primary"
-                disabled={visionBusy}
-                onClick={() => {
-                  void (async () => {
-                    setVisionBusy(true)
-                    setVisionMsg('Retrying local model download…')
-                    try {
-                      const preferCuda = Boolean(vision?.health?.nvidia_detected)
-                      const r = await installVision({ prefer_cuda: preferCuda })
-                      if (
-                        r.mode === 'already_installed'
-                        || r.mode === 'local_files'
-                        || r.mode === 'bundled'
-                      ) {
-                        setVisionMsg(r.message || 'Local model ready — starts with Remedy')
-                        setVisionBusy(false)
-                      } else {
-                        startVisionInstallPoll()
-                        setVisionMsg(
-                          r.message
-                            || 'Downloading SmolVLM2 2.2B — server starts when finished.',
-                        )
-                      }
-                      await refreshVision()
-                    } catch (err) {
-                      setVisionBusy(false)
-                      setVisionMsg(err instanceof Error ? err.message : String(err))
-                    }
-                  })()
-                }}
-              >
-                Retry download
-              </FormActionButton>
-              )}
-              {p.settingsMode === 'advanced' ? (
-              <FormActionButton
-                disabled={visionBusy}
-                onClick={() => {
-                  void (async () => {
-                    setVisionBusy(true)
-                    setVisionMsg('Looking for existing files…')
-                    try {
-                      const r = await activateVisionBundle()
-                      if (r.ok === false || r.error) {
-                        setVisionMsg(
-                          r.error || 'No local files found — retry the download.',
-                        )
-                      } else {
-                        setVisionMsg(r.message || 'Activated — starts with Remedy')
-                      }
-                      await refreshVision()
-                    } catch (err) {
-                      setVisionMsg(err instanceof Error ? err.message : String(err))
-                    } finally {
-                      setVisionBusy(false)
-                    }
-                  })()
-                }}
-              >
-                Use existing files
-              </FormActionButton>
-              ) : null}
-              {(vision?.progress?.phase === 'downloading'
-                || vision?.progress?.phase === 'extracting'
-                || vision?.progress?.phase === 'verifying') && (
-                <FormActionButton
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        await cancelVisionInstall()
-                        setVisionMsg('Cancel requested…')
-                        await refreshVision()
-                      } catch (err) {
-                        setVisionMsg(err instanceof Error ? err.message : String(err))
-                      }
-                    })()
-                  }}
-                >
-                  Cancel
-                </FormActionButton>
-              )}
-            </>
-          ) : (
-            <>
-              {!vision.running ? (
-                <FormActionButton
-                  disabled={visionBusy}
-                  onClick={() => {
-                    void (async () => {
-                      setVisionBusy(true)
-                      try {
-                        const r = await startVisionServer()
-                        if (!r.ok) setVisionMsg(r.error || 'Start failed')
-                        else setVisionMsg('Local server started')
-                        await refreshVision()
-                      } catch (err) {
-                        setVisionMsg(err instanceof Error ? err.message : String(err))
-                      } finally {
-                        setVisionBusy(false)
-                      }
-                    })()
-                  }}
-                >
-                  Start server
-                </FormActionButton>
-              ) : (
-                <FormActionButton
-                  disabled={visionBusy}
-                  onClick={() => {
-                    void (async () => {
-                      setVisionBusy(true)
-                      try {
-                        await stopVisionServer()
-                        setVisionMsg('Server stopped')
-                        await refreshVision()
-                      } catch (err) {
-                        setVisionMsg(err instanceof Error ? err.message : String(err))
-                      } finally {
-                        setVisionBusy(false)
-                      }
-                    })()
-                  }}
-                >
-                  Stop server
-                </FormActionButton>
-              )}
-              {vision.health?.nvidia_detected && vision.health?.cpu_runtime ? (
-                <FormActionButton
-                  disabled={visionBusy}
-                  onClick={() => {
-                    void (async () => {
-                      setVisionBusy(true)
-                      setVisionMsg('Switching to CUDA runtime…')
-                      try {
-                        await reinstallVisionRuntime(true)
-                        startVisionInstallPoll()
-                      } catch (err) {
-                        setVisionBusy(false)
-                        setVisionMsg(err instanceof Error ? err.message : String(err))
-                      }
-                    })()
-                  }}
-                >
-                  Use CUDA
-                </FormActionButton>
-              ) : null}
-              {vision.health && !vision.health.cpu_runtime ? (
-                <FormActionButton
-                  disabled={visionBusy}
-                  onClick={() => {
-                    void (async () => {
-                      setVisionBusy(true)
-                      setVisionMsg('Switching to CPU runtime…')
-                      try {
-                        await reinstallVisionRuntime(false)
-                        startVisionInstallPoll()
-                      } catch (err) {
-                        setVisionBusy(false)
-                        setVisionMsg(err instanceof Error ? err.message : String(err))
-                      }
-                    })()
-                  }}
-                >
-                  Use CPU
-                </FormActionButton>
-              ) : null}
-            </>
-          )}
-          <FormActionButton variant="ghost" onClick={() => void refreshVision()}>
-            Refresh
-          </FormActionButton>
-        </div>
-        {visionMsg ? (
-          <div className="text-[10px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-            {visionMsg}
-          </div>
-        ) : null}
-        {onOpenHelp ? (
-          <FormActionButton
-            variant="ghost"
-            className="mt-1"
-            onClick={() => onOpenHelp('14-visual-decoder')}
-          >
-            Help: local vision
-          </FormActionButton>
-        ) : null}
+        {vision?.model?.name ? <FormHint>{vision.model.name} · RMB image descriptions available</FormHint> : null}
       </SettingsSection>
     </>
   )

@@ -33,7 +33,7 @@ func RegisterZigHostTools(registry *Registry) error {
 	if err := registry.Register(Descriptor{
 		ID:           "computer.screenshot",
 		Version:      1,
-		Description:  "Capture the virtual screen to a PNG under REMEDY_HOME/computer/shots (Zig)",
+		Description:  "Capture visual details to a PNG. For exact window text use computer.uia.read_text, or read the browser DOM or source file when available. A screenshot alone cannot verify exact text.",
 		Runtime:      RuntimeZig,
 		Risk:         RiskReadOnly,
 		Capabilities: []string{"computer.read"},
@@ -275,7 +275,7 @@ func RegisterZigHostTools(registry *Registry) error {
 	if err := registry.Register(Descriptor{
 		ID:           "computer.uia.read_text",
 		Version:      1,
-		Description:  "Read window title/text/fields via Zig UIA (Windows; fail closed)",
+		Description:  "Read text and field values directly from the Windows accessibility tree. Use this for exact desktop text when the app exposes it.",
 		Runtime:      RuntimeZig,
 		Risk:         RiskReadOnly,
 		Capabilities: []string{"computer.read"},

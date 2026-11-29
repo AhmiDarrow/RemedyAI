@@ -157,26 +157,7 @@ func (s *Server) handlePartnerHeadSession(w http.ResponseWriter, r *http.Request
 		partnerFail(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if sid := strings.TrimSpace(body.SessionID); sid != "" {
-		h := s.partner
-		h.mu.Lock()
-		current := h.st.HeadSessionID
-		h.mu.Unlock()
-		// Adopt only when Remedy has no live head yet — Grove migrating its
-		// remembered home must not replace a head another window made.
-		if current == "" {
-			if err := s.partnerAdoptHeadSession(sid); err == nil {
-				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": sid})
-				return
-			}
-		} else if _, ok, _ := s.sessions.Get(current); !ok {
-			if err := s.partnerAdoptHeadSession(sid); err == nil {
-				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": sid})
-				return
-			}
-		}
-	}
-	sid, err := s.partnerEnsureHeadSession()
+	sid, err := s.partnerResolveHeadSession(strings.TrimSpace(body.SessionID))
 	if err != nil {
 		partnerFail(w, http.StatusInternalServerError, err.Error())
 		return

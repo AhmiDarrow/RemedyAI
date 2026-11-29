@@ -53,30 +53,32 @@ type partnerToolDef struct {
 
 // partnerToolInput is the union of every partner tool's fields.
 type partnerToolInput struct {
-	SessionID    string           `json:"session_id"`
-	CallerOrigin string           `json:"caller_origin"`
-	Label        string           `json:"label"`
-	Task         string           `json:"task"`
-	GoalID       string           `json:"goal_id"`
-	ChildID      string           `json:"child_id"`
-	Text         string           `json:"text"`
-	Query        string           `json:"query"`
-	Last         int              `json:"last"`
-	RoutineID    string           `json:"routine_id"`
-	Title        string           `json:"title"`
-	What         string           `json:"what"`
-	Mode         string           `json:"mode"`
-	Schedule     *partnerSchedule `json:"schedule"`
-	Target       string           `json:"target"`
-	Deliver      string           `json:"deliver"`
-	Why          string           `json:"why"`
-	NextAction   string           `json:"next_action"`
-	DoneLooksAs  string           `json:"done_looks_like"`
-	Status       string           `json:"status"`
-	Autopilot    *bool            `json:"autopilot"`
-	Surface      string           `json:"surface"`
-	Phone        bool             `json:"phone"`
-	ProjectPath  string           `json:"project_path"`
+	SessionID        string           `json:"session_id"`
+	CallerOrigin     string           `json:"caller_origin"`
+	Label            string           `json:"label"`
+	Task             string           `json:"task"`
+	GoalID           string           `json:"goal_id"`
+	ChildID          string           `json:"child_id"`
+	Text             string           `json:"text"`
+	Query            string           `json:"query"`
+	Last             int              `json:"last"`
+	Brief            bool             `json:"brief"`
+	ThisConversation bool             `json:"this_conversation"`
+	RoutineID        string           `json:"routine_id"`
+	Title            string           `json:"title"`
+	What             string           `json:"what"`
+	Mode             string           `json:"mode"`
+	Schedule         *partnerSchedule `json:"schedule"`
+	Target           string           `json:"target"`
+	Deliver          string           `json:"deliver"`
+	Why              string           `json:"why"`
+	NextAction       string           `json:"next_action"`
+	DoneLooksAs      string           `json:"done_looks_like"`
+	Status           string           `json:"status"`
+	Autopilot        *bool            `json:"autopilot"`
+	Surface          string           `json:"surface"`
+	Phone            bool             `json:"phone"`
+	ProjectPath      string           `json:"project_path"`
 }
 
 func partnerToolDefs() []partnerToolDef {
@@ -85,9 +87,13 @@ func partnerToolDefs() []partnerToolDef {
 			id:   "children.list",
 			risk: tools.RiskReadOnly,
 			desc: "List your children (helpers you started, each with one job), their state and last report, plus how much " +
-				"room this PC has for background work right now. Check this before starting children.",
-			schema: `{"type":"object","properties":{` + partnerBoundProps + `},"additionalProperties":false}`,
-			run:    toolChildrenList,
+				"room this PC has for background work right now. Check before starting children. " +
+				"For a later status check, use brief and this_conversation; check when the result affects your next step.",
+			schema: `{"type":"object","properties":{
+				"brief":{"type":"boolean","description":"Return IDs, labels, states and short reports only."},
+				"this_conversation":{"type":"boolean","description":"Show children assigned by this conversation."},
+				` + partnerBoundProps + `},"additionalProperties":false}`,
+			run: toolChildrenList,
 		},
 		{
 			id:   "children.spawn",
@@ -97,7 +103,7 @@ func partnerToolDefs() []partnerToolDef {
 				"Children share the PC: start only as many as children.list says there is room for. Children cannot start children.",
 			schema: `{"type":"object","required":["task"],"properties":{
 				"label":{"type":"string","maxLength":60,"description":"Short name the owner sees, e.g. 'Price check'."},
-				"task":{"type":"string","minLength":1,"description":"The whole job, self-contained: the child does not see this conversation."},
+				"task":{"type":"string","minLength":1,"description":"Self-contained job with its files or scope and the check it should run. Give parallel editors disjoint files."},
 				"goal_id":{"type":"string","description":"Optional goal this job serves."},
 				` + partnerBoundProps + `},"additionalProperties":false}`,
 			run: toolChildrenSpawn,
@@ -314,12 +320,22 @@ func childPublic(c partnerChild) map[string]any {
 	}
 }
 
-func toolChildrenList(s *Server, _ partnerToolInput) (any, error) {
+func toolChildrenList(s *Server, in partnerToolInput) (any, error) {
 	h := s.partner
 	h.mu.Lock()
 	rows := []map[string]any{}
 	for _, c := range h.sortedChildrenLocked() {
-		rows = append(rows, childPublic(*c))
+		if in.ThisConversation && (in.SessionID == "" || in.SessionID != c.ParentSessionID) {
+			continue
+		}
+		row := childPublic(*c)
+		if in.Brief {
+			delete(row, "task")
+			delete(row, "goal_id")
+			delete(row, "started_at")
+			row["last_report"] = truncateRunes(c.LastUpdate, 240)
+		}
+		rows = append(rows, row)
 	}
 	h.mu.Unlock()
 	capa := s.partnerCapacity()
@@ -341,8 +357,10 @@ func toolChildrenSpawn(s *Server, in partnerToolInput) (any, error) {
 		return nil, err
 	}
 	capa := s.partnerCapacity()
-	note := "Started. It will report back into this conversation when it finishes."
-	if capa.Free() == 0 {
+	note := "Queued. It will report back into this conversation when it finishes."
+	if child.State == partnerStateBlocked {
+		note = "Blocked — " + child.LastUpdate
+	} else if capa.Free() == 0 {
 		note = "Queued — " + capa.Sentence()
 	}
 	return map[string]any{"child": childPublic(child), "note": note}, nil
@@ -358,11 +376,13 @@ func toolChildrenMessage(s *Server, in partnerToolInput) (any, error) {
 func toolChildrenRead(s *Server, in partnerToolInput) (any, error) {
 	h := s.partner
 	h.mu.Lock()
-	c := h.st.Children[strings.TrimSpace(in.ChildID)]
-	h.mu.Unlock()
-	if c == nil {
+	child := h.st.Children[strings.TrimSpace(in.ChildID)]
+	if child == nil {
+		h.mu.Unlock()
 		return nil, errors.New("no child with that id — check children.list")
 	}
+	c := *child
+	h.mu.Unlock()
 	n := in.Last
 	if n <= 0 || n > 20 {
 		n = 6
@@ -376,7 +396,7 @@ func toolChildrenRead(s *Server, in partnerToolInput) (any, error) {
 		content, _ := m.Content.(string)
 		rows = append(rows, map[string]any{"role": m.Role, "content": truncStr(content, 2000)})
 	}
-	return map[string]any{"child": childPublic(*c), "messages": rows}, nil
+	return map[string]any{"child": childPublic(c), "messages": rows}, nil
 }
 
 func toolChildrenStop(s *Server, in partnerToolInput) (any, error) {

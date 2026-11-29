@@ -8,23 +8,21 @@ Pointers, not a second product bible. Public: `docs/DESKTOP.md`,
 | Layer | Path | Role |
 |-------|------|------|
 | Local API | `native/go/cmd/remedy-runtime` + `native/go/httpapi` | Production HTTP on `127.0.0.1:7400` (Desktop + `remedy serve`) |
-| Python tooling | `scripts/`, `tests/` | Developer tooling only (gates, release script), run with `uv run`. Remedy ships no Python |
+| Python tooling | `scripts/`, `tests/` | Development and release utilities. The core desktop, local API and CLI install without an interpreter or Python worker |
 | Desktop app | `desktop/remedyui/` | Rust on RemedyUI (Grove / Alongside / Studio). `cargo test` runs it on an in-memory host and checks golden images |
 | Web UI | `desktop/src/` | The older React app, served by the runtime at `http://127.0.0.1:7400/` |
 | Phone app | `connect/app/`, `connect/core/` | Rust on RemedyUI, reusing the desktop's Grove; `connect/core` is the pairing and frame protocol |
 | Python tooling tests | `tests/` | Tests for the developer scripts only |
 | Native tests | `native/go/**/*_test.go`, `native/zig/src/` | Go race/unit/benchmark/boundary gates and Zig debug/ReleaseSafe capability tests |
-| Gateway | `native/go/gateway/` + `native/go/httpapi` (SSOT `messenger_catalog.json`) | Go owns messenger inbound *and* outbound (Telegram/Discord/Slack/Matrix/Mattermost + WhatsApp/Teams/Google Chat webhooks + Signal via Zig exec-capture) + poll locks + desktop mirror + Settings field_schema via embedded JSON; Python `messenger_settings` loads that fixture fail-closed for TestClient/scrub/CLI only (no catalog twin; no adapter/router/session_bridge; no `/api/webhooks*` registrar) |
-| Native runtime | `native/` | Go runtime and Zig capability core. Speech runs in the Rust `remedy-voice` helper; the image model and the local search engine are downloaded, verified and supervised by the runtime |
-| Claimidx host | `native/go/httpapi/claimidx_host.go` | Pinned first-run install, private index, loopback lifecycle on `:17340` |
+| Gateway | `native/go/gateway/` + `native/go/httpapi` | Go handles inbound and outbound messages, poll locks, mirroring to the desktop, and Settings fields from the embedded messenger catalog |
+| Native runtime | `native/` | Go runtime and Zig capability core. Rust helpers cover speech and remote pairing. Optional RMB runs the llama.cpp engine with owner-selected models |
+| ClaimIDX host | `native/go/httpapi/claimidx_host.go` | Separately managed Python helper with a private index and loopback lifecycle on `:17340`. New installs provision it when enabled |
 | Peer interop | `native/go/httpapi/interop.go` | A2A v1.0 and MCP talk-to-Remedy. Peers, not muscles. Inbound off / localhost / token by default. See `docs/AGENT_INTEROP.md`. |
 | Connectors | `native/go/httpapi/mcp_client.go`, `mcp_api.go` | MCP client (official Go SDK): servers the owner adds give tools named `mcp.<server>.<tool>`. Owner-only routes `/api/mcp/servers`; tokens in the secret store |
 
-Entry: `remedy serve` → `remedy-runtime` · verification: `scripts/prepush.py` runs
-the authoritative multi-stack matrix on the owner's machine (there is no CI on
-GitHub); pytest alone is not a release gate. Releases: GitHub builds and signs the
-packages on a `v*` tag (`.github/workflows/desktop-release.yml`), and
-`scripts/release_local.py` publishes them.
+The `remedy serve` command starts `remedy-runtime`. The local
+`scripts/prepush.py` gate checks the affected stacks before a push. GitHub
+workflows check the repository and package release artifacts.
 
 ## Native boundary
 

@@ -135,15 +135,15 @@ func serveRuntime(addr, home string, smoke bool, onBound func(string)) int {
 	if smoke {
 		runner = httpapi.NewFixtureTurnRunner()
 	} else {
-		// Per-turn ResolveChatModel: xAI OAuth bearer, then vision helper, else Scripted.
+		// Per-turn ResolveChatModel uses the configured provider or optional RMB.
 		cognition := httpapi.NewCognitionTurnRunner(httpapi.ResolveListenModel(home))
 		cognition.HomeDir = home
 		// Everything a turn needs runs in this process or in a native helper:
 		// the prompt, the tools, mail and calendar, voice and vision. No
 		// interpreter is started.
 		// Voice and vision are native. Speech models run in the remedy-voice
-		// helper, started the first time she speaks or listens; the image
-		// model server is downloaded, verified and supervised here.
+		// helper, started the first time she speaks or listens. Local image
+		// descriptions use the optional RMB model the owner installs.
 		go httpapi.RemoveLegacyPython(home)
 		nativeVoice := httpapi.NewNativeVoiceWorker()
 		defer nativeVoice.Close()

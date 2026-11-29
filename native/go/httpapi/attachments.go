@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"bytes"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"mime"
@@ -9,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -186,10 +189,10 @@ func injectTextFileSnippets(atts []map[string]any, homeDir, sessionID string) st
 		if err != nil {
 			continue
 		}
-		if !utf8.Valid(data) {
+		text, ok := decodeAttachmentText(data)
+		if !ok {
 			continue
 		}
-		text := string(data)
 		remain := maxTextInjectChars - total
 		if len(text) > remain {
 			cut := len(text) - remain
@@ -203,6 +206,34 @@ func injectTextFileSnippets(atts []map[string]any, homeDir, sessionID string) st
 		total += len(text)
 	}
 	return chunks.String()
+}
+
+func decodeAttachmentText(data []byte) (string, bool) {
+	if len(data) >= 2 {
+		var order binary.ByteOrder
+		switch [2]byte{data[0], data[1]} {
+		case [2]byte{0xff, 0xfe}:
+			order = binary.LittleEndian
+		case [2]byte{0xfe, 0xff}:
+			order = binary.BigEndian
+		}
+		if order != nil {
+			raw := data[2:]
+			if len(raw)%2 != 0 {
+				return "", false
+			}
+			units := make([]uint16, len(raw)/2)
+			for i := range units {
+				units[i] = order.Uint16(raw[2*i:])
+			}
+			return string(utf16.Decode(units)), true
+		}
+	}
+	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+	if !utf8.Valid(data) {
+		return "", false
+	}
+	return string(data), true
 }
 
 func isProbablyText(mimeType, path string) bool {

@@ -42,13 +42,12 @@ pub fn mount(ui: &Ui, studio: Studio) -> El {
             let image_ticket = st.depth.lightbox_gen.get();
             if image_ticket != seen_image.get() {
                 seen_image.set(image_ticket);
-                if let Some(src) = st.depth.lightbox.get() {
-                    open_lightbox(&u, &st, src);
+                if let Some(image) = st.depth.lightbox.get() {
+                    markup::open(&u, &st, image);
                 }
             }
         })
 }
-
 fn open_confirm(ui: &Ui, studio: &Studio, confirm: Confirm) {
     let (title, body, danger) = match &confirm {
         Confirm::RemoveProject(path) => (
@@ -106,8 +105,4 @@ fn open_turns(ui: &Ui, studio: &Studio) {
             }),
         ],
     );
-}
-
-fn open_lightbox(ui: &Ui, studio: &Studio, src: String) {
-    markup::open(ui, studio, src);
 }

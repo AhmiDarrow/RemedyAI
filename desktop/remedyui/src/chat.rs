@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::depth::logic::{self, reaction_label};
 use crate::depth::{self, react};
-use crate::icons::{glyph, reaction_glyph, Glyph};
+use crate::icons::{glyph, Glyph};
 use crate::logo;
 use crate::runtime;
 use crate::studio::{ChatMessage, Studio, WorkMode};
@@ -16,7 +16,7 @@ use remedy_ui::a11y::{Action, Role, Semantics};
 use remedy_ui::core::Insets;
 use remedy_ui::core::Vec2;
 use remedy_ui::input::Key;
-use remedy_ui::layout::{Align, Justify, Length};
+use remedy_ui::layout::{AUTO, Align, Justify, Length, Position};
 use remedy_ui::reactive::Signal;
 use remedy_ui::style::{BorderEdge, BorderSide, States, StylePatch};
 use remedy_ui::widgets as w;
@@ -287,16 +287,19 @@ pub(crate) fn feed(ui: &Ui, studio: Studio) -> El {
 }
 
 fn message_list(ui: &Ui, studio: Studio) -> El {
-    let unit = ui.theme().spacing.unit;
+    let theme = ui.theme();
+    let unit = theme.spacing.unit;
+    let feed_inset = tokens::density_spacing(theme.density, 7.0, 15.0);
+    let history = crate::chat_history::History::new();
     let items: Signal<Vec<ChatMessage>> = Signal::new(Vec::new());
     let items_out = items.clone();
     let st = studio.clone();
     let col = w::column(ui)
-        .gap(tokens::space() * 2.0)
+        .gap(tokens::density_spacing(theme.density, 7.0, 17.0))
         .padding(Insets {
-            top: unit * 2.0,
+            top: feed_inset,
             end: tokens::gutter(),
-            bottom: unit * 2.0,
+            bottom: feed_inset,
             start: tokens::gutter(),
         })
         .layout(|l| l.width = Length::Percent(1.0));
@@ -310,8 +313,21 @@ fn message_list(ui: &Ui, studio: Studio) -> El {
     });
     let earlier = Signal::new(0usize);
     let earlier_out = earlier.clone();
+    let window = RefCell::new(MessageWindow::default());
     let _ = col.clone().bind(move || {
-        let (mut msgs, hidden) = st.recent_messages();
+        let following = st.depth.stuck.get();
+        if !following {
+            if let Some(archive) = st.history_window.get() {
+                let _ = items_out.try_set(archive);
+                return;
+            }
+        }
+        let session = st.active.get().unwrap_or_default();
+        let keep = st.depth.shown.get().max(1);
+        let (mut msgs, hidden) = st.messages.with(|all| {
+            let start = window.borrow_mut().start(&session, all, |row| &row.id, keep, following);
+            (all[start..].to_vec(), start)
+        });
         earlier_out.set_if_changed(hidden);
         if hidden > 0 {
             // One row standing for everything above.
@@ -355,6 +371,7 @@ fn message_list(ui: &Ui, studio: Studio) -> El {
     });
     let u = ui.clone();
     let studio_rows = studio.clone();
+    let history_rows = history.clone();
     let col = w::for_each(
         &col,
         items,
@@ -374,7 +391,7 @@ fn message_list(ui: &Ui, studio: Studio) -> El {
                 };
                 saved_turn(&u, studio_rows.clone(), m, &name)
             };
-            if let Some(label) = day {
+            let row = if let Some(label) = day {
                 w::column(&u)
                     .gap(unit * 2.0)
                     .layout(|l| l.width = Length::Percent(1.0))
@@ -382,6 +399,11 @@ fn message_list(ui: &Ui, studio: Studio) -> El {
                     .child(body)
             } else {
                 body
+            };
+            if m.role == "user" {
+                history_rows.anchor(row, m.id.clone())
+            } else {
+                row
             }
         },
     );
@@ -392,11 +414,13 @@ fn message_list(ui: &Ui, studio: Studio) -> El {
             l.shrink = 1.0;
             l.basis = Length::Px(0.0);
             l.min_height = Length::Px(0.0);
+            l.min_width = Length::Px(0.0);
         })
-        .semantics(Semantics::new(Role::Region).label("Chat messages"))
-        .child(col);
-    let scroller = follow_scroll(ui, scroll, studio.clone());
-    let latest = latest_row(ui, studio);
+        .semantics(Semantics::new(Role::Region).label("Chat messages"));
+    history.attach(&scroll);
+    let content = w::column(ui).fill_width().child(history.follow_layout(col));
+    let scroller = follow_scroll(ui, scroll, content, studio.clone());
+    let latest = latest_row(ui, studio.clone());
     w::column(ui)
         .layout(|l| {
             l.width = Length::Percent(1.0);
@@ -404,7 +428,17 @@ fn message_list(ui: &Ui, studio: Studio) -> El {
             l.basis = Length::Px(0.0);
             l.min_height = Length::Px(0.0);
         })
-        .child(scroller)
+        .child(
+            w::row(ui)
+                .layout(|l| {
+                    l.width = Length::Percent(1.0);
+                    l.grow = 1.0;
+                    l.basis = Length::Px(0.0);
+                    l.min_height = Length::Px(0.0);
+                })
+                .child(scroller)
+                .child(history.strip(ui, studio)),
+        )
         .child(latest)
 }
 
@@ -659,23 +693,12 @@ fn bubble_card(ui: &Ui, body: El, user: bool, system: bool) -> El {
         bottom: tokens::space() * 2.0,
         start: tokens::space() * 2.0,
     };
-    if user {
-        return w::column(ui)
-            .gap(tokens::space())
-            .padding(pad)
-            .layout(|l| {
-                l.max_width = Length::Px(tokens::BUBBLE_MAX);
-                l.shrink = 1.0;
-            })
-            .style(tokens::well_surface(&colors).foreground(colors.text))
-            .child(body);
-    }
     if system {
         return w::column(ui)
             .gap(tokens::space())
             .padding(pad)
             .layout(|l| {
-                l.max_width = Length::Px(tokens::BUBBLE_MAX);
+                l.min_width = Length::Px(0.0);
                 l.shrink = 1.0;
             })
             .style(
@@ -688,22 +711,60 @@ fn bubble_card(ui: &Ui, body: El, user: bool, system: bool) -> El {
             )
             .child(body);
     }
-    // Her side reads as text in the conversation, the way a person writes: no box.
-    w::column(ui)
+    let column = w::column(ui)
         .gap(tokens::space())
-        .padding(Insets {
-            top: tokens::space(),
-            end: 0.0,
-            bottom: tokens::space(),
-            start: 0.0,
-        })
         .layout(|l| {
-            l.max_width = Length::Px(tokens::BUBBLE_MAX);
             l.shrink = 1.0;
             l.min_width = Length::Px(0.0);
         })
-        .style(StylePatch::new().foreground(colors.text))
-        .child(body)
+        .child(body);
+    style_message(ui, column, user)
+}
+
+/// A paint and padding preference shared by saved and streaming messages.
+pub(crate) fn style_message(ui: &Ui, message: El, user: bool) -> El {
+    let theme = ui.theme();
+    let colors = theme.colors.clone();
+    let style = crate::settings::current().map(|s| s.message_style);
+    let preference = move || style.and_then(|s| s.try_get().ok()).unwrap_or_default();
+    let padding = message.clone();
+    let density = theme.density;
+    let card_y = tokens::density_spacing(density, 7.0, 13.0);
+    let card_x = tokens::density_spacing(density, 11.0, 17.0);
+    message.style(move || {
+        let base = if user { colors.panel } else { colors.card };
+        let tint = if user { colors.accent } else { colors.text };
+        let raised = base.mix_oklab(tint, if user { 0.16 } else { 0.09 });
+        let surface = if raised.contrast(colors.text) >= 4.5 { raised } else { base };
+        let edge = tokens::hairline(&colors);
+        let fill = match preference().as_str() {
+            "rounded" => StylePatch::new()
+                .background(surface)
+                .border(edge)
+                .border_width(1.0)
+                .radius(18.0),
+            "plain" => StylePatch::new()
+                .background(remedy_ui::core::Color::TRANSPARENT)
+                .border_width(0.0),
+            _ => StylePatch::new()
+                .background(surface)
+                .border(edge)
+                .border_width(1.0)
+                .border_side(
+                    if user { BorderEdge::End } else { BorderEdge::Start },
+                    BorderSide::new(3.0, if user { colors.accent } else { edge.mix_oklab(colors.text, 0.33) }),
+                )
+                .radius(0.0),
+        };
+        fill.foreground(colors.text)
+    }).bind(move || {
+        let inset = match preference().as_str() {
+            "plain" => Insets::symmetric(tokens::density_spacing(density, 0.0, 2.0), 0.0),
+            "rounded" => Insets::symmetric(card_y, card_x),
+            _ => Insets::symmetric(card_y, card_x + 2.0),
+        };
+        let _ = padding.clone().padding(inset);
+    })
 }
 
 /// Her thinking inside the message: closed it is one line (the thought she is on, or
@@ -744,10 +805,7 @@ pub(crate) fn thinking_row(ui: &Ui, thinking: impl Fn() -> String + 'static, liv
     .el();
     let row = w::column(ui)
         .gap(crate::tokens::space() * 1.0)
-        .layout(|l| {
-            l.max_width = Length::Px(tokens::BUBBLE_MAX);
-            l.min_width = Length::Px(0.0);
-        })
+        .layout(|l| l.min_width = Length::Px(0.0))
         .child(head)
         .child(body);
     let flag = row.clone();
@@ -824,7 +882,10 @@ fn speaker_cluster(
         .layout(|l| {
             l.shrink = 1.0;
             l.min_width = Length::Px(0.0);
-            l.max_width = Length::Px(tokens::BUBBLE_MAX + 8.0);
+            if !user {
+                l.grow = 1.0;
+                l.basis = Length::Px(0.0);
+            }
         })
         .child(head)
         .child(cards);
@@ -837,7 +898,7 @@ fn speaker_cluster(
         logo::persona(ui, name, true, tokens::AVATAR)
     } else {
         crate::presence::swap(ui, || crate::presence::State::Done.into(), tokens::AVATAR)
-    };
+    }.layout(|l| l.shrink = 0.0);
     let mut row = w::row(ui)
         .align(Align::Start)
         .gap(tokens::space() * 2.0)
@@ -867,7 +928,7 @@ fn with_time(ui: &Ui, card: El, at: Option<i64>) -> El {
 fn sealed_card(ui: &Ui, studio: Studio, text: &str) -> El {
     let body = depth::blocks(ui, text, true, {
         let st = studio;
-        move |src| st.depth.show_image(src)
+        move |src, image| st.depth.show_image(src, image)
     });
     bubble_card(ui, body, false, false)
 }
@@ -897,7 +958,7 @@ fn saved_turn(ui: &Ui, studio: Studio, msg: &ChatMessage, name: &str) -> El {
     if show_body {
         let body = depth::blocks(ui, &msg.content, assistant, {
             let st = studio.clone();
-            move |src| st.depth.show_image(src)
+            move |src, image| st.depth.show_image(src, image)
         });
         let closing = msg
             .steps
@@ -918,13 +979,13 @@ fn saved_turn(ui: &Ui, studio: Studio, msg: &ChatMessage, name: &str) -> El {
         }
     };
     let (meta_action, below, extras) = if assistant && (show_body || !beats.is_empty()) {
-        let (react, extras) = reaction_bar(ui, studio.clone(), msg.id.clone());
+        let react = reaction_bar(ui, studio.clone(), msg.id.clone());
         let regen = if streaming {
             None
         } else {
             Some(regen_button(ui, studio.clone(), msg.id.clone()))
         };
-        (pack_actions(ui, copy, regen), react, extras)
+        (pack_actions(ui, copy, regen), Some(react), None)
     } else if user {
         let edit = if streaming {
             None
@@ -965,11 +1026,15 @@ fn live_turn(ui: &Ui, studio: Studio) -> El {
         .gap(crate::tokens::space() * 2.0)
         .layout(|l| l.width = Length::Percent(1.0));
     let _ = sealed.clone().bind(move || {
-        let next: Vec<(usize, String)> =
-            work::narration_beats(&st_beats.partial.get(), &st_beats.live_breaks.get())
+        let next: Vec<(usize, String)> = st_beats.live_breaks.with(|breaks| {
+            if breaks.is_empty() {
+                return Vec::new();
+            }
+            st_beats.partial.with(|text| work::narration_beats(text, breaks))
                 .into_iter()
                 .enumerate()
-                .collect();
+                .collect()
+        });
         match beats_out.try_get() {
             Ok(cur) if cur != next => {
                 let _ = beats_out.try_set(next);
@@ -999,16 +1064,12 @@ fn live_turn(ui: &Ui, studio: Studio) -> El {
     );
     let st_think = studio.clone();
     let thought = thinking_row(ui, move || st_think.live_thinking.get(), true);
-    let react_id = studio
-        .live_message_id
-        .get()
-        .filter(|id| !id.is_empty())
-        .unwrap_or_default();
-    let (trailing, react_ex) = if react_id.is_empty() {
-        (None, None)
-    } else {
-        reaction_bar(ui, studio.clone(), react_id)
-    };
+    let live_id = studio.live_message_id;
+    let reaction_ui = ui.clone();
+    let reaction_studio = studio.clone();
+    let reactions = show(ui, move || live_id.with(|id| id.as_ref().is_some_and(|id| !id.is_empty())), move || {
+        reaction_bar(&reaction_ui, reaction_studio.clone(), live_id.get().unwrap_or_default())
+    }).el();
 
     let u = ui.clone();
     let s_card = studio.clone();
@@ -1016,40 +1077,17 @@ fn live_turn(ui: &Ui, studio: Studio) -> El {
     let live = show(
         ui,
         move || live_shows_bubble(&s_card),
-        move || {
-            let s = s_body.clone();
-            let u = u.clone();
-            bubble_card(
-                    &u,
-                    live_body(&u, move || {
-                        let reply = work::reply_after(&s.partial.get(), &s.live_breaks.get());
-                        let quiet = s.partial.get().trim().is_empty()
-                            && s.live_thinking.get().trim().is_empty()
-                            && s.live_steps.get().is_empty();
-                        if reply.trim().is_empty() && quiet {
-                            "…".to_string()
-                        } else {
-                            reply
-                        }
-                    }),
-                    false,
-                    false,
-                )
-        },
+        move || bubble_card(&u, live_body(&u, s_body.clone()), false, false),
     )
     .el();
 
-    let mut cards = w::column(ui)
+    let cards = w::column(ui)
         .gap(crate::tokens::space() * 2.0)
         .layout(|l| l.width = Length::Percent(1.0))
         .child(thought)
         .child(sealed)
-        .child(live);
-    // Reactions close the message, after everything she has said so far.
-    if let Some(bar) = trailing {
-        cards = cards.child(bar);
-    }
-    let cards = cards;
+        .child(live)
+        .child(reactions);
 
     speaker_cluster(
         ui,
@@ -1060,7 +1098,7 @@ fn live_turn(ui: &Ui, studio: Studio) -> El {
         cards,
         None,
         None,
-        react_ex,
+        None,
     )
 }
 
@@ -1238,14 +1276,28 @@ fn count_chip(
         .style(tokens::typo(tokens::MONO).foreground(color))
 }
 
-fn live_body(ui: &Ui, text: impl Fn() -> String + 'static) -> El {
+fn live_body(ui: &Ui, studio: Studio) -> El {
     let chip = ui
         .theme()
         .colors
         .accent
         .mix_oklab(ui.theme().colors.bg, 0.72);
     ui.el("bubble-body")
-        .text(move || depth::inline_rich(&text(), chip))
+        .text(move || {
+            studio.partial.with(|text| {
+                let reply = studio.live_breaks.with(|breaks| work::reply_after(text, breaks));
+                let reply = if reply.is_empty()
+                    && text.trim().is_empty()
+                    && studio.live_thinking.with(|thought| thought.trim().is_empty())
+                    && studio.live_steps.with(|steps| steps.is_empty())
+                {
+                    "…"
+                } else {
+                    reply
+                };
+                depth::inline_rich(reply, chip)
+            })
+        })
         .selectable(true)
         .layout(|l| {
             l.width = Length::Percent(1.0);
@@ -1384,13 +1436,28 @@ fn compact_icon_action(
 }
 
 fn current_user_reaction(studio: &Studio, id: &str) -> String {
-    if let Some(m) = studio.messages.get().iter().find(|m| m.id == id) {
-        return m.user_reaction.clone();
+    if let Some(reaction) = studio.saved_reaction(id, false) {
+        return reaction;
     }
     if studio.live_message_id.get().as_deref() == Some(id) {
         return studio.live_user_reaction.get();
     }
     String::new()
+}
+
+fn reaction_emoji(ui: &Ui, emoji: impl Fn() -> String + 'static) -> El {
+    use remedy_ui::text::{RichText, TextStylePatch};
+    let mut face = TextStylePatch::default();
+    face.families = Some(vec!["Remedy Emoji".into()]);
+    w::text(ui, "")
+        .text(move || {
+            let mut text = RichText::new();
+            text.push_styled(emoji().as_str(), face.clone());
+            text
+        })
+        .nowrap()
+        .style(tokens::typo(tokens::BODY))
+        .semantics(Semantics::new(Role::Label).hidden(true))
 }
 
 fn open_reaction_picker(ui: &Ui, anchor: &El, studio: Studio, id: String) {
@@ -1412,7 +1479,7 @@ fn open_reaction_picker(ui: &Ui, anchor: &El, studio: Studio, id: String) {
         } else {
             (*label).to_string()
         };
-        let mark = reaction_glyph(emoji).unwrap_or(Glyph::Star);
+        let symbol = *emoji;
         let st = studio.clone();
         let mid = id.clone();
         let em = (*emoji).to_string();
@@ -1428,7 +1495,7 @@ fn open_reaction_picker(ui: &Ui, anchor: &El, studio: Studio, id: String) {
                 bottom: 6.0,
                 start: 8.0,
             })
-            .child(glyph(ui, mark, 16.0).style(StylePatch::new().foreground(fg)))
+            .child(reaction_emoji(ui, move || symbol.into()))
             .child(
                 w::text(ui, (*label).to_string()).style(StylePatch::new().foreground(fg)),
             )
@@ -1445,6 +1512,7 @@ fn open_reaction_picker(ui: &Ui, anchor: &El, studio: Studio, id: String) {
                     .label(title_sem.clone())
                     .action(Action::Click)
             })
+            .focusable(true)
             .on_click(move || {
                 react(&st, &mid, &em);
                 if let Some(layer) = close.borrow().clone() {
@@ -1457,15 +1525,12 @@ fn open_reaction_picker(ui: &Ui, anchor: &El, studio: Studio, id: String) {
     *layer_slot.borrow_mut() = Some(layer);
 }
 
-/// One "Add reaction" trigger plus a compact pill for the chosen reaction.
-/// The four options live in a keyboard-accessible popover of stroke icons
-/// so emoji font fallback cannot split or blur the marks, and the footer
-/// does not clip at narrow widths the way four always-visible buttons did.
-fn reaction_bar(ui: &Ui, studio: Studio, id: String) -> (Option<El>, Option<(El, f32)>) {
+/// Keep the selected pill in sync with saved and streaming reaction changes.
+fn reaction_bar(ui: &Ui, studio: Studio, id: String) -> El {
     let colors = ui.theme().colors.clone();
     let accent = colors.accent;
     let muted = colors.muted;
-    let current = current_user_reaction(&studio, &id);
+    let current = Signal::new(current_user_reaction(&studio, &id));
 
     let mut row = w::row(ui).gap(crate::tokens::space() * 1.0).align(Align::Center).padding(Insets {
         top: 2.0,
@@ -1474,35 +1539,31 @@ fn reaction_bar(ui: &Ui, studio: Studio, id: String) -> (Option<El>, Option<(El,
         start: 0.0,
     });
 
-    if !current.is_empty() {
-        let st_press = studio.clone();
-        let id_press = id.clone();
-        let em_name = current.clone();
-        let label = format!("You reacted {}. Press to remove.", reaction_label(&em_name));
-        let mark = reaction_glyph(&current).unwrap_or(Glyph::Star);
-        let pill = w::row(ui)
-            .align(Align::Center)
-            .padding(Insets {
-                top: 2.0,
-                end: 6.0,
-                bottom: 2.0,
-                start: 6.0,
-            })
-            .child(glyph(ui, mark, 14.0).style(StylePatch::new().foreground(accent)))
-            .style({
-                StylePatch::new()
+    let marker_ui = ui.clone();
+    let selection = show(ui, move || !current.get().is_empty(), {
+        let st = studio.clone();
+        let id = id.clone();
+        move || {
+            let (st, id) = (st.clone(), id.clone());
+            w::row(&marker_ui)
+                .align(Align::Center)
+                .padding(Insets { top: 2.0, end: 6.0, bottom: 2.0, start: 6.0 })
+                .child(reaction_emoji(&marker_ui, move || current.get()))
+                .style(StylePatch::new()
                     .foreground(accent)
                     .background(accent.with_alpha(0.14))
-                    .radius(crate::tokens::corner(crate::tokens::Corner::Medium))
-            })
-            .on_click(move || react(&st_press, &id_press, ""))
-            .semantics(move || {
-                Semantics::new(Role::Button)
-                    .label(label.clone())
-                    .action(Action::Click)
-            });
-        row = row.child(pill);
-    }
+                    .radius(tokens::corner(tokens::Corner::Medium)))
+                .focusable(true)
+                .on_click(move || react(&st, &id, ""))
+                .semantics(move || {
+                    let selected = current.get();
+                    Semantics::new(Role::Button)
+                        .label(format!("You reacted {}. Press to remove.", reaction_label(&selected)))
+                        .action(Action::Click)
+                })
+        }
+    }).el();
+    row = row.child(selection);
 
     let anchor: Rc<RefCell<Option<El>>> = Rc::new(RefCell::new(None));
     let open_anchor = anchor.clone();
@@ -1518,6 +1579,7 @@ fn reaction_bar(ui: &Ui, studio: Studio, id: String) -> (Option<El>, Option<(El,
             start: 4.0,
         })
         .child(glyph(ui, Glyph::AddReaction, 16.0).style(StylePatch::new().foreground(muted)))
+        .focusable(true)
         .on_click(move || {
             let Some(anchor_el) = open_anchor.borrow().clone() else {
                 return;
@@ -1531,8 +1593,7 @@ fn reaction_bar(ui: &Ui, studio: Studio, id: String) -> (Option<El>, Option<(El,
                 .action(Action::Click)
         });
     *anchor.borrow_mut() = Some(add.clone());
-    row = row.child(add);
-    (Some(row), None)
+    row.child(add).bind(move || current.set_if_changed(current_user_reaction(&studio, &id)))
 }
 
 fn agent_reaction(ui: &Ui, studio: Studio, id: String) -> El {
@@ -1541,26 +1602,14 @@ fn agent_reaction(ui: &Ui, studio: Studio, id: String) -> El {
     let u = ui.clone();
     show(
         ui,
-        move || {
-            st.messages
-                .get()
-                .iter()
-                .find(|m| m.id == id_when)
-                .is_some_and(|m| !m.agent_reaction.is_empty())
-        },
+        move || st.saved_reaction(&id_when, true).is_some_and(|emoji| !emoji.is_empty()),
         move || {
             let st = studio.clone();
             let id = id.clone();
-            let mark = st
-                .messages
-                .get()
-                .iter()
-                .find(|m| m.id == id)
-                .map(|m| m.agent_reaction.clone())
-                .unwrap_or_default();
-            let g = reaction_glyph(&mark).unwrap_or(Glyph::Star);
-            let colors = u.theme().colors.clone();
-            glyph(&u, g, 14.0).style(StylePatch::new().foreground(colors.muted))
+            let emoji = move || st.saved_reaction(&id, true).unwrap_or_default();
+            reaction_emoji(&u, emoji.clone()).semantics(move || {
+                Semantics::new(Role::Label).label(format!("Remedy reacted {}", reaction_label(&emoji())))
+            })
         },
     )
     .el()
@@ -1574,139 +1623,746 @@ const READ_BACK_WINDOW: std::time::Duration = std::time::Duration::from_millis(6
 /// wheel up, dragging the bar, or pressing Up, Page Up or Home. The feed moving because
 /// it got shorter, or because new rows were not measured yet, is not them. It takes hold
 /// again when they send a message, open another conversation, press End or Latest.
-fn follow_scroll(ui: &Ui, scroll: El, studio: Studio) -> El {
+fn follow_scroll(ui: &Ui, scroll: El, content: El, studio: Studio) -> El {
+    let following = studio.depth.stuck;
+    let archive = studio.history_window;
+    let (scroll, bottom) = measured_feed(
+        ui, scroll, content, following, move || archive.with(Option::is_none),
+    );
+    let viewport = scroll.clone();
+    let active = RefCell::new(None);
+    scroll.bind(move || {
+        let session = studio.active.get();
+        let _ = studio.depth.tick.get();
+        if *active.borrow() != session {
+            *active.borrow_mut() = session;
+            following.set_if_changed(true);
+        }
+        if following.get() {
+            viewport.scroll_to_exact(Vec2::new(0.0, bottom.get()));
+        }
+    })
+}
+
+/// Use the measured content height to follow new rows without delayed retries.
+pub(crate) fn measured_feed(
+    ui: &Ui,
+    scroll: El,
+    content: El,
+    following: Signal<bool>,
+    can_resume: impl Fn() -> bool + 'static,
+) -> (El, Rc<std::cell::Cell<f32>>) {
     use std::cell::Cell;
-    let last_y = Rc::new(Cell::new(0.0f32));
-    // Set before a move the feed makes itself, so that move is not read as the person's.
-    let own_move = Rc::new(Cell::new(false));
-    let touched: Rc<Cell<Option<std::time::Instant>>> = Rc::new(Cell::new(None));
-    let shown = Rc::new(RefCell::new(None::<String>));
-    let was_streaming = Rc::new(Cell::new(false));
-    // Follow-up scrolls still to run (see the binding below).
-    let waiting = Rc::new(Cell::new(0u8));
-    let stuck = studio.depth.stuck.clone();
-    let scroller_key = scroll.clone();
-    let scroller_bind = scroll.clone();
-    let st_key = studio.clone();
-    let ui = ui.clone();
-    let (touch_wheel, touch_press, touch_key) = (touched.clone(), touched.clone(), touched.clone());
-    let (last_s, own_s, touched_s) = (last_y.clone(), own_move.clone(), touched.clone());
-    scroll
+    let end = Rc::new(Cell::new(0.0f32));
+    let own_target = Rc::new(Cell::new(None::<f32>));
+    let content = {
+        let (ui, viewport, end, own_target) =
+            (ui.clone(), scroll.clone(), end.clone(), own_target.clone());
+        content.on_placed(move |placement| {
+            let (Some(content), Some(port)) = (placement, ui.tree().bounds(viewport.id())) else {
+                return;
+            };
+            let bottom = (content.bounds.height() - port.height()).max(0.0);
+            if bottom != end.replace(bottom) && following.try_get().unwrap_or(false) {
+                own_target.set(Some(bottom));
+                viewport.scroll_to_exact(Vec2::new(0.0, bottom));
+            }
+        })
+    };
+    let read_back = Rc::new(Cell::new(None::<std::time::Instant>));
+    let wheel = read_back.clone();
+    let press = read_back.clone();
+    let last_y = Cell::new(0.0f32);
+    let from_end = end.clone();
+    let tail = scroll.clone();
+    let scroll = scroll
         .on_wheel(move |_| {
-            touch_wheel.set(Some(std::time::Instant::now()));
+            wheel.set(Some(std::time::Instant::now()));
             false
         })
-        .on_pointer(move |e| {
-            if matches!(e.phase, remedy_ui::input::PointerPhase::Down) {
-                touch_press.set(Some(std::time::Instant::now()));
+        .on_pointer(move |event| {
+            if event.phase == remedy_ui::input::PointerPhase::Down {
+                press.set(Some(std::time::Instant::now()));
             }
             false
         })
-        .on_scroll(move |off| {
-            let y = off.y;
-            let own = own_s.replace(false);
-            let by_person = touched_s.get().is_some_and(|at| at.elapsed() < READ_BACK_WINDOW);
-            if y + 2.0 < last_s.get() && !own && by_person {
-                stuck.set(false);
+        .on_scroll(move |offset| {
+            let previous = last_y.replace(offset.y);
+            if own_target.take().is_some_and(|target| (target - offset.y).abs() <= 2.0) {
+                return;
             }
-            last_s.set(y);
+            if !read_back.get().is_some_and(|at| at.elapsed() < READ_BACK_WINDOW) {
+                return;
+            }
+            if offset.y + 2.0 < previous {
+                following.set_if_changed(false);
+            } else if offset.y > previous && from_end.get() - offset.y <= 2.0 && can_resume() {
+                following.set_if_changed(true);
+            }
         })
-        .on_key(move |e| {
-            if !e.pressed {
+        .on_key(move |event| {
+            if !event.pressed || event.composing {
                 return false;
             }
-            match e.key {
+            match event.key {
                 Key::Home | Key::PageUp | Key::ArrowUp => {
-                    touch_key.set(Some(std::time::Instant::now()));
-                    st_key.depth.stuck.set(false);
+                    following.set_if_changed(false);
                     false
                 }
                 Key::End => {
-                    st_key.depth.stuck.set(true);
-                    scroller_key.scroll_to(Vec2::new(0.0, 1.0e9));
+                    following.set_if_changed(true);
+                    tail.scroll_to_exact(Vec2::new(0.0, 1.0e9));
                     true
                 }
                 _ => false,
             }
         })
-        .bind({
-            let scroller = scroller_bind;
-            let st = studio.clone();
-            move || {
-                let _ = st.messages.get();
-                let _ = st.partial.get();
-                let _ = st.depth.tick.get();
-                let session = st.active.get();
-                let streaming = st.streaming.get();
-                let moved = *shown.borrow() != session;
-                if moved {
-                    *shown.borrow_mut() = session;
-                }
-                // Another conversation, or a turn just started (they sent something):
-                // the newest message is what they want to see.
-                if moved || (streaming && !was_streaming.get()) {
-                    st.depth.stuck.set(true);
-                }
-                was_streaming.set(streaming);
-                if st.depth.stuck.get() {
-                    own_move.set(true);
-                    scroller.scroll_to(Vec2::new(0.0, 1.0e9));
-                    // New rows have no height until the next layout, so the end is not
-                    // the end yet: go there again once they have been measured. One
-                    // pair of follow-ups at a time: a pair per streamed word was a
-                    // hundred timers a second, each forcing a layout.
-                    if waiting.get() == 0 {
-                        waiting.set(2);
-                        for ms in [60u64, 350] {
-                            let (again, tree, own, held, waiting) =
-                                (scroller.clone(), ui.clone(), own_move.clone(), st.depth.stuck.clone(), waiting.clone());
-                            let _ = ui.after(std::time::Duration::from_millis(ms), move || {
-                                waiting.set(waiting.get().saturating_sub(1));
-                                if held.get() && tree.tree().contains(again.id()) {
-                                    own.set(true);
-                                    again.scroll_to(Vec2::new(0.0, 1.0e9));
-                                }
-                            });
-                        }
-                    }
-                }
+        .child(content);
+    (scroll, end)
+}
+
+/// Keep the first mounted row while the user reads back. This lets a new
+/// reply append without evicting a row in view from the recent message window.
+#[derive(Default)]
+pub(crate) struct MessageWindow {
+    session: String,
+    first: Option<String>,
+}
+
+impl MessageWindow {
+    pub(crate) fn start<T>(
+        &mut self,
+        session: &str,
+        rows: &[T],
+        id: impl Fn(&T) -> &str,
+        keep: usize,
+        following: bool,
+    ) -> usize {
+        let preferred = rows.len().saturating_sub(keep);
+        let mut start = preferred;
+        if !following && self.session == session
+            && let Some(first) = &self.first
+            && let Some(index) = rows.iter().position(|row| id(row) == first)
+        {
+            start = index.min(preferred);
+        }
+        self.first = rows.get(start).map(|row| id(row).to_owned());
+        if self.session != session {
+            self.session = session.to_owned();
+        }
+        start
+    }
+}
+
+/// Count appended messages by ID so loading earlier rows or repainting a
+/// streaming reply never adds false unread messages.
+#[derive(Default)]
+pub(crate) struct UnreadMessages {
+    session: String,
+    tail: Option<String>,
+    settled: usize,
+    was_reading: bool,
+}
+
+impl UnreadMessages {
+    pub(crate) fn observe<T>(
+        &mut self,
+        session: &str,
+        rows: &[T],
+        id: impl Fn(&T) -> &str,
+        following: bool,
+        streaming: bool,
+    ) -> usize {
+        let same = self.session == session;
+        if following || !same || !self.was_reading {
+            self.settled = 0;
+        } else if let Some(tail) = &self.tail {
+            if rows.last().is_some_and(|row| id(row) != tail)
+                && let Some(index) = rows.iter().rposition(|row| id(row) == tail)
+            {
+                self.settled += rows.len() - index - 1;
             }
+        } else {
+            self.settled += rows.len();
+        }
+        self.tail = rows.last().map(|row| id(row).to_owned());
+        if !same {
+            self.session = session.to_owned();
+        }
+        self.was_reading = !following;
+        if following { 0 } else { self.settled + usize::from(streaming) }
+    }
+}
+
+pub(crate) fn latest_overlay(
+    ui: &Ui,
+    show_latest: impl Fn() -> bool + 'static,
+    count: Signal<usize>,
+    idle_label: &'static str,
+    count_label: &'static str,
+    go: impl Fn() + Clone + 'static,
+) -> El {
+    let button_ui = ui.clone();
+    let colors = ui.theme().colors.clone();
+    let button = show(ui, show_latest, move || {
+        let label_ui = button_ui.clone();
+        w::button(&button_ui, move || {
+            let n = count.get();
+            if n == 0 {
+                messages().text(&label_ui, idle_label)
+            } else {
+                messages().format(&label_ui, count_label, &[("count", (n as i64).into())])
+            }
+        }, go.clone())
+        .variant("quiet")
+        .style(tokens::overlay_surface(&colors))
+    }).el();
+    w::row(ui)
+        .justify(Justify::Center)
+        .layout(|l| {
+            l.position = Position::Absolute;
+            l.inset = Insets { top: AUTO, end: 0.0, bottom: 6.0, start: 0.0 };
         })
+        .pass_through()
+        .child(button)
 }
 
 fn latest_row(ui: &Ui, studio: Studio) -> El {
-    let st_when = studio.clone();
-    let st_go = studio.clone();
-    let u = ui.clone();
-    let u_btn = ui.clone();
-    show(
-        ui,
-        move || {
-            !st_when.depth.stuck.get()
-                && (!st_when.messages.get().is_empty() || st_when.streaming.get())
-        },
-        move || {
-            let st = st_go.clone();
-            w::button(
-                &u_btn,
-                {
-                    let u = u.clone();
-                    move || messages().text(&u, "latest")
-                },
-                move || {
-                    st.depth.stuck.set(true);
-                    st.depth.tick.update(|n| *n = n.wrapping_add(1));
-                },
-            )
-            .variant("quiet")
-        },
-    )
-    .el()
+    let count = Signal::new(0);
+    let check = studio.clone();
+    let action = studio.clone();
+    let stats = RefCell::new(UnreadMessages::default());
+    latest_overlay(ui, move || {
+        !check.depth.stuck.get()
+            && (!check.messages.with(Vec::is_empty) || check.streaming.get())
+    }, count, "latest", "latest-unread", move || {
+        action.depth.stuck.set_if_changed(true);
+        action.depth.tick.update(|n| *n = n.wrapping_add(1));
+    }).bind(move || {
+        let session = studio.active.get().unwrap_or_default();
+        let (following, streaming) = (studio.depth.stuck.get(), studio.streaming.get());
+        let unread = studio.messages.with(|rows| stats.borrow_mut().observe(
+            &session, rows, |row| &row.id, following, streaming,
+        ));
+        count.set_if_changed(unread);
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unread_counts_appends_and_a_live_reply_once() {
+        let mut stats = UnreadMessages::default();
+        fn id<'a>(row: &'a &'static str) -> &'a str { row }
+        assert_eq!(stats.observe("s", &["a", "b"], id, true, false), 0);
+        assert_eq!(stats.observe("s", &["a", "b"], id, false, false), 0);
+        assert_eq!(stats.observe("s", &["old", "a", "b"], id, false, true), 1);
+        assert_eq!(stats.observe("s", &["old", "a", "b"], id, false, true), 1);
+        assert_eq!(stats.observe("s", &["a", "b", "c", "d"], id, false, false), 2);
+        assert_eq!(stats.observe("s", &["a", "b", "c", "d"], id, true, false), 0);
+        assert_eq!(stats.observe("other", &["e"], id, false, false), 0);
+    }
+
+    #[test]
+    fn new_reply_does_not_take_over_while_reading_back() {
+        use remedy_ui::testing::TestApp;
+        let studio = Studio::preview_chat();
+        let preview = studio.clone();
+        let mut app = TestApp::window(move |ui, _| {
+            ui.root().child(message_list(ui, preview).height(420.0));
+        });
+        let scroll = app.find(Role::Region, "Chat messages").unwrap();
+        studio.depth.stuck.set(false);
+        scroll.scroll_to_exact(Vec2::ZERO);
+        app.frames(2);
+        studio.streaming.set(true);
+        studio.partial.set("A live reply".into());
+        app.frames(2);
+        assert!(!studio.depth.stuck.get());
+        assert_eq!(app.ui().unwrap().scroll_offset(scroll.id()).y, 0.0);
+        assert!(app.press(Role::Button, "1 new message"));
+        app.frames(2);
+        assert!(studio.depth.stuck.get());
+        assert!(app.find(Role::Button, "1 new message").is_none());
+    }
+
+    #[test]
+    fn long_numbered_markdown_mounts_every_accessible_item() {
+        use remedy_ui::testing::TestApp;
+
+        let body = "Check **the workspace**, compare the output, and read `results.txt`. ".repeat(4);
+        let source = (1..=60).map(|n| format!("{n}. {body}")).collect::<Vec<_>>().join("\n");
+        let expected_tail = format!("60. {}", body.replace(['*', '`'], "").trim_end());
+        let mut app = TestApp::window(move |ui, _| {
+            ui.root().child(w::scroll(ui).child(depth::blocks(ui, &source, true, |_, _| {})));
+        });
+        assert!(app.find_all(Role::ListItem).len() < 60);
+        app.frames(36);
+        assert_eq!(app.find_all(Role::ListItem).len(), 60);
+        assert!(app.find(Role::ListItem, &expected_tail).is_some());
+    }
+
+    #[test]
+    fn latest_overlay_does_not_move_the_chat_viewport() {
+        let studio = Studio::preview();
+        studio.messages.set(vec![ChatMessage::plain("one", "user", "First turn")]);
+        let preview = studio.clone();
+        let mut app = remedy_ui::testing::TestApp::window(move |ui, _| {
+            ui.root().child(feed(ui, preview).height(480.0));
+        });
+        let view = app.find(Role::Region, "Chat messages").unwrap();
+        let bounds = view.bounds().unwrap();
+        studio.depth.stuck.set(false);
+        app.frames(2);
+        assert!(app.find(Role::Button, "Latest").is_some());
+        assert_eq!(view.bounds().unwrap(), bounds);
+        assert!(app.press(Role::Button, "Latest"));
+        app.frames(2);
+        assert_eq!(view.bounds().unwrap(), bounds);
+    }
+
+    #[test]
+    fn square_cards_have_room_around_text_and_compact_reduces_it() {
+        use remedy_ui::style::Density;
+        use remedy_ui::testing::TestApp;
+
+        let bounds = |density| {
+            let nodes = Rc::new(RefCell::new(Vec::new()));
+            let saved = nodes.clone();
+            let mut app = TestApp::window(move |ui, _| {
+                let settings = crate::settings::install_preview(ui);
+                settings.message_style.set("square".into());
+                let mut theme = ui.theme();
+                theme.density = density;
+                ui.set_theme(theme.clone(), remedy_ui::themes::sheet(&theme));
+                let text = w::text(ui, "One message");
+                let card = style_message(ui, w::column(ui).child(text.clone()), false);
+                ui.root().child(card.clone());
+                saved.borrow_mut().extend([card, text]);
+            });
+            app.frames(2);
+            let get = || {
+                let nodes = nodes.borrow();
+                (nodes[0].bounds().unwrap(), nodes[1].bounds().unwrap())
+            };
+            let (card, text) = get();
+            let inset = text.min.x - card.min.x;
+            crate::settings::current().unwrap().message_style.set("plain".into());
+            app.frames(2);
+            let (plain, plain_text) = get();
+            assert!((plain_text.min.x - plain.min.x).abs() < 1.0);
+            assert!(card.height() > plain.height() + 9.0);
+            crate::settings::forget_current();
+            (inset, card.height())
+        };
+        let cozy = bounds(Density::Comfortable);
+        let compact = bounds(Density::Compact);
+        assert!(cozy.0 > compact.0 && compact.0 > 8.0);
+        assert!(cozy.1 > compact.1 + 9.0);
+    }
+
+    #[test]
+    fn reactions_update_the_existing_message_and_can_be_replaced_or_removed() {
+        let studio = Studio::preview();
+        studio.messages.set(vec![ChatMessage::plain("reply", "assistant", "Hello.")]);
+        let st = studio.clone();
+        let mut app = remedy_ui::testing::TestApp::window(move |ui, _| {
+            ui.root().child(reaction_bar(ui, st, "reply".into()));
+        });
+        for (emoji, name) in [("👍", "Thumbs up"), ("👎", "Thumbs down"), ("❤️", "Heart"), ("💔", "Broken heart")] {
+            assert!(app.press(Role::Button, "Add reaction"));
+            assert!(app.press(Role::Button, name), "select {name}");
+            app.frames(2);
+            assert_eq!(current_user_reaction(&studio, "reply"), emoji);
+            assert!(app.find(Role::Button, &format!("You reacted {name}. Press to remove.")).is_some());
+        }
+        assert!(app.press(Role::Button, "You reacted Broken heart. Press to remove."));
+        app.frames(2);
+        assert_eq!(current_user_reaction(&studio, "reply"), "");
+        assert!(app.find(Role::Button, "You reacted Broken heart. Press to remove.").is_none());
+    }
+
+    #[test]
+    fn both_speakers_can_use_a_wide_chat_pane() {
+        use remedy_ui::testing::TestApp;
+        use remedy_ui::{AppConfig, WindowSpec};
+
+        let parts = Rc::new(RefCell::new(Vec::new()));
+        let output = parts.clone();
+        let mut app = TestApp::new(AppConfig::new("Chat widths"), |app| {
+            app.open(WindowSpec::new("Chat").size(1225.0, 760.0), move |ui, _| {
+                crate::settings::install_preview(ui);
+                let studio = Studio::preview();
+                for role in ["assistant", "user"] {
+                    let text = "A long message can make use of the available chat width. ".repeat(5);
+                    let msg = ChatMessage::plain(role, role, text);
+                    let row = saved_turn(ui, studio.clone(), &msg, role);
+                    let index = usize::from(role == "assistant");
+                    let content = ui.tree().children(row.id())[index];
+                    output.borrow_mut().push((row.id(), content));
+                    ui.root().child(row);
+                }
+            });
+        });
+        let ui = app.ui().expect("window");
+        let settings = crate::settings::current().expect("settings");
+        for style in ["square", "rounded", "plain"] {
+            settings.message_style.set(style.into());
+            app.frames(3);
+            for (row, item) in parts.borrow().iter().copied() {
+                let row = ui.tree().bounds(row).expect("chat row");
+                let item = ui.tree().bounds(item).expect("speaker content");
+                assert!(item.width() > row.width() * 0.9, "{style} used only {item:?} in {row:?}");
+                assert!(item.min.x >= row.min.x && item.max.x <= row.max.x + 1.0);
+            }
+        }
+        crate::settings::forget_current();
+    }
+
+    #[test]
+    #[ignore = "CPU frame timing probe"]
+    fn chat_scroll_probe_1080p() {
+        use remedy_ui::testing::TestApp;
+        use remedy_ui::{AppConfig, WindowSpec};
+        use std::time::Instant;
+
+        let studio = Studio::new();
+        let follow_latest = studio.depth.stuck.clone();
+        let paragraph = "The renderer keeps tiles across scroll frames. **Bold**, `code`, and plain text. ";
+        studio.messages.set(
+            (0..40)
+                .map(|i| {
+                    let role = if i % 2 == 0 { "user" } else { "assistant" };
+                    ChatMessage::plain(format!("probe-{i}"), role, paragraph.repeat(6))
+                })
+                .collect(),
+        );
+        let mut app = TestApp::new(AppConfig::new("Chat scroll probe"), move |app| {
+            app.open(WindowSpec::new("Chat").size(1920.0, 1080.0), move |ui, _| {
+                ui.root().child(message_list(ui, studio));
+            });
+        });
+        app.frames(3);
+        follow_latest.set(false);
+        app.frames(1);
+        let ui = app.ui().expect("chat window");
+        let scroll = app.find(Role::Region, "Chat messages").expect("chat scroller");
+        scroll.scroll_to_exact(Vec2::ZERO);
+        app.frames(1);
+        assert_eq!(ui.scroll_offset(scroll.id()).y, 0.0);
+        let mut times = Vec::new();
+        for i in 0..60 {
+            let target = if i % 2 == 0 { 40.0 } else { 0.0 };
+            scroll.scroll_to_exact(Vec2::new(0.0, target));
+            let t = Instant::now();
+            app.frames(1);
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(ui.scroll_offset(scroll.id()).y, target);
+        }
+        times.sort_by(f64::total_cmp);
+        println!("1080p CPU chat scroll: median {:.2} ms, p95 {:.2} ms", times[30], times[56]);
+        let recorder = remedy_ui::devtools::Recorder::install().expect("trace recorder");
+        recorder.start_capture();
+        for i in 0..10 {
+            let target = if i % 2 == 0 { 40.0 } else { 0.0 };
+            scroll.scroll_to_exact(Vec2::new(0.0, target));
+            app.frames(1);
+            assert_eq!(ui.scroll_offset(scroll.id()).y, target);
+        }
+        let trace = recorder.stop_capture();
+        for phase in ["frame", "layout", "paint", "composite", "raster", "present"] {
+            let nanos: u64 =
+                trace.slices.iter().filter(|s| s.name == phase).filter_map(|s| s.dur_ns).sum();
+            println!("  {phase}: {:.2} ms per sampled frame", nanos as f64 / 10_000_000.0);
+        }
+    }
+
+    #[test]
+    #[ignore = "CPU reply completion timing probe"]
+    fn chat_completion_probe_1080p() {
+        use remedy_ui::testing::TestApp;
+        use remedy_ui::{AppConfig, WindowSpec};
+        use std::time::Instant;
+
+        let studio = Studio::new();
+        let reply = (1..=40)
+            .map(|item| format!("{item}. Remedy performance check item {item}."))
+            .collect::<Vec<_>>()
+            .join("\n");
+        studio.streaming.set(true);
+        studio.partial.set(reply.clone());
+        let rendered = studio.clone();
+        let mut app = TestApp::new(AppConfig::new("Chat completion probe"), move |app| {
+            app.open(WindowSpec::new("Chat").size(1920.0, 1080.0), move |ui, _| {
+                ui.root().child(message_list(ui, rendered));
+            });
+        });
+        app.frames(3);
+
+        let recorder = remedy_ui::devtools::Recorder::install().expect("trace recorder");
+        recorder.start_capture();
+        let start = Instant::now();
+        studio.finish_assistant(None);
+        let finish_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let start = Instant::now();
+        app.frames(1);
+        let frame_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let trace = recorder.stop_capture();
+
+        assert!(!studio.streaming.get());
+        let items = app.find_all(Role::ListItem);
+        assert_eq!(items.len(), 40);
+        assert!(studio.messages.with(|messages| messages.last().is_some_and(|m| m.content == reply)));
+        println!("1080p CPU completion: state update {finish_ms:.2} ms, next frame {frame_ms:.2} ms");
+        for phase in ["frame", "layout", "paint", "composite", "raster", "present"] {
+            let nanos: u64 =
+                trace.slices.iter().filter(|s| s.name == phase).filter_map(|s| s.dur_ns).sum();
+            println!("  {phase}: {:.2} ms", nanos as f64 / 1_000_000.0);
+        }
+    }
+
+    #[test]
+    #[ignore = "repeatable 1080p CPU/GPU latency probe"]
+    fn studio_interaction_probe_1080p() {
+        use remedy_ui::core::{Size, input::ScrollPhysics};
+        use remedy_ui::input::{Buttons, PointerEvent, PointerPhase, WheelEvent};
+        use remedy_ui::testing::TestApp;
+        use remedy_ui::{AppConfig, WindowSpec};
+        use remedy_ui_engine::compositor::Compositor;
+        use remedy_ui_engine::render_cpu::CpuCompositor;
+        use remedy_ui_engine::render_gpu::{GpuCompositor, GpuContext, GpuRenderer, LadderOptions, Rung};
+        use std::time::Instant;
+
+        let mode = std::env::var("REMEDY_TRACE_RENDERER").unwrap_or_else(|_| "cpu".into());
+        let mut cpu = CpuCompositor::new();
+        let mut gpu = match mode.as_str() {
+            "cpu" => None,
+            "gpu" => {
+                let ladder = LadderOptions::default().rungs(vec![Rung::Primary]);
+                let ctx = GpuContext::new(&ladder).expect("hardware GPU adapter");
+                let adapter = ctx.adapter.get_info();
+                println!("GPU {:?} {}", adapter.backend, adapter.name);
+                Some(GpuCompositor::new(GpuRenderer::new(ctx, None), ladder))
+            }
+            _ => panic!("REMEDY_TRACE_RENDERER must be cpu or gpu"),
+        };
+        let studio = Studio::preview_chat();
+        let text = "This reply has **bold text**, a `code span`, and a paragraph. ".repeat(4);
+        studio.messages.set((0..24).map(|n| {
+            ChatMessage::plain(format!("probe-{n}"), if n % 2 == 0 { "user" } else { "assistant" }, &text)
+        }).collect());
+        studio.streaming.set(true);
+        let rendered = studio.clone();
+        let app = TestApp::new(AppConfig::new("Studio interaction probe"), move |app| {
+            app.open(WindowSpec::new("Studio").size(1920.0, 1080.0), move |ui, _| {
+                let layout = crate::layout::WorkspaceLayout {
+                    right: crate::layout::SlideId::Settings,
+                    right_rail: crate::layout::RailMode::Open,
+                    right_open: true,
+                    right_width: 440,
+                    ..crate::layout::WorkspaceLayout::default()
+                };
+                ui.root().child(crate::shell_with(ui, rendered, crate::rails::WorkspaceChrome::fixed(layout)));
+            });
+        });
+        let ui = app.ui().unwrap();
+        let scroll = app.find(Role::Region, "Chat messages").expect("fixture chat");
+        let mut comp = Compositor::new(1920, 1080, 1.0, ScrollPhysics::CLAMPED);
+        let clock = Instant::now();
+        let bg = ui.theme().colors.bg;
+        let mut draw = |wheel: Option<WheelEvent>| {
+            let now = clock.elapsed();
+            let moved = wheel.is_some_and(|wheel| {
+                if ui.wheel(&wheel) {
+                    return true;
+                }
+                if let Some(layer) = comp.wheel_at(wheel.position, wheel.delta)
+                    && let Some(offset) = comp.scroll_offset(layer)
+                {
+                    ui.set_scroll_offset(scroll.id(), offset);
+                    return true;
+                }
+                false
+            });
+            ui.set_frame_time(now);
+            if let Some(layers) = ui.frame(Size::new(1920.0, 1080.0), 1.0).layers {
+                comp.commit(layers);
+            }
+            let plan = comp.frame(now);
+            if let Some(gpu) = gpu.as_mut() {
+                gpu.present_to_kept(&plan, 1920, 1080, bg).expect("GPU frame submission");
+            } else {
+                cpu.present_frame(&plan, 1920, 1080, bg).expect("CPU frame");
+            }
+            moved
+        };
+        for _ in 0..4 { draw(None); }
+        let at = scroll.bounds().unwrap().center();
+        let mut stream_frames = Vec::new();
+        let mut wheel_frames = Vec::new();
+        let mut settings_frames = Vec::new();
+        let mut reply = String::from("Here are the local checks.\n\n");
+        for n in 1..=60 {
+            let start = Instant::now();
+            reply.push_str(&format!("{n}. {text}\n"));
+            studio.partial.set(reply.clone());
+            draw(None);
+            stream_frames.push(start.elapsed().as_secs_f64() * 1_000.0);
+            if n % 5 == 0 {
+                let start = Instant::now();
+                let delta = if n % 10 == 0 { -96.0 } else { 96.0 };
+                let wheel = WheelEvent::new(at, Vec2::new(0.0, delta)).with_precise(true);
+                if draw(Some(wheel)) {
+                    wheel_frames.push(start.elapsed().as_secs_f64() * 1_000.0);
+                }
+                let name = if n % 10 == 0 { "General" } else { "Models" };
+                let el = app.find(Role::Button, name).expect("settings category");
+                let at = el.bounds().unwrap().center();
+                let start = Instant::now();
+                ui.pointer(&PointerEvent::new(PointerPhase::Down, at).with_buttons(Buttons::PRIMARY));
+                ui.pointer(&PointerEvent::new(PointerPhase::Up, at));
+                draw(None);
+                assert_eq!(crate::settings::current().unwrap().category.get(), name.to_lowercase());
+                settings_frames.push(start.elapsed().as_secs_f64() * 1_000.0);
+            }
+        }
+        let mut completion_frames = Vec::new();
+        for i in 0..6 {
+            let replay = format!("{reply}\nPass {}.", i + 1);
+            studio.streaming.set(true);
+            studio.partial.set(replay.clone());
+            draw(None);
+            let start = Instant::now();
+            studio.finish_assistant(None);
+            draw(None);
+            assert!(studio.messages.with(|rows| rows.last().is_some_and(|row| row.content == replay)));
+            completion_frames.push(start.elapsed().as_secs_f64() * 1_000.0);
+        }
+        assert!(wheel_frames.len() >= 10, "fixture must actually scroll");
+        let stats = |mut samples: Vec<f64>| {
+            samples.sort_by(f64::total_cmp);
+            let n = samples.len();
+            serde_json::json!({
+                "samples": n,
+                "p50_ms": samples[n.div_ceil(2) - 1],
+                "p95_ms": samples[(n * 95).div_ceil(100) - 1],
+                "max_ms": samples[n - 1],
+                "over_16_7_ms": samples.iter().filter(|&&ms| ms > 16.7).count(),
+            })
+        };
+        println!("STUDIO_1080P {}", serde_json::json!({
+            "renderer": mode,
+            "stream": stats(stream_frames),
+            "wheel_to_frame": stats(wheel_frames),
+            "settings_click_to_frame": stats(settings_frames),
+            "markdown_completion": stats(completion_frames),
+        }));
+        crate::settings::forget_current();
+    }
+
+    #[test]
+    #[ignore = "requires an explicitly configured loopback RMB runtime"]
+    fn rmb_renderer_probe_1080p() {
+        use remedy_ui::core::{Size, input::ScrollPhysics};
+        use remedy_ui::testing::TestApp;
+        use remedy_ui::{AppConfig, WindowSpec};
+        use remedy_ui_engine::compositor::Compositor;
+        use remedy_ui_engine::render_cpu::CpuCompositor;
+        use remedy_ui_engine::render_gpu::{GpuCompositor, GpuContext, GpuRenderer, LadderOptions, Rung};
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
+        let origin = std::env::var("REMEDY_API").expect("isolated runtime");
+        let url = url::Url::parse(&origin).expect("valid loopback URL");
+        assert!(matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost")));
+        let token = std::env::var("REMEDY_API_KEY").expect("isolated runtime token");
+        let model = std::env::var("REMEDY_TRACE_RMB_MODEL").expect("local model id");
+        let client = crate::runtime::Client::new(&origin, Some(&token));
+        let (session_tx, session_rx) = mpsc::channel();
+        crate::runtime::create_session(&client, move |session| { let _ = session_tx.send(session); });
+        let sid = session_rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap().id;
+        let mut cpu = CpuCompositor::new();
+        let mut gpu = if std::env::var("REMEDY_TRACE_RENDERER").as_deref() == Ok("gpu") {
+            let ladder = LadderOptions::default().rungs(vec![Rung::Primary]);
+            let ctx = GpuContext::new(&ladder).expect("hardware GPU");
+            let adapter = ctx.adapter.get_info();
+            println!("RMB_GPU {:?} {}", adapter.backend, adapter.name);
+            Some(GpuCompositor::new(GpuRenderer::new(ctx, None), ladder))
+        } else {
+            None
+        };
+        let prompt = "Output exactly 40 numbered lines, one per line, like 1. Remedy performance check item 1. Number the items 1 through 40. No introduction or code block.";
+        let studio = Studio::new();
+        studio.active.set(Some(sid.clone()));
+        studio.streaming.set(true);
+        studio.messages.set(vec![ChatMessage::plain("probe-question", "user", prompt)]);
+        let rendered = studio.clone();
+        let app = TestApp::new(AppConfig::new("RMB rendering probe"), move |app| {
+            app.open(WindowSpec::new("Chat").size(1920.0, 1080.0), move |ui, _| {
+                ui.root().child(message_list(ui, rendered));
+            });
+        });
+        let ui = app.ui().expect("headless chat");
+        let mut comp = Compositor::new(1920, 1080, 1.0, ScrollPhysics::CLAMPED);
+        let background = ui.theme().colors.bg;
+        let clock = Instant::now();
+        let mut draw = || {
+            let start = Instant::now();
+            let now = clock.elapsed();
+            ui.set_frame_time(now);
+            if let Some(layers) = ui.frame(Size::new(1920.0, 1080.0), 1.0).layers {
+                comp.commit(layers);
+            }
+            let plan = comp.frame(now);
+            let prepared = start.elapsed();
+            if let Some(gpu) = gpu.as_mut() {
+                gpu.present_to_kept(&plan, 1920, 1080, background).expect("GPU frame");
+            } else {
+                let _ = cpu.present_frame(&plan, 1920, 1080, background).expect("CPU frame");
+            }
+            (prepared, start.elapsed() - prepared)
+        };
+        draw();
+        let (tx, rx) = mpsc::channel();
+        crate::runtime::stream_message(&client, &sid, prompt, &model, "rmb", WorkMode::Chat, &[], move |kind, data| {
+            let _ = tx.send((kind, data));
+        });
+        let mut frames = Vec::new();
+        let finished;
+        let completion_phases;
+        loop {
+            let event = rx.recv_timeout(Duration::from_secs(45)).expect("RMB stream frame");
+            let started = Instant::now();
+            let mut done = false;
+            remedy_ui::reactive::batch(|| {
+                for (kind, data) in std::iter::once(event).chain(rx.try_iter()) {
+                    assert_ne!(kind, "error", "{data}");
+                    studio.on_frame_for(&sid, &kind, &data);
+                    done |= kind == "done" || kind == "end";
+                }
+            });
+            let phases = draw();
+            let ms = started.elapsed().as_secs_f64() * 1000.0;
+            if done {
+                finished = ms;
+                completion_phases = phases;
+                break;
+            }
+            frames.push(ms);
+        }
+        let text = studio.messages.with(|items| {
+            items.iter().rev().find(|row| row.role == "assistant").expect("finished RMB reply").content.clone()
+        });
+        frames.sort_by(f64::total_cmp);
+        let p95 = frames.get((frames.len().saturating_sub(1) * 95) / 100).copied().unwrap_or_default();
+        println!("RMB_1080P frames={} p95={p95:.2} max={:.2} completion={finished:.2} lines={} elapsed={:.2}s",
+            frames.len(), frames.last().copied().unwrap_or_default(), text.lines().count(), clock.elapsed().as_secs_f64());
+        println!("RMB_COMPLETION prepare={:.2} ms render={:.2} ms",
+            completion_phases.0.as_secs_f64() * 1000.0, completion_phases.1.as_secs_f64() * 1000.0);
+        assert!(!text.is_empty());
+    }
 
     #[test]
     fn live_bubble_stays_up_while_a_tool_step_is_running() {

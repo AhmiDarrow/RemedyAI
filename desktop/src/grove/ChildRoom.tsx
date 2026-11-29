@@ -126,7 +126,7 @@ export function ChildRoom({
           userName={name}
           partnerName={`🌱 ${child.label}`}
           sessionId={child.session_id}
-          stickNonce={msgs.length}
+          stickNonce={0}
           emptySub={working ? 'Starting up…' : 'Nothing here yet.'}
         />
         {working && (

@@ -25,7 +25,7 @@ use crate::layout::{
     layout_open_browser_beside_settings, layout_open_settings, layout_open_slide, layout_patch,
     layout_swap, layout_toggle_settings, normalize,
 };
-use crate::{messages, sidebar, studio::Studio};
+use crate::{messages, sidebar, slides::Workspace, studio::Studio};
 
 const THIN_W: f32 = 12.0;
 const RAIL_W: f32 = crate::tokens::RAIL;
@@ -331,7 +331,17 @@ pub fn bind_chrome(chrome: WorkspaceChrome) {
     LIVE_CHROME.with(|slot| *slot.borrow_mut() = Some(chrome));
 }
 
-/// Drop the rails when the Studio shell goes away (Grove disposes that branch).
+/// Clear a retired shell only if a replacement has not already bound its rails.
+pub fn unbind_chrome_if_current(chrome: &WorkspaceChrome) {
+    LIVE_CHROME.with(|slot| {
+        let mut live = slot.borrow_mut();
+        if live.as_ref().is_some_and(|active| active.layout == chrome.layout) {
+            *live = None;
+        }
+    });
+}
+
+#[cfg(test)]
 pub fn unbind_chrome() {
     LIVE_CHROME.with(|slot| *slot.borrow_mut() = None);
 }
@@ -366,26 +376,41 @@ pub fn request_open_browser_beside_settings() -> bool {
     })
 }
 
+#[derive(Clone)]
+pub(crate) struct RailContent {
+    pub studio: Studio,
+    pub workspace: Workspace,
+}
+
 /// One side of the shell. The structure is rebuilt when the mode, the slide,
 /// or popout changes. A width drag only updates the pixel widths.
-pub(crate) fn side(ui: &Ui, chrome: WorkspaceChrome, which: Side, studio: Studio) -> El {
+pub(crate) fn side(ui: &Ui, chrome: WorkspaceChrome, which: Side, content: RailContent) -> El {
     let root = ui.el("workspace_side").row().layout(|l| {
         l.height = Length::Percent(1.0);
         l.shrink = 0.0;
         l.grow = 0.0;
     });
     let built: Rc<RefCell<Option<Built>>> = Rc::new(RefCell::new(None));
+    let removed = built.clone();
+    root.clone().on_removed(move || {
+        let scope = removed.borrow_mut().take().and_then(|panel| panel.scope);
+        if let Some(scope) = scope {
+            scope.dispose();
+        }
+    });
     let ui_b = ui.clone();
     let chrome_b = chrome.clone();
     let root_b = root.clone();
-    let studio_b = studio.clone();
     root.clone().bind(move || {
         let window_w = ui_b.window_size().width;
         let layout = chrome_b.layout.get();
         let narrow_side = chrome_b.narrow_side.get();
         let popped = chrome_b.popout.get();
-        let mode = shown_mode(window_w, narrow_side, layout, which);
         let slide = layout.slide(which);
+        let mut mode = shown_mode(window_w, narrow_side, layout, which);
+        if slide == SlideId::Browser && mode == RailMode::Open && crate::grove::alongside_visible() {
+            mode = RailMode::Icons;
+        }
         let hide_body = popped.is_some_and(|p| p.slide == slide);
         let compact = which == Side::Left && crate::chrome::compact_now();
         let key = (mode, slide, hide_body, compact);
@@ -395,7 +420,7 @@ pub(crate) fn side(ui: &Ui, chrome: WorkspaceChrome, which: Side, studio: Studio
             let ui = ui_b.clone();
             let root = root_b.clone();
             let chrome = chrome_b.clone();
-            let studio = studio_b.clone();
+            let content = content.clone();
             untrack(move || {
                 let old = built.borrow_mut().take().and_then(|b| b.scope);
                 let (body, scope) = Scope::detached(|| {
@@ -403,7 +428,7 @@ pub(crate) fn side(ui: &Ui, chrome: WorkspaceChrome, which: Side, studio: Studio
                         root.clear();
                         None
                     } else {
-                        mount(&ui, &root, &chrome, which, mode, slide, hide_body, &studio)
+                        mount(&ui, &root, &chrome, which, mode, slide, hide_body, &content)
                     }
                 });
                 *built.borrow_mut() = Some(Built { key, body, scope: Some(scope) });
@@ -443,7 +468,7 @@ pub(crate) fn side(ui: &Ui, chrome: WorkspaceChrome, which: Side, studio: Studio
 }
 
 /// Narrow-viewport sync and the popout layer. Zero size, out of the flow.
-pub(crate) fn hosts(ui: &Ui, chrome: WorkspaceChrome) -> El {
+pub(crate) fn hosts(ui: &Ui, chrome: WorkspaceChrome, content: RailContent) -> El {
     let host = ui
         .el("rail_hosts")
         .layout(|l| {
@@ -453,7 +478,7 @@ pub(crate) fn hosts(ui: &Ui, chrome: WorkspaceChrome) -> El {
         })
         .semantics(Semantics::new(Role::Group).hidden(true));
     narrow_watch(ui, &chrome, &host);
-    popout_host(ui, &chrome, &host);
+    popout_host(ui, &chrome, &host, content);
     host
 }
 
@@ -467,7 +492,7 @@ fn narrow_watch(ui: &Ui, chrome: &WorkspaceChrome, host: &El) {
     });
 }
 
-fn popout_host(ui: &Ui, chrome: &WorkspaceChrome, host: &El) {
+fn popout_host(ui: &Ui, chrome: &WorkspaceChrome, host: &El, content: RailContent) {
     let slot: Rc<RefCell<Option<El>>> = Rc::new(RefCell::new(None));
     let ui = ui.clone();
     let chrome = chrome.clone();
@@ -479,16 +504,18 @@ fn popout_host(ui: &Ui, chrome: &WorkspaceChrome, host: &El) {
     });
     host.clone().bind(move || {
         let pop = chrome.popout.get();
+        let pop = pop.filter(|p| p.slide != SlideId::Browser || !crate::grove::alongside_visible());
         let size = ui.window_size();
         let slot = slot.clone();
         let ui = ui.clone();
         let chrome = chrome.clone();
+        let content = content.clone();
         untrack(move || {
             if let Some(old) = slot.borrow_mut().take() {
                 old.remove();
             }
             let Some(pop) = pop else { return };
-            let el = popout_layer(&ui, &chrome, pop, size);
+            let el = popout_layer(&ui, &chrome, pop, size, &content);
             ui.overlay(el.clone());
             el.focus();
             *slot.borrow_mut() = Some(el);
@@ -548,7 +575,7 @@ fn mount(
     mode: RailMode,
     slide: SlideId,
     hide_body: bool,
-    studio: &Studio,
+    content: &RailContent,
 ) -> Option<El> {
     root.clear();
     match mode {
@@ -561,7 +588,7 @@ fn mount(
             None
         }
         RailMode::Open => {
-            let body = panel(ui, chrome, side, slide, hide_body, studio);
+            let body = panel(ui, chrome, side, slide, hide_body, content);
             let handle = resize_handle(ui, chrome, side);
             let rail = icon_rail(ui, chrome, side, true);
             if side == Side::Left {
@@ -775,7 +802,7 @@ fn panel(
     side: Side,
     slide: SlideId,
     hide_body: bool,
-    studio: &Studio,
+    content: &RailContent,
 ) -> El {
     let colors = ui.theme().colors.clone();
     let line = hairline(&colors).with_alpha(0.8);
@@ -790,11 +817,11 @@ fn panel(
             l.basis = Length::Px(0.0);
             l.shrink = 1.0;
         })
-        .style(StylePatch::new().background(colors.panel))
+        .style(crate::tokens::panel_surface(&colors))
         .clip()
         .child(swap_header(ui, chrome, side, slide, &colors, line));
     if !hide_body {
-        body = body.child(slide_body(ui, studio, slide));
+        body = body.child(slide_body(ui, content, slide));
     }
     body
 }
@@ -808,6 +835,7 @@ fn swap_header(
     line: Color,
 ) -> El {
     let title = msg(ui, slide.label_id());
+    let height = crate::tokens::density_spacing(ui.theme().density, HEADER_H - 4.0, HEADER_H + 6.0);
     let mut header = w::row(ui)
         .align(Align::Center)
         .gap(crate::tokens::space() * 0.5)
@@ -819,13 +847,13 @@ fn swap_header(
         })
         .layout(|l| {
             l.width = Length::Percent(1.0);
-            l.height = Length::Px(HEADER_H);
-            l.min_height = Length::Px(HEADER_H);
+            l.height = Length::Px(height);
+            l.min_height = Length::Px(height);
             l.shrink = 0.0;
         })
         .style(
             StylePatch::new()
-                .background(colors.panel.mix_oklab(colors.bg, 0.10))
+                .background(crate::tokens::surface_header(colors))
                 .border_side(BorderEdge::Bottom, BorderSide::new(1.0, line)),
         )
         .child(
@@ -934,14 +962,14 @@ pub(crate) fn dismiss_settings(chrome: &WorkspaceChrome) -> bool {
     true
 }
 
-fn slide_body(ui: &Ui, studio: &Studio, slide: SlideId) -> El {
+fn slide_body(ui: &Ui, content: &RailContent, slide: SlideId) -> El {
     let inner = if slide == SlideId::Sessions {
-        sidebar::sidebar(ui, studio.clone())
+        sidebar::sidebar(ui, content.studio.clone())
     } else if slide == SlideId::Settings && crate::settings::current().is_some() {
         // Live shells, and design-review previews that installed a sample.
         // Ordinary goldens keep the blurb when no settings set is mounted.
         settings_slide(ui)
-    } else if let Some(body) = crate::slides::rail_body(ui, slide) {
+    } else if let Some(body) = crate::slides::rail_body(ui, &content.workspace, slide) {
         body
     } else {
         blurb(ui, slide)
@@ -985,10 +1013,12 @@ fn settings_slide(ui: &Ui) -> El {
     crate::settings::embedded(ui, s).on_removed(move || crate::settings::close_for_rail(s))
 }
 
+pub(crate) const RESIZE_DRAG_THRESHOLD: f32 = 4.0;
+
 fn resize_handle(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
     let colors = ui.theme().colors.clone();
     let line = hairline(&colors).with_alpha(0.7);
-    let drag: Rc<Cell<Option<(f32, u32)>>> = Rc::new(Cell::new(None));
+    let drag: Rc<Cell<Option<(f32, u32, bool)>>> = Rc::new(Cell::new(None));
     let start = drag.clone();
     let move_drag = drag.clone();
     let end_drag = drag.clone();
@@ -1037,19 +1067,25 @@ fn resize_handle(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
                     chrome_down.set_width(side, RAIL_WIDTH_DEFAULT);
                 } else {
                     let width = chrome_down.layout().width(side);
-                    start.set(Some((e.position.x, width)));
+                    start.set(Some((e.position.x, width, false)));
                 }
                 true
             }
+            PointerPhase::Move if !e.buttons.contains(Buttons::PRIMARY) => {
+                move_drag.take().is_some()
+            }
             PointerPhase::Move => match move_drag.get() {
-                Some((x0, w0)) => {
+                Some((x0, w0, started)) => {
                     let dx = if side == Side::Left {
                         e.position.x - x0
                     } else {
                         x0 - e.position.x
                     };
-                    let next = f64::from(w0) + f64::from(dx);
-                    chrome_move.set_width(side, clamp_rail_width(next, w0));
+                    if started || dx.abs() >= RESIZE_DRAG_THRESHOLD {
+                        move_drag.set(Some((x0, w0, true)));
+                        let next = f64::from(w0) + f64::from(dx);
+                        chrome_move.set_width(side, clamp_rail_width(next, w0));
+                    }
                     true
                 }
                 None => false,
@@ -1093,7 +1129,7 @@ fn resize_key(e: &KeyEvent, chrome: &WorkspaceChrome, side: Side) -> bool {
     true
 }
 
-fn popout_layer(ui: &Ui, chrome: &WorkspaceChrome, pop: Popout, size: Size) -> El {
+fn popout_layer(ui: &Ui, chrome: &WorkspaceChrome, pop: Popout, size: Size, content: &RailContent) -> El {
     let colors = ui.theme().colors.clone();
     let line = hairline(&colors);
     let title = msg(ui, pop.slide.label_id());
@@ -1154,7 +1190,7 @@ fn popout_layer(ui: &Ui, chrome: &WorkspaceChrome, pop: Popout, size: Size) -> E
             }
         });
     layer = layer.child(popout_chrome(ui, chrome, pop, &title, &colors, line));
-    layer.child(slide_body(ui, &Studio::preview(), pop.slide))
+    layer.child(slide_body(ui, content, pop.slide))
 }
 
 fn popout_chrome(
@@ -1401,6 +1437,9 @@ fn quiet_style(colors: &remedy_ui::style::ColorRoles) -> StylePatch {
 }
 
 fn mark_style(colors: &remedy_ui::style::ColorRoles, current: bool, open: bool) -> StylePatch {
+    if current && crate::tokens::workspace_style() != crate::tokens::WorkspaceStyle::Workbench {
+        return crate::tokens::navigation_style(colors, true);
+    }
     if current && open {
         StylePatch::new()
             .background(colors.accent.mix_oklab(colors.panel, 0.78))
@@ -1431,6 +1470,64 @@ fn msg(ui: &Ui, id: &'static str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_rails_keep_their_controls_after_the_shell_is_replaced() {
+        use remedy_ui::testing::TestApp;
+
+        let chrome = Rc::new(RefCell::new(None));
+        let show_chrome = chrome.clone();
+        let mut app = TestApp::new(remedy_ui::AppConfig::new("Tool rails test"), move |app| {
+            app.open(remedy_ui::WindowSpec::new("Tool rails").size(1920.0, 1080.0), move |ui, _| {
+                let studio = Studio::preview();
+                let layout = WorkspaceLayout {
+                    right: SlideId::Files,
+                    right_rail: RailMode::Open,
+                    right_width: 560,
+                    ..WorkspaceLayout::default()
+                };
+                let rail = WorkspaceChrome::fixed(layout);
+                let old = crate::shell_with(ui, studio.clone(), WorkspaceChrome::fixed(layout));
+                ui.root().child(old.clone());
+                ui.root().child(crate::shell_with(ui, studio, rail.clone()));
+                old.remove();
+                *show_chrome.borrow_mut() = Some(rail);
+            });
+        });
+        let chrome = chrome.borrow().clone().expect("replacement shell");
+        assert!(app.find(Role::ListBox, "Files").is_some(), "Files list");
+        for (slide, control) in [
+            (SlideId::Terminal, "Clear terminal"),
+            (SlideId::Browser, "Back"),
+            (SlideId::Scratch, "Save as…"),
+            (SlideId::Automations, "Start task"),
+        ] {
+            chrome.select(Side::Right, slide);
+            app.frames(2);
+            assert!(
+                app.find(Role::Button, control).is_some(),
+                "{slide:?} control {control} is missing",
+            );
+        }
+        chrome.select(Side::Right, SlideId::Terminal);
+        app.frames(2);
+        chrome.pop_out(Side::Right, true);
+        app.frames(2);
+        assert!(app.find(Role::Dialog, "Terminal").is_some());
+        assert!(app.find(Role::Button, "Clear terminal").is_some());
+    }
+
+    #[test]
+    fn retiring_old_rails_keeps_the_current_browser_route() {
+        let old = WorkspaceChrome::fixed(WorkspaceLayout::default());
+        let current = WorkspaceChrome::fixed(WorkspaceLayout::default());
+        LIVE_CHROME.with(|slot| *slot.borrow_mut() = Some(current.clone()));
+        unbind_chrome_if_current(&old);
+        assert!(request_open_browser());
+        assert_eq!(current.layout().right, SlideId::Browser);
+        unbind_chrome_if_current(&current);
+        assert!(!chrome_bound());
+    }
 
     #[test]
     fn browser_requested_before_studio_opens_when_the_rails_mount() {

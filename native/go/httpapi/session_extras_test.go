@@ -128,6 +128,7 @@ func TestSteerSessionNoTurnAndClaimed(t *testing.T) {
 	}
 	defer s.claims.Release(sid, &epoch)
 
+	wake := s.claims.steerWake(sid, epoch)
 	code, raw = doSessionExtras(t, s, http.MethodPost, "/api/sessions/"+sid+"/steer",
 		`{"message":"course correct"}`)
 	if code != http.StatusOK {
@@ -139,8 +140,16 @@ func TestSteerSessionNoTurnAndClaimed(t *testing.T) {
 	if out["steered"] != true || out["reason"] != "ok" {
 		t.Fatalf("want steered ok, got %v", out)
 	}
+	select {
+	case <-wake:
+	default:
+		t.Fatal("accepted steer did not wake the turn")
+	}
+	if !s.claims.steerBeforeFinish(sid, epoch, true) {
+		t.Fatal("the completing turn missed pending steering")
+	}
 	nudges := s.claims.DrainNudges(sid)
-	if len(nudges) != 1 || nudges[0] != "course correct" {
+	if len(nudges) != 1 || nudges[0].Text != "course correct" || nudges[0].Internal {
 		t.Fatalf("nudges=%v", nudges)
 	}
 	msgs, err := s.sessions.ListMessages(sid, 50, 0)
@@ -155,6 +164,21 @@ func TestSteerSessionNoTurnAndClaimed(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("steered message not persisted; msgs=%v", msgs)
+	}
+	if ok, _ := s.claims.TryPushNudge(sid, "reaction"); !ok {
+		t.Fatal("could not queue passive feedback")
+	}
+	select {
+	case <-s.claims.steerWake(sid, epoch):
+		t.Fatal("passive feedback woke the turn")
+	default:
+	}
+	if s.claims.steerBeforeFinish(sid, epoch, true) {
+		t.Fatal("passive feedback started another model round")
+	}
+	_, raw = doSessionExtras(t, s, http.MethodPost, "/api/sessions/"+sid+"/steer", `{"message":"next turn"}`)
+	if err := json.Unmarshal(raw, &out); err != nil || out["steered"] != false || out["reason"] != "no_turn" {
+		t.Fatalf("ending turn accepted a message it cannot use: %s (%v)", raw, err)
 	}
 }
 

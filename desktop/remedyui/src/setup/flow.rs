@@ -312,16 +312,6 @@ impl Gate {
             self.stage.set(Stage::Traditional);
             spawn_put(self.slot.clone(), json!({ "mode": "traditional" }));
         }
-        if self.wizard.talk.get() {
-            self.wizard.talk.set(false);
-            let next = if self.mind.ready.get() {
-                Stage::Conversation
-            } else {
-                Stage::Mind
-            };
-            self.stage.set(next);
-            spawn_put(self.slot.clone(), json!({ "mode": "conversation" }));
-        }
         if self.loaded.get() && self.stage.get() == Stage::Mind && self.mind.ready.get() {
             self.stage.set(Stage::Conversation);
         }

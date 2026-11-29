@@ -131,12 +131,19 @@ func TestComputerNavigateEnqueueAndComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	call := bindToolInput(cognition.ToolCall{
+		Name:  "computer.navigate",
+		Input: json.RawMessage(`{"url":"https://example.com","timeout_s":3,"session_id":"other"}`),
+	}, toolBinding{HomeDir: home, SessionID: "grove", PageContext: "https://example.org"})
 	go func() {
 		deadline := time.Now().Add(3 * time.Second)
 		for time.Now().Before(deadline) {
 			job := b.claimNext(nil, nil, "", 0.2)
 			if job == nil {
 				continue
+			}
+			if job.SessionID != "grove" {
+				t.Errorf("browser job session = %q, want grove", job.SessionID)
 			}
 			b.complete(job.ID, true, map[string]any{"ok": true, "url": "https://example.com/"}, nil)
 			return
@@ -145,7 +152,7 @@ func TestComputerNavigateEnqueueAndComplete(t *testing.T) {
 	out, err := reg.Execute(context.Background(), tools.Request{
 		ToolID:          "computer.navigate",
 		Version:         1,
-		Input:           json.RawMessage(`{"url":"https://example.com","timeout_s":3}`),
+		Input:           call.Input,
 		CapabilityToken: RuntimeCapabilityToken(desc),
 	})
 	if err != nil {

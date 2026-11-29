@@ -173,12 +173,16 @@ func identityFromConfig(cfg map[string]any) agentIdentity {
 }
 
 func buildSystemPrompt(id agentIdentity, compact bool) string {
+	return buildSystemPromptWithUpdates(id, compact, workUpdatesLine(id.WorkUpdates))
+}
+
+func buildSystemPromptWithUpdates(id agentIdentity, compact bool, updates string) string {
 	body := defaultSystemBody
 	if compact {
 		body = frontierSystemCore
 	}
 	base := identityPreamble(id.Name, id.Gender) + "\n" + languageSystemLine(id.UILanguage) + "\n\n" + body +
-		"\n\n" + workUpdatesLine(id.WorkUpdates) + "\n\n" + showingLine
+		"\n\n" + updates + "\n\n" + showingLine
 	if add := personaAddendum(id.Persona); add != "" {
 		base += "\n\n" + add
 	}
@@ -186,6 +190,18 @@ func buildSystemPrompt(id agentIdentity, compact bool) string {
 		base += "\n\n" + sarcasmAddendum
 	}
 	return base
+}
+
+func nativeWorkUpdatesLine(mode string) string {
+	const replyText = "Put updates for the person in your visible reply. Keep private working notes private."
+	switch NormalizeWorkUpdates(mode) {
+	case "end":
+		return "Work quietly and report the outcome. Speak sooner if the person asks, a decision is needed, or a material blocker changes what you can finish. " + replyText
+	case "key":
+		return "During longer work, speak at meaningful milestones, when a blocker changes the plan, and when you finish. " + replyText
+	default:
+		return "During longer work, give brief updates as new evidence comes in. Group related checks into one update. Skip routine tool narration and repeated status. " + replyText
+	}
 }
 
 // NormalizeWorkUpdates is the work_updates setting: "steps" (the default), "key" or "end".

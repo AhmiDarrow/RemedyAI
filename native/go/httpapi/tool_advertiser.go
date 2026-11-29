@@ -12,6 +12,10 @@ import (
 // the caller asks for it. A loopback runtime keeps the full surface and the
 // local request fitter, so the model's own context window is the limit.
 func (r *CognitionTurnRunner) advertiseToolSurface(model cognition.Model, coding bool) {
+	r.configureToolSurface(model, coding, false)
+}
+
+func (r *CognitionTurnRunner) configureToolSurface(model cognition.Model, coding, chatMode bool) {
 	if r == nil || r.Registry == nil || model == nil {
 		return
 	}
@@ -34,6 +38,12 @@ func (r *CognitionTurnRunner) advertiseToolSurface(model cognition.Model, coding
 			oc.LocalFit = true
 			if oc.NCtx <= 0 {
 				oc.NCtx = providers.LocalContextWindow
+			}
+			// Desktop Chat mode is the no-tools path. Local models otherwise
+			// have to prefill the full registry and may still try to use it.
+			if chatMode {
+				adv.SetTools(nil)
+				return
 			}
 		}
 	}

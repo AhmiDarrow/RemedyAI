@@ -2,7 +2,9 @@
 
 Remedy talks to one **active LLM provider** at a time for **chat**. Configure it in the **Setup wizard** or **Settings**.
 
-Separately, Remedy can install an **on-device Qwen3.5-4B mind** model for vision decode and harness assist — that is not a chat provider. See [Local mind (Qwen3.5-4B)](14-visual-decoder).
+For local chat, connect Ollama or install llama.cpp and a GGUF under **Settings →
+Models → Local models**. A compatible RMB model with its image projector can also
+describe pictures. See [RMB setup](20-rmb-local-agent.md).
 
 ## Supported chat providers
 
@@ -17,6 +19,7 @@ Separately, Remedy can install an **on-device Qwen3.5-4B mind** model for vision
 | Mistral | API key | |
 | OpenRouter | API key | Multi-backend router |
 | Ollama | None (local) | Auto-detect when daemon is up |
+| RMB | None (managed local server) | Choose a GGUF and select **Use for chat** |
 | Custom | Optional key | Any OpenAI-compatible base URL (Advanced) |
 
 Known brands fill **base URL** for you. Only **Custom** exposes an editable base URL by default.

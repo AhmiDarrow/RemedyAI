@@ -1,6 +1,6 @@
 # Remedy Desktop packaging
 
-The current RemedyUI build is **2.1.3** (`com.remedy.desktop`), which is newer than the last Tauri build **0.70.5**. These scripts produce the artifacts that feed already understands. They do not tag a release and they do not publish one.
+The current RemedyUI build is **2.1.9** (`com.remedy.desktop`), which is newer than the last Tauri build **0.70.5**. These scripts produce the artifacts that feed already understands. They do not tag a release and they do not publish one.
 
 `cargo remedy package` writes an Inno Setup installer on Windows, a prefix tarball on Linux, and a zipped `.app` on macOS. None of those is the 0.70.5 update payload. Use the scripts in this directory.
 
@@ -24,16 +24,16 @@ The 2.0 client uses the same flags, the same flag file, and the same three hidde
 
 ## Feed
 
-`latest.json` in this directory is the 2.1.3 template. The shape matches `scripts/latest.json` (Tauri `Feed::Json`). Leave `scripts/latest.json` on the 0.70.5 template. Signatures in the 2.0 template are empty on purpose. RemedyUI refuses an empty signature, so an unsigned file cannot install.
+`latest.json` in this directory is the 2.1.9 template. The shape matches `scripts/latest.json` (Tauri `Feed::Json`). Template signatures stay empty until the release artifacts are signed. RemedyUI refuses an empty signature, so an unsigned file cannot install.
 
 | Platform | Asset | URL |
 | --- | --- | --- |
-| `windows-x86_64` | `Remedy.Desktop_2.1.3_x64-setup.exe` | `.../releases/download/v2.1.3/` |
-| `linux-x86_64` | `Remedy.Desktop_2.1.3_amd64.AppImage` | `.../releases/download/v2.1.3/` |
-| `darwin-aarch64` | `Remedy.Desktop_2.1.3_aarch64.app.tar.gz` | `.../releases/download/runtime-v2.1.3/` |
-| `darwin-x86_64` | `Remedy.Desktop_2.1.3_x64.app.tar.gz` | `.../releases/download/runtime-v2.1.3/` |
+| `windows-x86_64` | `Remedy.Desktop_2.1.9_x64-setup.exe` | `.../releases/download/v2.1.9/` |
+| `linux-x86_64` | `Remedy.Desktop_2.1.9_amd64.AppImage` | `.../releases/download/v2.1.9/` |
+| `darwin-aarch64` | `Remedy.Desktop_2.1.9_aarch64.app.tar.gz` | `.../releases/download/runtime-v2.1.9/` |
+| `darwin-x86_64` | `Remedy.Desktop_2.1.9_x64.app.tar.gz` | `.../releases/download/runtime-v2.1.9/` |
 
-Also produced, not listed in the feed: `Remedy.Desktop_2.1.3_amd64.deb`, `Remedy.Desktop_2.1.3_aarch64.dmg`, `Remedy.Desktop_2.1.3_x64.dmg`. Those are first-install packages. A `.deb` install cannot replace itself. A DMG left under `/Volumes/` is refused; the person moves the app out of the disk image first.
+Also produced, not listed in the feed: `Remedy.Desktop_2.1.9_amd64.deb`, `Remedy.Desktop_2.1.9_aarch64.dmg`, `Remedy.Desktop_2.1.9_x64.dmg`. Those are first-install packages. A `.deb` install cannot replace itself. A DMG left under `/Volumes/` is refused; the person moves the app out of the disk image first.
 
 The public key is the `RW` line embedded in `desktop/remedyui/src/update.rs` (`MINISIGN_PUBKEY_B64`, the same key the Tauri builds had in `desktop/src-tauri/tauri.conf.json`). Do not generate a new key.
 

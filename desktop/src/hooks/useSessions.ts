@@ -37,10 +37,13 @@ export function mergeSessionPages<T extends { id: string }>(
   return [...fresh, ...extras]
 }
 
-export function useSessions() {
+export function useSessions(initialId: string | null = null) {
   const [sessions, setSessions] = useState<ChatSession[]>([])
-  const [activeId, setActiveId] = useState<string | null>(null)
+  const [activeId, setActiveId] = useState<string | null>(initialId)
+  const activeRef = useRef(activeId)
+  activeRef.current = activeId
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const hasLoaded = useRef(false)
@@ -53,37 +56,34 @@ export function useSessions() {
     setLoading(true)
     try {
       const page = await listSessions(PAGE_SIZE, 0)
+      setLoadError(null)
       if (offsetRef.current < page.sessions.length) {
         offsetRef.current = page.sessions.length
       }
       setSessions((prev) => mergeSessionPages(page.sessions, prev, deletedIds.current))
       setHasMore(page.has_more)
-      const pageIds = page.sessions.map((s) => s.id)
-      let focused: string | null = null
-      setActiveId((cur) => {
-        focused = cur
-        const mode = resolveActiveAfterRefresh(cur, pageIds)
-        if (mode === 'keep') return cur
-        if (mode === 'first') return page.sessions.length > 0 ? page.sessions[0]!.id : null
-        return cur
-      })
+      const pageIds = page.sessions.map((s) => s.id).filter((id) => !deletedIds.current.has(id))
+      const focused = activeRef.current
+      setActiveId((cur) => cur ?? pageIds[0] ?? null)
       if (focused && resolveActiveAfterRefresh(focused, pageIds) === 'fetch') {
         try {
           const one = await getSession(focused)
-          setSessions((prev) =>
-            prev.some((s) => s.id === one.id) ? prev : [one, ...prev],
-          )
+          setSessions((prev) => mergeSessionPages([one], prev, deletedIds.current))
         } catch (e: unknown) {
           const gone =
             (e instanceof ApiError && e.status === 404) ||
             (e instanceof Error && /404|not found|deleted/i.test(e.message))
           if (gone) {
-            setActiveId(page.sessions.length > 0 ? page.sessions[0]!.id : null)
+            setSessions((prev) => prev.filter((row) => row.id !== focused))
+            setActiveId((cur) => cur === focused ? pageIds[0] ?? null : cur)
           }
         }
       }
-    } catch {
-      // server not ready
+    } catch (error) {
+      const signedOut = error instanceof ApiError && [401, 403].includes(error.status)
+      setLoadError(signedOut
+        ? 'Reopen Web UI from the Remedy desktop app to sign in and see your sessions.'
+        : 'Could not load your sessions. Try again.')
     } finally {
       setLoading(false)
       hasLoaded.current = true
@@ -114,6 +114,7 @@ export function useSessions() {
     activeId,
     setActiveId,
     loading,
+    loadError,
     hasMore,
     loadingMore,
     refresh,

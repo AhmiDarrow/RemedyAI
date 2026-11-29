@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -165,6 +166,42 @@ func TestPublishTurnStartedAndSettingsUpdated(t *testing.T) {
 	}
 }
 
+func TestTurnFinishedReportsReleasedSession(t *testing.T) {
+	s := newHeadTestServer(t, NewFixtureTurnRunner())
+	sess, err := s.sessions.Create(createSessionRequest{Title: "Local turn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := s.events.subscribe()
+	defer s.events.unsubscribe(ch)
+	request := httptest.NewRequest(http.MethodPost, "/api/sessions/"+sess.ID+"/messages/stream",
+		strings.NewReader(`{"message":"Local fixture"}`))
+	request.Header.Set("Authorization", "Bearer test-token-not-a-secret-16")
+	result := httptest.NewRecorder()
+	s.Handler().ServeHTTP(result, request)
+	if result.Code != http.StatusOK {
+		t.Fatalf("stream returned %d: %s", result.Code, result.Body)
+	}
+	var started string
+	timeout := time.After(time.Second)
+	for {
+		select {
+		case ev := <-ch:
+			switch ev.Type {
+			case "turn_started":
+				started = derefStr(ev.RequestID)
+			case "turn_finished":
+				if ev.SessionID != sess.ID || started == "" || derefStr(ev.RequestID) != started || s.claims.IsClaimed(sess.ID) {
+					t.Fatalf("finished event does not describe the released turn: %#v", ev)
+				}
+				return
+			}
+		case <-timeout:
+			t.Fatal("no completion event for local turn")
+		}
+	}
+}
+
 func recvSessionEvent(t *testing.T, ch <-chan SessionEvent, want string) SessionEvent {
 	t.Helper()
 	select {
@@ -178,7 +215,6 @@ func recvSessionEvent(t *testing.T, ch <-chan SessionEvent, want string) Session
 		return SessionEvent{}
 	}
 }
-
 
 type deadlineConn struct {
 	net.Conn

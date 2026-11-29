@@ -119,7 +119,7 @@ pub fn visible(sum: &WorkSummary, thought: bool) -> bool {
 }
 
 /// Reply text: everything after the last tool-call break, leading space removed.
-pub fn reply_after(text: &str, breaks: &[usize]) -> String {
+pub fn reply_after<'a>(text: &'a str, breaks: &[usize]) -> &'a str {
     let from = breaks
         .iter()
         .copied()
@@ -127,7 +127,7 @@ pub fn reply_after(text: &str, breaks: &[usize]) -> String {
         .max()
         .unwrap_or(0);
     let from = char_floor(text, from);
-    text[from..].trim_start().to_string()
+    text[from..].trim_start()
 }
 
 /// Completed mid-turn speech: everything before the last tool-call break.

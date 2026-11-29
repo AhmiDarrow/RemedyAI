@@ -7,6 +7,28 @@ project to reach your mailbox.
 > Budgeting and debt tracking help you organize numbers you enter — not
 > personalized financial, tax, or legal advice.
 
+## Shop, browse, and handle paperwork
+
+Describe what you need by voice or in chat, including any location, budget,
+delivery, or accessibility preferences that matter. For example, “Find a
+nearby shop with curbside pickup. Open the options in Alongside and read out
+the differences.” You and Remedy can follow the same page while she compares
+options and prepares a cart, form, or booking within the site's limits.
+
+Remedy asks for your decision at payment, credentials, or a protected
+submission. You can ask her to explain what is on the page when a decision card
+appears. Use the original document or accessible page text for exact names,
+addresses, and numbers.
+
+See [Grove and Alongside](22-grove.md#browse-together-in-alongside).
+
+## Voice and calls
+
+You can speak to Remedy in Grove and ask for spoken answers. The telephony
+bench and local loopback can exercise a call without dialing anyone. A real
+phone call needs a supported line and additional integration. See
+[Telephony](24-telephony.md).
+
 ## Reminders — a clock that actually fires
 
 Ask in plain language; there is no form.
@@ -126,4 +148,4 @@ and tells you where to get it.
 
 - [Providers & auth](03-providers-and-auth.md) — model keys and app passwords
 - [Security & data](04-security-and-data.md) — the secret store, jails, SSRF
-- [Local mind (Qwen3.5-4B)](14-visual-decoder.md) — what reads your documents
+- [Exact text and image descriptions](14-visual-decoder.md) — how Remedy reads documents and describes images

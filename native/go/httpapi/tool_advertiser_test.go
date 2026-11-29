@@ -63,6 +63,19 @@ func TestAdvertiseToolSurfaceSkipsTheVisionHelper(t *testing.T) {
 	}
 }
 
+func TestLocalChatModeOmitsToolsAndKeepsContextFitting(t *testing.T) {
+	r := NewCognitionTurnRunner(&cognition.ScriptedModel{})
+	local := &providers.OpenAICompat{BaseURL: "http://127.0.0.1:8787/v1", Model: "mind", NCtx: 4096}
+	r.advertiseToolSurface(local, false)
+	if len(local.Tools) == 0 {
+		t.Fatal("the build turn has no tools")
+	}
+	r.configureToolSurface(local, false, true)
+	if len(local.Tools) != 0 || !local.LocalFit || local.ContextWindow() != 4096 {
+		t.Fatalf("wrong local Chat mode surface or context: %#v", local)
+	}
+}
+
 func TestAdvertiseToolSurfaceIgnoresNonAdvertisers(t *testing.T) {
 	r := NewCognitionTurnRunner(&cognition.ScriptedModel{})
 	// A model that cannot carry tools is not an error — it just gets none.

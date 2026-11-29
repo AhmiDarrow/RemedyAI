@@ -11,16 +11,12 @@ you want muscle without a cloud provider.
 | **Engine** | llama.cpp (OpenAI-compatible HTTP API) |
 | **Models** | Any GGUF you place under `~/.remedy/rmb/models/`, a path you set, or a file pulled from Hugging Face |
 | **Endpoint** | Default `http://127.0.0.1:8787/v1` |
-| **Chat** | Settings → **Use as chat provider** switches the active provider to RMB |
+| **Chat** | **Settings → Models → Local models → Use for chat** switches the active provider to RMB |
 
-While RMB is running, the local **4B mind** stays up. A VRAM planner shares the GPU when the 4B mind and the muscle both fit
-(typical 24 GB card). If a dense muscle would fit alone but not beside
-the mind (typical 12 GB + 9B), the mind yields to CPU (mmap) so the
-muscle can have the card. Turn on **Keep mind on GPU** in Settings →
-Advanced to force the mind to stay on the GPU, or set the GPU policy to
-**share**. Discovery will reuse an already-running Ollama / LM Studio /
-vLLM / llama-server instead of starting a second copy. Details:
-[RMB.md](../RMB.md).
+RemedyAI downloads model weights only when you choose to install a GGUF.
+A compatible RMB model can describe images after you configure its matching
+image projector. Remedy reads exact text from the source file, browser, or
+application accessibility tree when it is available.
 
 ## When to use it
 
@@ -44,23 +40,24 @@ RMB is part of Remedy, not a bolt-on. Chat can call the **`rmb`** tool
 not search the whole user profile. A sibling `mtp-<name>.gguf` next to
 the main file auto-arms MTP on start (Settings restart keeps it). The
 living map shows `[House] RMB=…` so she knows whether the host is up.
-Starting RMB still uses this PC's GPU; the planner shares or yields
-layers so the 4B mind stays as responsive as the card allows.
+RMB can run on CPU. GPU offload depends on the installed llama.cpp runtime
+and the selected GPU-layer setting.
 
 ## Setup (owner UI)
 
-1. Open **Settings → Remedy Muscle Bridge** (local models).
-2. Drop a GGUF into `~/.remedy/rmb/models/`, pick a catalog / path, or
-   **Pull from Hugging Face**:
+1. Open **Settings → Models → Local models → Install or download a model**.
+   Choose **Install llama.cpp (CPU)** or the GPU option.
+2. Choose **Download Qwen3.5 2B (Q6_K)**, browse Hugging Face, or point
+   Remedy at an existing GGUF. In Hugging Face search:
    - Paste a **file URL** (`…/resolve/main/….gguf`) to download that file.
    - Paste **`owner/repo`** to list every `.gguf` in that repo, then pick one.
    - Type a **model name**. The same weights are often hosted by more than one
      account — Remedy lists the matching repos (sorted by downloads). Pick the
      host, then the quant file. Remedy does not guess.
-   Files land in `~/.remedy/rmb/models/` (resumable). **Pull and load** then
-   starts RMB on that file. Gated repos need `HF_TOKEN` (or
+   Files land in `~/.remedy/rmb/models/`. Select the file after downloading.
+   Gated repos need `HF_TOKEN` (or
    `HUGGING_FACE_HUB_TOKEN`) in the environment.
-3. Leave **Autofit** on (default) — Remedy sizes context, GPU layers, and KV
+3. In **Engine tuning**, leave **Autofit** on (default). Remedy sizes context, GPU layers, and KV
    cache from this PC’s VRAM/RAM so the GGUF actually loads. Or pick a fixed
    profile (agent / turbo / quality) or type a context size to lock it.
    Switching GGUFs **re-fits** automatically. Remedy also auto-loads host
@@ -70,11 +67,8 @@ layers so the 4B mind stays as responsive as the card allows.
    `rmb action=settings`) — Jinja, mmap, MTP, MoE CPU experts, draft
    layers, reasoning budget. Too many GPU layers on a GGUF bigger than
    VRAM will crawl — Autofit is the safe default.
-4. **Start RMB** (required — RMB does **not** auto-start when the API/serve
-   process comes up). Optionally enable **auto-start** only if you want the host
-   to load with every Remedy launch.
-5. **Use as chat provider** if you want chat on that host.
-6. Start a **new message** so the session binds to the new provider.
+4. Click **Use for chat** to start the host and switch the chat provider.
+5. Start a **new message** so the session binds to the new provider.
 
 Refresh status after install or path changes. Restart RMB after changing
 model, context, or GPU layer settings.
@@ -110,5 +104,5 @@ cloud key of its own.
 | Mind went to CPU | Expected on a 12 GB card with the default 9B muscle so the 9B can have the GPU. The mind keeps running on CPU. Stop RMB, pick a MoE or smaller muscle, or enable Keep mind on GPU. |
 | Chat still cloud | Use **Use as chat provider**, then send a new message |
 
-See also: [Visual decoder](14-visual-decoder.md), [Free providers](15-free-providers.md),
+See also: [Exact text and image descriptions](14-visual-decoder.md), [Free providers](15-free-providers.md),
 [Security & data](04-security-and-data.md).

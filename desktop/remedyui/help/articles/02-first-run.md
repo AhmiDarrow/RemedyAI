@@ -1,16 +1,9 @@
 # First run & setup
 
-A new install only copies the app files. The first time you open Remedy, the
-app downloads and verifies her local mind with a progress bar (**Getting
-Remedy’s mind ready**). As soon as the mind is ready, she starts a short
-conversation to set house rules and the rest of first-run (provider, workspace,
-language, and the other topics listed in [HOUSE_RULES.md](../HOUSE_RULES.md)).
-
-**Traditional setup** is always on screen if you would rather use the form.
-You can switch back and forth without losing answers. Skipped items use the
-defaults. If the mind cannot start (not enough memory, or a failed download
-or verify — a missing GPU is fine), Traditional setup opens with an
-explanation and a retry. See [SETUP.md](../SETUP.md) for the full path.
+The installer copies the app files and native helpers. On a fresh install
+without an active local model, Remedy opens **Traditional setup**. You can
+choose a provider, workspace, and name, or skip to Grove and make those choices
+later. Setup does not download model weights. See [Setup details](../SETUP.md).
 
 The CLI setup wizard is skipped when the desktop sidecar starts
 (`--skip-setup`) so the API is always available for the UI. That marks
@@ -27,21 +20,15 @@ Setup opens when **any** of these is true:
 
 After you finish or **Skip**, `setup_completed = true` is written and setup will not auto-show again. You can still say “let’s go over house rules again,” or run `/house-rules`. Existing installs get one pop-up after this update (Let's go / Not now) and are not asked again.
 
-## Conversation (default)
-
-Remedy greets you and walks through the topics. Every question is skippable;
-**Skip all, use defaults** applies defaults plus anything you already answered.
-**Looks good — use these** confirms the summary and enters the app.
-
 ## Traditional setup (form)
 
-The form below is the same settings, in the older step-by-step wizard. Use
-**Talk with Remedy instead** to return to the conversation.
+The form walks you through the settings a fresh install needs. After you have
+a working model, you can revisit [house rules](../HOUSE_RULES.md) from Grove.
 
 ### 1. Welcome
 
 - Remedy greets you with a plain face. Once setup knows your name and hers, she gets a face of her own: its shape, eyes and color are drawn from the two of you and this install, and it gains detail the longer you work together. Ask her for a new face, or for the old one back.  
-- **Use the recommended setup** — on this PC, no account, no key. Then a folder, your name, and the Grove.  
+- **Use the recommended setup** sets up a workspace and your name without asking for cloud credentials. Chat needs a configured model.
 - **More options** opens the full provider list (On this PC, Demo, Ollama, paid models, xAI, custom).  
 - **Language** pick (default Auto — matches this computer). Change anytime in Settings → You & Agent.  
 - **Skip for now** applies defaults and enters the Grove.  
@@ -50,7 +37,7 @@ The form below is the same settings, in the older step-by-step wizard. Use
 
 | Choice | Notes |
 |--------|--------|
-| **On this PC** | Recommended local default. No account, no key. |
+| **On this PC** | Use a local model when one is available. See [RMB setup](20-rmb-local-agent.md). |
 | **Demo** | Rate-limited free gateway. Switch later in Settings. |
 | **Ollama** | No key if Ollama is running locally |
 | OpenAI / Anthropic / Google / DeepSeek / Groq / Mistral / OpenRouter | Paste API key |
@@ -72,15 +59,14 @@ Optional default **project folder** — working directory for tools, shell, and 
 
 ### 5. On this PC
 
-Vision, voice, Claimidx, and local helpers **download automatically** the first time
-Remedy starts. You can finish setup while they continue in the background.
-If the voice pack did not arrive, Settings → Voice has **Download Remedy's
-voice**. In Remedy Desktop the voice runs in the native `remedy-voice`
-helper. The speech models download once and are checked before use.
+To install a local chat model, open **Settings → Models → Local models** after
+setup. There you can install llama.cpp and choose a GGUF or use one you already
+have. In-app voice uses the native `remedy-voice` helper and downloads speech
+assets when needed.
 
-Claimidx is installed in its own environment under `~/.remedy/claimidx/`,
-seeded with prior art, and started with Remedy on `127.0.0.1:17340`. It uses a
-private database and write token. Public claim sharing remains off by default.
+ClaimIDX is an optional companion. If enabled, it uses a separate environment
+under `~/.remedy/claimidx/` and listens on loopback. Public claim sharing is
+off by default.
 
 ### 6. Ready
 
@@ -94,7 +80,7 @@ tray icon at login.
 
 ## Skip setup
 
-Skip (conversation or form) marks setup complete without a provider. Chat stays offline until you configure **Settings → Provider**. Use Skip if you want to explore the UI first.
+**Skip** marks setup complete. If you have no working provider, explore Grove first and set one up under **Settings → Models** when you are ready.
 
 ## Error screen: Open setup
 
@@ -122,11 +108,12 @@ Persona deletion lives under **Privacy → Privacy**. Optional Sleev gateway
 setup is in **Advanced → Models → Provider**; an enabled gateway remains
 visible in Simple mode. Searching for **Sleev** also finds its controls.
 
-Settings opens one section at a time. Longer tasks—connection setup, model
-downloads and performance, phone terms, and morning brief scheduling—open in
-separate dialogs. **Done** closes the dialog and keeps unfinished entries.
-Each dialog says whether changes apply immediately or need **Save** in Settings.
-Use **Escape** to close a dialog when no operation is in progress.
+Settings keeps everyday controls in the panel. Open a named dialog for
+longer tasks such as theme palettes, fonts, provider visibility, model
+downloads, engine tuning, and phone setup. The controls scroll while
+**Done** stays visible. Use **Apply** inside controls with their own action,
+or **Save** at the bottom of Settings for the main form. **Escape** closes
+the dialog. Shared Settings drafts are kept when you close and reopen it.
 
 The main bar has its own **Simple / Advanced** control. In Simple mode, choose
 the current model to open the model picker. Advanced keeps the provider and

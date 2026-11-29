@@ -5,8 +5,9 @@
 //! and hide with `hidden`, so a typed API key survives collapsing a section.
 
 use remedy_ui::core::{Color, Insets};
-use remedy_ui::layout::{Align, Length};
-use remedy_ui::reactive::{Effect, Signal};
+use remedy_ui::a11y::{Action, Role, Semantics};
+use remedy_ui::layout::{Align, Justify, Length};
+use remedy_ui::reactive::{Effect, Scope, Signal};
 use remedy_ui::style::StylePatch;
 use remedy_ui::view::IntoProp;
 use remedy_ui::widgets as w;
@@ -192,16 +193,15 @@ pub fn flow(
     w::column(ui)
         .gap(gap(ui) * 0.5)
         .fill_width()
-        .child(w::text(ui, title_owned).variant("strong"))
-        .child(hint(ui, summary.to_string()))
-        .child(action(ui, "Open", "quiet", move || {
+        .child(action(ui, title_owned, "quiet", move || {
             open_flow(&ui_open, open_title.clone(), immediate, open_build.clone());
         }))
+        .child(hint(ui, summary.to_string()))
 }
 
 fn open_flow(ui: &Ui, title: String, immediate: bool, build: std::rc::Rc<dyn Fn(&Ui) -> El>) {
     let note = if immediate {
-        "Changes apply as you make them."
+        "Changes here apply separately from the main Settings form."
     } else {
         "Use Save in Settings to apply your changes."
     };
@@ -209,15 +209,38 @@ fn open_flow(ui: &Ui, title: String, immediate: bool, build: std::rc::Rc<dyn Fn(
         std::rc::Rc::new(std::cell::RefCell::new(None));
     let close_holder = holder.clone();
     let done = action(ui, "Done", "primary", move || {
-        if let Some(modal) = close_holder.borrow().as_ref() {
+        if let Some(modal) = close_holder.borrow_mut().take() {
             modal.close();
         }
     });
+    let window = ui.window_size();
+    let (controls, scope) = Scope::detached(|| build(ui));
+    let controls = w::scroll(ui).child(controls).layout(|l| {
+        l.width = Length::Percent(1.0);
+        l.min_height = Length::Px(0.0);
+        l.grow = 1.0;
+        l.shrink = 1.0;
+        l.basis = Length::Px(0.0);
+    });
     let body = stack(ui)
-        .child(build(ui))
-        .child(hint(ui, note.to_string()))
-        .child(done);
-    let modal = w::modal(ui, title, body, true);
+        .on_removed(move || scope.dispose())
+        .layout(|l| {
+            l.width = Length::Px((window.width * 0.82).clamp(260.0, 620.0));
+            l.height = Length::Px((window.height * 0.78).clamp(210.0, 640.0));
+            l.shrink = 1.0;
+        })
+        .child(w::heading(ui, 2, title.clone()))
+        .child(controls)
+        .child(
+            w::wrap(ui)
+                .fill_width()
+                .gap(gap(ui) * 2.0)
+                .align(Align::Center)
+                .justify(Justify::SpaceBetween)
+                .child(hint(ui, note.to_string()))
+                .child(done),
+        );
+    let modal = w::modal_fitted(ui, title, body, true);
     *holder.borrow_mut() = Some(modal);
 }
 
@@ -234,6 +257,7 @@ pub fn block(
     };
     let colors = ui.theme().colors.clone();
     let title = logic::shown_title(sec).to_string();
+    let accessible_title = title.clone();
     let summary = logic::shown_summary(sec).to_string();
     let mark = w::text(ui, {
         let s = s;
@@ -251,6 +275,12 @@ pub fn block(
         .fill_width()
         .child(mark)
         .child(w::text(ui, title).variant("strong").grow(1.0))
+        .semantics(move || {
+            Semantics::new(Role::Button)
+                .label(accessible_title.clone())
+                .expanded(s.is_open(id))
+                .action(Action::Click)
+        })
         .on_click(move || {
             if s.is_open(id) {
                 s.note_closed(id);
@@ -263,11 +293,9 @@ pub fn block(
     sum.clone().bind(move || {
         sum_flag.clone().hidden(s.is_open(id));
     });
-    let inner = body(ui, s);
-    let inner_flag = inner.clone();
-    inner.clone().bind(move || {
-        inner_flag.clone().hidden(!s.is_open(id));
-    });
+    let inner = lazy_body(ui, move || {
+        s.is_open(id) && logic::section_visible(sec, &s.category.get(), &s.mode.get(), &s.search.get())
+    }, move |ui| body(ui, s));
     let card = stack(ui)
         .padding(Insets::all(gap(ui) * 2.0))
         .style(crate::tokens::raised_surface(&colors))
@@ -281,6 +309,99 @@ pub fn block(
         card_flag.clone().hidden(!visible);
     });
     card
+}
+
+fn lazy_body(ui: &Ui, open: impl Fn() -> bool + 'static, build: impl Fn(&Ui) -> El + 'static) -> El {
+    let body = ui.el("settings-section-body").column().fill_width();
+    let slot = body.clone();
+    let host = ui.clone();
+    let mut mounted = false;
+    body.bind(move || {
+        let open = open();
+        if open && !mounted {
+            mounted = true;
+            remedy_ui::reactive::untrack(|| {
+                // Keep controls and their signals alive when the visibility binding reruns.
+                let _ = slot.clone().child_with(|| build(&host));
+            });
+        }
+        slot.clone().hidden(!open);
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn lazy_settings_body_retains_widget_state_when_hidden() {
+    use std::{cell::Cell, rc::Rc};
+
+    use remedy_ui::testing::TestApp;
+
+    let progress = Rc::new(Cell::new(None));
+    let captured = progress.clone();
+    let mut app = TestApp::window(move |ui, _| {
+        let open = Signal::new(true);
+        ui.root()
+            .child(w::button(ui, "Switch settings category", move || {
+                open.update(|value| *value = !*value);
+            }))
+            .child(lazy_body(ui, move || open.get(), move |ui| {
+                let fraction = Signal::new(Some(0.6));
+                captured.set(Some(fraction));
+                w::column(ui)
+                    .child(w::progress(ui, "Preview progress", fraction))
+                    .child(w::button(ui, "Advance preview", move || fraction.set(Some(0.8))))
+            }));
+    });
+
+    let initial = progress.get().expect("preview mounted");
+    assert!(app.press(Role::Button, "Advance preview"));
+    for _ in 0..2 {
+        assert!(app.press(Role::Button, "Switch settings category"));
+        assert!(app.find(Role::Progress, "Preview progress").is_none());
+        assert!(app.press(Role::Button, "Switch settings category"));
+        assert!(app.find(Role::Progress, "Preview progress").is_some());
+        assert_eq!(initial.try_get().expect("preview signal survived"), Some(0.8));
+    }
+    assert!(app.ui().expect("settings window").failures().is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn settings_dialog_keeps_done_visible_and_preserves_the_draft() {
+    use remedy_ui::{AppConfig, WindowSpec, testing::TestApp};
+
+    let mut app = TestApp::new(AppConfig::new("Settings dialog"), |app| {
+        app.open(WindowSpec::new("Settings").size(700.0, 480.0), |ui, _| {
+            let draft = Signal::new(String::new());
+            ui.root().child(flow(ui, "Extended settings", "Details", false, move |ui| {
+                let mut body = stack(ui).child(bound_line(ui, "Draft URL", draft, "Enter a URL"));
+                for _ in 0..30 {
+                    body = body.child(hint(ui, "More settings"));
+                }
+                body
+            }));
+        });
+    });
+    assert!(app.press(Role::Button, "Extended settings"));
+    let bounds = app.node(Role::Button, "Done").and_then(|node| node.bounds).expect("visible Done");
+    assert!(bounds.min.y >= 0.0 && bounds.max.y <= 480.0);
+    app.find(Role::TextInput, "Draft URL").expect("shared draft field").focus();
+    app.type_text("https://example.com");
+    assert!(app.press(Role::Button, "Done"));
+    assert!(app.find(Role::Dialog, "Extended settings").is_none());
+    assert!(app.press(Role::Button, "Extended settings"));
+    assert_eq!(app.node(Role::TextInput, "Draft URL").and_then(|node| node.value).as_deref(), Some("https://example.com"));
+    app.key(remedy_ui::input::KeyEvent::press(remedy_ui::input::Key::Escape));
+    assert!(app.find(Role::Dialog, "Extended settings").is_none());
+    assert!(app.ui().expect("settings window").failures().is_empty());
+}
+
+pub fn foldout(ui: &Ui, title: &'static str, build: impl Fn(&Ui) -> El + 'static) -> El {
+    let open = Signal::new(false);
+    let header = w::button(ui, title, move || open.update(|on| *on = !*on))
+        .variant("quiet")
+        .semantics(move || Semantics::new(Role::Button).label(title).expanded(open.get()).action(Action::Click));
+    stack(ui).child(header).child(lazy_body(ui, move || open.get(), build))
 }
 
 pub fn swatch(ui: &Ui, bg: Color, accent: Color, split: Option<Color>) -> El {

@@ -74,6 +74,18 @@ func nvDefaultRuntimes() map[string]nvRuntime {
 		"linux-vulkan-x64": {ID: "linux-vulkan-x64", Platform: "linux-vulkan-x64", Tag: visionLlamaCPPTag,
 			ZipName: "llama-b12628-bin-ubuntu-vulkan-x64.tar.gz", Size: 36_908_581,
 			SHA256: "35f49f4c3f7d66619c596f3f0b55fa73451484a03959680e37c08636e2e8c363"},
+		"win-cpu-arm64": {ID: "win-cpu-arm64", Platform: "win-cpu-arm64", Tag: visionLlamaCPPTag,
+			ZipName: "llama-b12628-bin-win-cpu-arm64.zip", Size: 13_149_043,
+			SHA256: "b53c0af543699cc33f56c76f2d44b6139a152b0dea6a7010cca24afd3a4556a2"},
+		"linux-cpu-arm64": {ID: "linux-cpu-arm64", Platform: "linux-cpu-arm64", Tag: visionLlamaCPPTag,
+			ZipName: "llama-b12628-bin-ubuntu-arm64.tar.gz", Size: 18_750_272,
+			SHA256: "1d49574c6b8ce4b511f876f45dfd181d5969c56d0bda56b79f1efc8816e0b0f3"},
+		"macos-arm64": {ID: "macos-arm64", Platform: "macos-arm64", Tag: visionLlamaCPPTag,
+			ZipName: "llama-b12628-bin-macos-arm64.tar.gz", Size: 16_599_967,
+			SHA256: "cb68827e6db91f31bb9d0f5c24ee32244f96efb80e758993cc1823a3fadf47f1"},
+		"macos-x64": {ID: "macos-x64", Platform: "macos-x64", Tag: visionLlamaCPPTag,
+			ZipName: "llama-b12628-bin-macos-x64.tar.gz", Size: 12_382_069,
+			SHA256: "00e6c8bc278acb89d1653d5771b823cbdd217ddfcaae718bc51d383018049517"},
 	}
 }
 
@@ -87,6 +99,9 @@ func (r nvRuntime) assets() []nvAsset {
 }
 
 func nvModelAssets(m visionModelSpec) []nvAsset {
+	if m.ID == "" {
+		return nil
+	}
 	base := nativeVisionHFBase + "/" + m.HFRepo + "/resolve/main/"
 	usable := func(s string) string {
 		if s = strings.TrimSpace(s); strings.EqualFold(s, "todo") {
@@ -555,11 +570,11 @@ func (w *nativeVisionWorker) doInstall(ctx context.Context, home string, m visio
 
 	dl := nvDownloadsDir(home)
 	rdir := visionRuntimeDir(home)
+	if m.ID == "" {
+		rdir = filepath.Join(rmbHome(home), "llama-cpp", r.ID)
+	}
 	mdir := visionModelsDir(home, m.ID)
 	if err := os.MkdirAll(dl, 0o755); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(mdir, 0o755); err != nil {
 		return err
 	}
 	for _, a := range r.assets() {
@@ -581,8 +596,23 @@ func (w *nativeVisionWorker) doInstall(ctx context.Context, home string, m visio
 			return err
 		}
 	}
+	if m.ID == "" {
+		binary := llamaBinaryUnder(rdir)
+		if binary == "" {
+			return fmt.Errorf("llama-server binary not found after extract. Checked under %s", rdir)
+		}
+		if err := writeJSONAtomic(rmbRuntimeSelectionPath(home), map[string]string{"binary": binary}); err != nil {
+			return err
+		}
+		w.prog.update(map[string]any{"bytes_done": total})
+		w.prog.succeed("llama.cpp installed. Choose a GGUF in Local models.")
+		return nil
+	}
 	if nativeVisionServerBinary(home) == "" {
 		return fmt.Errorf("llama-server binary not found after extract. Checked under %s", rdir)
+	}
+	if err := os.MkdirAll(mdir, 0o755); err != nil {
+		return err
 	}
 	for _, a := range nvModelAssets(m) {
 		if ctx.Err() != nil {
@@ -682,7 +712,7 @@ func (w *nativeVisionWorker) Install(_ context.Context, homeDir, modelID, runtim
 // startInstall launches the background install (install.start_install).
 func (w *nativeVisionWorker) startInstall(home string, m visionModelSpec, r nvRuntime, enable bool) map[string]any {
 	w.mu.Lock()
-	if w.prog.installing() && w.done != nil {
+	if w.done != nil {
 		select {
 		case <-w.done:
 		default:
@@ -694,8 +724,8 @@ func (w *nativeVisionWorker) startInstall(home string, m visionModelSpec, r nvRu
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	w.cancel, w.done = cancel, done
-	w.mu.Unlock()
 	w.prog.begin(m.ID, r.ID, w.installBytes(m, r), 0, false)
+	w.mu.Unlock()
 	go func() {
 		defer close(done)
 		defer cancel()

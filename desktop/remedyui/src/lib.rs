@@ -6,6 +6,7 @@
 
 mod browser;
 mod chat;
+mod chat_history;
 mod chat_split;
 mod chrome;
 mod depth;
@@ -183,7 +184,11 @@ pub fn app(app: &App) {
                         client,
                     )
                 } else {
-                    grove::root(ui, body_grove.clone(), Some(body_app.clone()), None)
+                    let grove = body_grove.clone();
+                    let app = body_app.clone();
+                    settings::with_look(ui, true, move |ui| {
+                        grove::root(ui, grove.clone(), Some(app.clone()), None)
+                    })
                 }
             }))
             .bind(move || {
@@ -1163,9 +1168,10 @@ fn shell_around(
     // Hidden overlay keeper. A closed rail is not a child of this column.
     studio.time_travel.mount(ui, studio.clone());
     let workspace = slides::Workspace::for_studio(&studio);
-    slides::install(workspace.clone());
-    let follow_ws = workspace;
-    let follow_studio = studio.clone();
+    let content = rails::RailContent {
+        studio: studio.clone(),
+        workspace: workspace.clone(),
+    };
     if studio.local_only {
         settings::forget_current();
     }
@@ -1173,6 +1179,7 @@ fn shell_around(
     let toggle = chrome.clone();
     let dismiss = chrome.clone();
     let status_toggle = chrome.clone();
+    let removed_chrome = chrome.clone();
     let hooks = settings::bind_studio_hooks(
         move || toggle.toggle_settings(),
         move || rails::dismiss_settings(&dismiss),
@@ -1198,14 +1205,14 @@ fn shell_around(
                     ui,
                     chrome.clone(),
                     layout::Side::Left,
-                    studio.clone(),
+                    content.clone(),
                 ))
                 .child(center(ui))
                 .child(rails::side(
                     ui,
                     chrome.clone(),
                     layout::Side::Right,
-                    studio.clone(),
+                    content.clone(),
                 )),
         )
         .child(if crate::chrome::dock_in_host() {
@@ -1217,19 +1224,18 @@ fn shell_around(
             w::column(ui)
                 .layout(|l| l.width = Length::Percent(1.0))
                 .child(w::divider(ui, false))
-                .child(status::status_bar(ui, studio, move || {
+                .child(status::status_bar(ui, studio.clone(), move || {
                     status_toggle.toggle_settings()
                 }))
         })
-        .child(rails::hosts(ui, chrome))
+        .child(rails::hosts(ui, chrome, content))
         .on_key_capture(move |ev| settings::shell_chord(panel, ev))
         .on_key(move |ev| settings::shell_escape(panel, ev))
         .on_removed(move || {
             settings::clear_studio_hooks(hooks);
-            slides::uninstall();
-            rails::unbind_chrome();
+            rails::unbind_chrome_if_current(&removed_chrome);
         });
-    follow_ws.follow(&shell, &follow_studio);
+    workspace.follow(&shell, &studio);
     shell
 }
 

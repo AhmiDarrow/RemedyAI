@@ -23,7 +23,6 @@ use crate::tool_button;
 
 pub fn view(ui: &Ui, s: Settings, rail: bool) -> El {
     watch_appearance(s);
-    watch_search(s);
     watch_force(s);
     let colors = ui.theme().colors.clone();
     let root = w::column(ui)
@@ -103,7 +102,7 @@ fn watch_appearance(s: Settings) {
         let _ = (
             s.theme_id.get(),
             s.density.get(),
-            s.corners.get(),
+            s.workspace_style.get(),
             s.text_edges.get(),
             s.font_scale.get(),
             s.reduce_motion.get(),
@@ -115,39 +114,15 @@ fn watch_appearance(s: Settings) {
             s.font_reading.get(),
             s.font_accent.get(),
             s.font_code.get(),
-            s.mode.get(),
-            s.privacy_shield.get(),
-            s.skip_quit_warn.get(),
-            s.last_section.get(),
         );
         if s.preview {
             return;
         }
         prefs::apply(s);
-        prefs::persist(s);
     });
-}
-
-/// Expands sections that match the current query. A collapse stays collapsed
-/// until the query itself changes.
-fn watch_search(s: Settings) {
-    Effect::new(move || {
-        let q = s.search.get();
-        if !logic::searching(&q) {
-            return;
-        }
-        let mut open = s.open_ids.get_untracked().unwrap_or_default();
-        let mut changed = false;
-        for sec in logic::SECTIONS {
-            if logic::section_matches(sec, &q) && !open.iter().any(|id| id == sec.id) {
-                open.push(sec.id.to_string());
-                changed = true;
-            }
-        }
-        if changed {
-            s.open_ids.set(open);
-        }
-    });
+    if !s.preview {
+        prefs::watch_persistence(s);
+    }
 }
 
 fn watch_force(s: Settings) {
@@ -248,6 +223,12 @@ fn category_button(ui: &Ui, s: Settings, id: &'static str, label: &'static str) 
         state::clear_search(s);
     })
     .variant("quiet")
+    .semantics(move || {
+        remedy_ui::a11y::Semantics::new(remedy_ui::a11y::Role::Button)
+            .label(label)
+            .selected(s.category.get() == id)
+            .action(remedy_ui::a11y::Action::Click)
+    })
     .style(move || crate::tokens::chip(&colors, s.category.get() == id).weight(550.0))
 }
 
@@ -336,11 +317,89 @@ fn footer(ui: &Ui, s: Settings) -> El {
 #[cfg(test)]
 mod scroll_probe {
     use super::*;
+    use remedy_ui::core::Vec2;
     use remedy_ui::testing::TestApp;
+    use remedy_ui::{AppConfig, WindowSpec};
     use std::time::Instant;
 
     thread_local! {
         static SCROLL: std::cell::RefCell<Option<El>> = const { std::cell::RefCell::new(None) };
+    }
+
+    #[test]
+    #[ignore = "opens every settings section on the headless host"]
+    fn settings_sections_1080p() {
+        let selected = std::rc::Rc::new(std::cell::Cell::new(None));
+        let out = selected.clone();
+        let mut app = TestApp::new(AppConfig::new("Settings probe"), move |app| {
+            app.open(WindowSpec::new("Settings").size(1920.0, 1080.0), move |ui, _| {
+                let settings = super::super::install_preview(ui);
+                settings.mode.set("advanced".into());
+                settings.open_ids.set(Vec::new());
+                out.set(Some(settings));
+                ui.root().child(view(ui, settings, true));
+            });
+        });
+        let s = selected.get().expect("settings mounted");
+        for &(category, _, _) in logic::CATEGORIES {
+            let start = Instant::now();
+            s.category.set(category.into());
+            app.frames(1);
+            println!("SETTINGS category {category}: {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
+            for sec in logic::SECTIONS.iter().filter(|sec| sec.category == category) {
+                let title = logic::shown_title(sec);
+                let header = app.reader_view().into_iter().find(|node| {
+                    node.role == remedy_ui::a11y::Role::Button
+                        && node.expanded.is_some()
+                        && node.name.as_deref() == Some(title)
+                }).unwrap_or_else(|| panic!("missing settings section {title}"));
+                let ui = app.ui().expect("settings UI");
+                let start = Instant::now();
+                assert!(ui.accessibility_action(header.id, remedy_ui::a11y::Action::Click), "{title}");
+                app.frames(1);
+                let opened = start.elapsed().as_secs_f64() * 1000.0;
+                assert!(s.is_open(sec.id), "{title} did not open");
+                let foldouts: &[&str] = match sec.id {
+                    "connect" => &["Phone permissions"],
+                    "help" => &["Keyboard shortcuts"],
+                    "license" => &["License text", "Third-party notices"],
+                    _ => &[],
+                };
+                for &foldout in foldouts {
+                    let start = Instant::now();
+                    assert!(app.press(remedy_ui::a11y::Role::Button, foldout), "{foldout}");
+                    println!("SETTINGS {foldout}: {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
+                    assert!(app.press(remedy_ui::a11y::Role::Button, foldout), "{foldout}");
+                }
+                let dialogs: &[&str] = match sec.id {
+                    "theme" => &["Theme palettes", "Fonts and accent"],
+                    "rmb" => &["Install or download a model", "Engine tuning"],
+                    "provider-catalog" => &["Provider visibility"],
+                    _ => &[],
+                };
+                for &dialog in dialogs {
+                    use remedy_ui::a11y::Role;
+                    let start = Instant::now();
+                    assert!(app.press(Role::Button, dialog), "{dialog}");
+                    assert!(app.find(Role::Dialog, dialog).is_some(), "{dialog}");
+                    assert!(app.press(Role::Button, "Done"), "{dialog}");
+                    assert!(app.find(Role::Dialog, dialog).is_none(), "{dialog}");
+                    println!("SETTINGS {dialog}: {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
+                }
+                let start = Instant::now();
+                assert!(ui.accessibility_action(header.id, remedy_ui::a11y::Action::Click), "{title}");
+                app.frames(1);
+                let closed = start.elapsed().as_secs_f64() * 1000.0;
+                assert!(!s.is_open(sec.id), "{title} did not close");
+                println!("SETTINGS {}: open {opened:.2} ms, close {closed:.2} ms", sec.id);
+            }
+        }
+        let start = Instant::now();
+        s.search.set("renderer".into());
+        app.frames(1);
+        println!("SETTINGS search renderer: {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
+        assert!(app.find(remedy_ui::a11y::Role::Button, "Appearance").is_some());
+        assert!(!s.is_open("theme"), "filtering should leave the matching section closed");
     }
 
     /// How long a frame takes while the Settings page scrolls with Appearance open.
@@ -348,28 +407,41 @@ mod scroll_probe {
     #[test]
     #[ignore]
     fn settings_scroll_probe() {
-        let mut app = TestApp::window(|ui, _| {
-            let s = super::super::install_preview(ui);
-            s.open_ids.set(vec!["you-agent".into(), "theme".into(), "voice".into()]);
-            let scroll = w::scroll(ui).child(sections::all(ui, s)).layout(|l| {
-                l.width = Length::Percent(1.0);
-                l.height = Length::Px(700.0);
+        for (width, height, scale) in [(1100.0, 700.0, 1.0), (1706.0, 960.0, 1.5)] {
+            let mut app = TestApp::at_scale(scale, AppConfig::new("Settings scroll probe"), move |app| {
+                app.open(WindowSpec::new("Settings").size(width, height), |ui, _| {
+                    let s = super::super::install_preview(ui);
+                    s.open_ids.set(vec!["you-agent".into(), "theme".into(), "voice".into()]);
+                    let scroll = w::scroll(ui).child(sections::all(ui, s)).layout(|l| {
+                        l.width = Length::Percent(1.0);
+                        l.height = Length::Percent(1.0);
+                    });
+                    SCROLL.with(|c| *c.borrow_mut() = Some(scroll.clone()));
+                    ui.root().child(scroll);
+                });
             });
-            SCROLL.with(|c| *c.borrow_mut() = Some(scroll.clone()));
-            ui.root().child(scroll);
-        });
-        app.frames(3);
-        let scroll = SCROLL.with(|c| c.borrow().clone()).expect("mounted");
-        let mut times = Vec::new();
-        for i in 0..60 {
-            scroll.scroll_to(remedy_ui::core::Vec2::new(0.0, i as f32 * 40.0));
-            let t = Instant::now();
+            app.frames(3);
+            let scroll = SCROLL.with(|c| c.borrow_mut().take()).expect("mounted");
+            let ui = app.ui().expect("window");
+            scroll.scroll_to_exact(Vec2::new(0.0, 40.0));
             app.frames(1);
-            times.push(t.elapsed().as_secs_f64() * 1000.0);
+            let offset = ui.scroll_offset(scroll.id()).y;
+            assert!(offset > 0.0, "Settings must overflow to measure scrolling");
+            let mut times = Vec::new();
+            for i in 0..60 {
+                let target = if i % 2 == 0 { 0.0 } else { offset };
+                scroll.scroll_to_exact(Vec2::new(0.0, target));
+                let t = Instant::now();
+                app.frames(1);
+                times.push(t.elapsed().as_secs_f64() * 1000.0);
+                assert_eq!(ui.scroll_offset(scroll.id()).y, target);
+            }
+            times.sort_by(f64::total_cmp);
+            println!(
+                "PROBE CPU scroll {width}x{height} @{scale}: median {:.2} ms, p95 {:.2} ms, worst {:.2} ms",
+                times[30], times[56], times[59]
+            );
         }
-        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        let avg = times.iter().sum::<f64>() / times.len() as f64;
-        println!("PROBE scroll frames: avg {avg:.2} ms, median {:.2} ms, worst {:.2} ms", times[30], times[59]);
     }
 }
 

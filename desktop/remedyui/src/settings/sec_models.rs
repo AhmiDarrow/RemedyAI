@@ -290,24 +290,22 @@ fn xai_block(ui: &Ui, s: Settings) -> El {
 fn catalog(ui: &Ui, s: Settings) -> El {
     let query = Signal::new(String::new());
     form::block(ui, s, "provider-catalog", move |ui, s| {
-        let list = bits::rebuild_on(
-            ui,
-            move || {
-                let _ = s.catalog.get().len();
-                let _ = query.get();
-            },
-            move |ui| catalog_rows(ui, s, &query.get()),
-        );
-        form::stack(ui)
-            .child(form::hint(
+        form::flow(
                 ui,
-                "Demo stays available. Disable a provider to hide it without deleting its key. An empty model list means every model is allowed.",
-            ))
-            .child(form::bound_line(ui, "Search providers…", query, "Search providers…"))
-            .child(list)
-            .child(form::label(ui, "Skills in the hot catalog"))
-            .child(w::slider(ui, "Skills active budget", s.skills_budget, 10.0, 500.0, 1.0))
-            .child(w::text(ui, move || format!("{:.0} skills", s.skills_budget.get())).variant("small"))
+                "Provider visibility",
+                "Choose which providers and models appear in the picker.",
+                false,
+                move |ui| {
+                    let list = bits::rebuild_on(ui, move || {
+                        let _ = s.catalog.get();
+                        let _ = query.get();
+                    }, move |ui| catalog_rows(ui, s, &query.get()));
+                    form::stack(ui)
+                        .child(form::hint(ui, "Demo stays visible. Disabled providers keep their saved keys. Leave a model list blank to allow every model."))
+                        .child(form::bound_line(ui, "Search providers", query, "Search providers"))
+                        .child(list)
+                },
+            )
     })
 }
 
@@ -434,44 +432,8 @@ fn rmb(ui: &Ui, s: Settings) -> El {
             },
             move |ui| catalog_select(ui, s),
         );
-        let hf_repos = bits::rebuild_on(
-            ui,
-            move || {
-                let _ = s.hf_hits.get().to_string();
-            },
-            move |ui| hf_repo_select(ui, s),
-        );
-        let hf_files = bits::rebuild_on(
-            ui,
-            move || {
-                let _ = s.hf_files.get().to_string();
-            },
-            move |ui| hf_file_select(ui, s),
-        );
-        let profile_now = bits::str_of(&s.rmb.get(), "profile");
-        let profile = Signal::new(if profile_now.is_empty() { "autofit".into() } else { profile_now });
-        let thinking = Signal::new(rmb_thinking(&s.rmb.get()));
-        Effect::new(move || {
-            thinking.set_if_changed(rmb_thinking(&s.rmb.get()));
-        });
-        let knobs = knob_list(ui, s);
-        form::stack(ui)
-            .child(status)
-            .child(form::hint(
-                ui,
-                "Selecting a GGUF restarts the host and switches chat to that model automatically. Stop only if you want the host off.",
-            ))
-            .child(bits::choice(ui, "Thinking", &[("on", "On"), ("off", "Off")], thinking))
-            .child(form::action(ui, "Apply thinking", "quiet", move || {
-                patch_rmb(s, json!({ "thinking": thinking.get() }));
-            }))
-            .child(files)
-            .child(catalog)
-            .child(bits::field(ui, "Or paste a GGUF path", s.rmb_path, "C:\\models\\remedy.gguf"))
-            .child(form::action(ui, "Use pasted path", "primary", move || {
-                let path = s.rmb_path.get();
-                patch_rmb(s, json!({ "model_path": path, "use_as_chat_provider": !path.trim().is_empty() }));
-            }))
+        let host_actions = w::wrap(ui).gap(form::gap(ui));
+        let host_actions = host_actions
             .child(form::action(ui, "Start host", "quiet", move || bits::ask(s, "POST", "rmb/start", Some(json!({})), "Local host starting.")))
             .child(form::action(ui, "Stop host", "danger", move || bits::ask(s, "POST", "rmb/stop", Some(json!({})), "Local host stopping.")))
             .child(form::action(ui, "Use for chat", "primary", move || {
@@ -483,40 +445,111 @@ fn rmb(ui: &Ui, s: Settings) -> El {
                     return;
                 }
                 s.refresh_rmb();
-            }))
-            .child(bits::choice(
-                ui,
-                "Profile",
-                &[("autofit", "Autofit"), ("agent", "Agent"), ("turbo", "Turbo"), ("quality", "Quality")],
-                profile,
+            }));
+        form::stack(ui)
+            .child(status)
+            .child(files)
+            .child(catalog)
+            .child(host_actions)
+            .child(form::flow(
+                ui, "Install or download a model", "Install llama.cpp, choose a GGUF, or find one on Hugging Face.",
+                true, move |ui| rmb_downloads(ui, s),
             ))
-            .child(form::hint(ui, "Profile, context, and GPU layers apply with the buttons below."))
-            .child(form::action(ui, "Apply profile", "quiet", move || patch_rmb(s, json!({ "profile": profile.get() }))))
-            .child(knobs)
-            .child(bits::field(ui, "Hugging Face search", s.hf_query, "repo or model name"))
-            .child(form::action(ui, "Search", "quiet", move || {
-                let query = s.hf_query.get();
-                if s.preview {
-                    s.banner.set("Not available in this preview.".into());
-                    return;
-                }
-                super::http::request(s, "POST", "rmb/hf/search".into(), Some(json!({ "query": query })), move |out| match out {
-                    Ok(v) => apply_hf_search(s, v),
-                    Err(e) => s.banner.set(e),
-                });
-            }))
-            .child(hf_repos)
-            .child(hf_files)
-            .child(form::action(ui, "Pull and load", "primary", move || pull_selected_hf(s)))
-            .child(form::action(ui, "Download progress", "quiet", move || {
-                bits::ask(s, "GET", "rmb/hf/progress", None, "Progress updated.");
-            }))
-            .child(form::action(ui, "Cancel download", "danger", move || {
-                bits::ask(s, "POST", "rmb/hf/cancel", Some(json!({})), "Download cancelled.");
-            }))
+            .child(form::flow(
+                ui, "Engine tuning", "Adjust the profile, thinking, context, and GPU layers.",
+                true, move |ui| rmb_engine(ui, s),
+            ))
     })
 }
 
+fn rmb_downloads(ui: &Ui, s: Settings) -> El {
+    let hf_repos = bits::rebuild_on(
+        ui,
+        move || {
+            let _ = s.hf_hits.get().to_string();
+        },
+        move |ui| hf_repo_select(ui, s),
+    );
+    let hf_files = bits::rebuild_on(
+        ui,
+        move || {
+            let _ = s.hf_files.get().to_string();
+        },
+        move |ui| hf_file_select(ui, s),
+    );
+    let feedback = form::hint(ui, move || s.banner.get());
+    form::stack(ui)
+        .child(bits::visible_when(feedback, move || !s.banner.get().trim().is_empty()))
+        .child(form::label(ui, "Runtime"))
+        .child(form::action(ui, "Install llama.cpp (CPU)", "quiet", move || {
+            bits::ask(s, "POST", "vision/reinstall-runtime", Some(json!({ "prefer_cuda": false })), "llama.cpp download started.");
+        }))
+        .child(form::action(ui, "Install llama.cpp (GPU)", "quiet", move || {
+            bits::ask(s, "POST", "vision/reinstall-runtime", Some(json!({ "prefer_cuda": true })), "llama.cpp download started.");
+        }))
+        .child(form::label(ui, "Existing model"))
+        .child(bits::field(ui, "Or paste a GGUF path", s.rmb_path, "C:\\models\\remedy.gguf"))
+        .child(form::action(ui, "Select model path", "primary", move || {
+            patch_rmb(s, json!({ "model_path": s.rmb_path.get() }));
+        }))
+        .child(form::label(ui, "Hugging Face"))
+        .child(form::action(ui, "Browse Hugging Face GGUFs", "quiet", || {
+            bits::open_http("https://huggingface.co/models?library=gguf");
+        }))
+        .child(form::action(ui, "Open Qwen3.5 2B model page", "quiet", || {
+            bits::open_http("https://huggingface.co/unsloth/Qwen3.5-2B-GGUF");
+        }))
+        .child(form::action(ui, "Download Qwen3.5 2B (Q6_K)", "quiet", move || {
+            bits::ask(s, "POST", "rmb/hf/pull", Some(json!({
+                "repo": "unsloth/Qwen3.5-2B-GGUF", "filename": "Qwen3.5-2B-Q6_K.gguf",
+            })), "Download queued. Select the GGUF when it is ready.");
+        }))
+        .child(bits::field(ui, "Hugging Face search", s.hf_query, "repo, model name, or file link"))
+        .child(form::action(ui, "Search", "quiet", move || {
+            let query = s.hf_query.get();
+            if s.preview {
+                s.banner.set("Not available in this preview.".into());
+                return;
+            }
+            super::http::request(s, "POST", "rmb/hf/search".into(), Some(json!({ "query": query })), move |out| match out {
+                Ok(v) => apply_hf_search(s, v),
+                Err(e) => s.banner.set(e),
+            });
+        }))
+        .child(hf_repos)
+        .child(hf_files)
+        .child(form::action(ui, "Download selected GGUF", "primary", move || pull_selected_hf(s)))
+        .child(form::action(ui, "Download progress", "quiet", move || {
+            bits::ask(s, "GET", "rmb/hf/progress", None, "Progress updated.");
+        }))
+        .child(form::action(ui, "Cancel download", "danger", move || {
+            bits::ask(s, "POST", "rmb/hf/cancel", Some(json!({})), "Download cancelled.");
+        }))
+}
+
+fn rmb_engine(ui: &Ui, s: Settings) -> El {
+    let profile_now = bits::str_of(&s.rmb.get(), "profile");
+    let profile = Signal::new(if profile_now.is_empty() { "autofit".into() } else { profile_now });
+    let thinking = Signal::new(rmb_thinking(&s.rmb.get()));
+    Effect::new(move || {
+        thinking.set_if_changed(rmb_thinking(&s.rmb.get()));
+    });
+    form::stack(ui)
+        .child(form::hint(ui, "Use Apply next to a setting to update the local engine."))
+        .child(bits::choice(
+            ui,
+            "Profile",
+            &[("autofit", "Autofit"), ("agent", "Agent"), ("turbo", "Turbo"), ("quality", "Quality")],
+            profile,
+        ))
+        .child(form::hint(ui, "Profile, context, and GPU layers apply with the buttons below."))
+        .child(form::action(ui, "Apply profile", "quiet", move || patch_rmb(s, json!({ "profile": profile.get() }))))
+        .child(bits::choice(ui, "Thinking", &[("on", "On"), ("off", "Off")], thinking))
+        .child(form::action(ui, "Apply thinking", "quiet", move || {
+            patch_rmb(s, json!({ "thinking": thinking.get() }));
+        }))
+        .child(knob_list(ui, s))
+}
 
 fn catalog_select(ui: &Ui, s: Settings) -> El {
     let models = logic::rmb_catalog_models(&s.rmb_catalog.get(), &s.rmb.get());
@@ -672,7 +705,7 @@ fn pull_selected_hf(s: Settings) {
         s.banner.set("Pick a Hugging Face repo and GGUF first.".into());
         return;
     }
-    let mut body = json!({ "repo": repo, "filename": filename, "load": true });
+    let mut body = json!({ "repo": repo, "filename": filename });
     if let Some(file) = s.hf_files.get().as_array().and_then(|rows| {
         rows.iter().find(|f| logic::hf_file_path(f) == filename).cloned()
     }) {
@@ -690,8 +723,14 @@ fn rmb_status(v: &Value) -> String {
     if v.is_null() {
         return "Local model status loads when this section is open.".into();
     }
+    if v.get("runtime_present").and_then(Value::as_bool) == Some(false) {
+        return "Install llama.cpp to start a local model.".into();
+    }
+    if v.get("model_present").and_then(Value::as_bool) == Some(false) {
+        return "llama.cpp installed · Choose a GGUF".into();
+    }
     let running = v.get("running").and_then(|x| x.as_bool()).unwrap_or(false);
-    let model = bits::str_of(v, "model");
+    let model = bits::str_of(v, "model_id");
     let profile = bits::str_of(v, "profile");
     let ctx = v.get("ctx_size").and_then(|n| n.as_i64()).unwrap_or(0);
     format!(
@@ -729,7 +768,7 @@ fn gguf_select(ui: &Ui, s: Settings) -> El {
         });
         let path_btn = path.clone();
         col = col.child(form::action(ui, label, "quiet", move || {
-            patch_rmb(s, json!({ "model_path": path_btn, "enabled": true, "use_as_chat_provider": true }));
+            patch_rmb(s, json!({ "model_path": path_btn, "enabled": true }));
         }));
     }
     col
@@ -765,9 +804,10 @@ fn knob_list(ui: &Ui, s: Settings) -> El {
 
 fn knob_row(ui: &Ui, s: Settings, knob: Knob) -> El {
     let key = knob.key;
+    let apply = format!("Apply {}", knob.label);
     if knob.kind == "bool" {
         let on = Signal::new(engine_bool(&s.rmb.get(), key));
-        return form::stack(ui).child(form::toggle(ui, knob.label, "", on)).child(form::action(ui, "Apply", "quiet", move || {
+        return form::stack(ui).child(form::toggle(ui, knob.label, "", on)).child(form::action(ui, apply, "quiet", move || {
             patch_rmb(s, one_key(key, json!(on.get())));
         }));
     }
@@ -775,7 +815,7 @@ fn knob_row(ui: &Ui, s: Settings, knob: Knob) -> El {
         let text = Signal::new(engine_text(&s.rmb.get(), key));
         return form::stack(ui)
             .child(bits::field(ui, knob.label, text, ""))
-            .child(form::action(ui, "Apply", "quiet", move || {
+            .child(form::action(ui, apply, "quiet", move || {
                 patch_rmb(s, one_key(key, json!(text.get())));
             }));
     }
@@ -784,7 +824,7 @@ fn knob_row(ui: &Ui, s: Settings, knob: Knob) -> El {
         .child(form::label(ui, knob.label))
         .child(w::slider(ui, knob.label, value, knob.min, knob.max, knob.step))
         .child(w::text(ui, move || format!("{:.2}", value.get())).variant("small"))
-        .child(form::action(ui, "Apply", "quiet", move || {
+        .child(form::action(ui, apply, "quiet", move || {
             let n = logic::clamp_knob(&knob, value.get());
             let stored = if knob.kind == "int" { json!(n as i64) } else { json!(n) };
             patch_rmb(s, one_key(key, stored));
@@ -827,68 +867,19 @@ fn vision(ui: &Ui, s: Settings) -> El {
         }
         s.put_patch(json!({ "vision_enabled": on }));
     });
-    let mut arm_force = false;
-    Effect::new(move || {
-        let on = s.vision_force.get();
-        if !arm_force {
-            arm_force = true;
-            return;
-        }
-        if s.preview {
-            return;
-        }
-        s.put_patch(json!({ "vision_force_decode": on }));
-    });
     form::block(ui, s, "vision", move |ui, s| {
-        let status = w::text(ui, move || vision_status(&s.vision.get())).variant("small");
-        let force = form::toggle(
-            ui,
-            "Prefer local decoder even if chat model has vision",
-            "Uses SmolVLM2 for images. Off while vision is disabled.",
-            s.vision_force,
-        );
-        let force = force.disabled(move || !s.vision_enabled.get());
+        let status = w::text(ui, move || {
+            let info = s.vision.get();
+            match info.pointer("/model/name").and_then(Value::as_str) {
+                Some(name) => format!("{name} · RMB image descriptions available"),
+                None => "Connect an RMB model with an image projector to enable local image descriptions.".into(),
+            }
+        }).variant("small");
         form::stack(ui)
-            .child(form::hint(ui, "SmolVLM2 2.2B, Apache 2.0, about 1.6 GB. It is part of Remedy, not an optional add-on."))
+            .child(form::hint(ui, "Remedy reads text from the source document, browser, or app when available. Images can be described by a compatible model."))
             .child(status)
-            .child(form::action(ui, "Install", "primary", move || {
-                bits::ask(s, "POST", "vision/install", Some(json!({})), "Vision install started.");
-            }))
-            .child(form::action(ui, "Activate bundled files", "quiet", move || {
-                bits::ask(s, "POST", "vision/activate", Some(json!({})), "Vision bundle activated.");
-            }))
-            .child(form::action(ui, "Start", "quiet", move || bits::ask(s, "POST", "vision/start", Some(json!({})), "Vision starting.")))
-            .child(form::action(ui, "Stop", "quiet", move || bits::ask(s, "POST", "vision/stop", Some(json!({})), "Vision stopping.")))
-            .child(form::action(ui, "Cancel install", "danger", move || {
-                bits::ask(s, "POST", "vision/install/cancel", Some(json!({})), "Install cancelled.");
-            }))
-            .child(form::action(ui, "Reinstall runtime", "quiet", move || {
-                bits::ask(s, "POST", "vision/reinstall-runtime", Some(json!({ "prefer_cuda": true })), "Runtime reinstall started.");
-            }))
-            .child(form::action(ui, "Uninstall", "danger", move || {
-                bits::ask(s, "POST", "vision/uninstall", Some(json!({ "keep_models": false })), "Vision uninstalled.");
-            }))
-            .child(form::toggle(ui, "Enable for text-only chat models", "Lets a text model ask the local decoder to read images.", s.vision_enabled))
-            .child(force)
+            .child(form::toggle(ui, "Enable RMB image descriptions", "Uses the image projector of the running RMB model.", s.vision_enabled))
     })
-}
-
-fn vision_status(v: &Value) -> String {
-    if v.is_null() {
-        return "Vision status loads when this section is open.".into();
-    }
-    let name = bits::str_of(v, "model_name");
-    let device = bits::str_of(v, "device");
-    let runtime = bits::str_of(v, "runtime_version");
-    let installed = v.get("installed").and_then(|x| x.as_bool()).unwrap_or(false);
-    let running = v.get("running").and_then(|x| x.as_bool()).unwrap_or(false);
-    format!(
-        "{} · {} · {} · {}",
-        if name.is_empty() { "SmolVLM2 2.2B" } else { name.as_str() },
-        if installed { "installed" } else { "not installed" },
-        if running { "running" } else { "stopped" },
-        [device.as_str(), runtime.as_str()].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ")
-    )
 }
 
 fn harness(ui: &Ui, s: Settings) -> El {

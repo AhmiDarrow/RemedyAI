@@ -33,16 +33,33 @@ type childSpec struct {
 // on first use. The head is where her children report and where routines
 // that target "head" run.
 func (s *Server) partnerEnsureHeadSession() (string, error) {
+	return s.partnerResolveHeadSession("")
+}
+
+// Resolve or create under one lock so desktop and browser first-open requests
+// cannot each create a different Grove conversation.
+func (s *Server) partnerResolveHeadSession(preferred string) (string, error) {
 	h := s.partner
 	if h == nil || s.sessions == nil {
 		return "", errors.New("sessions are not available")
 	}
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	sid := h.st.HeadSessionID
-	h.mu.Unlock()
 	if sid != "" {
-		if _, ok, _ := s.sessions.Get(sid); ok {
+		if _, ok, err := s.sessions.Get(sid); err != nil {
+			return "", err
+		} else if ok {
 			return sid, nil
+		}
+	}
+	if preferred != "" {
+		if sess, ok, err := s.sessions.Get(preferred); err != nil {
+			return "", err
+		} else if ok && (sess.ProjectPath == nil || *sess.ProjectPath == "") {
+			h.st.HeadSessionID = preferred
+			h.saveLocked()
+			return preferred, nil
 		}
 	}
 	oc := "grove"
@@ -50,28 +67,11 @@ func (s *Server) partnerEnsureHeadSession() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	title := sess.Title
-	s.publishSessionEvent(SessionEvent{Type: "session_created", SessionID: sess.ID, OriginChannel: &oc, Title: &title})
-	h.mu.Lock()
 	h.st.HeadSessionID = sess.ID
 	h.saveLocked()
-	h.mu.Unlock()
+	title := sess.Title
+	s.publishSessionEvent(SessionEvent{Type: "session_created", SessionID: sess.ID, OriginChannel: &oc, Title: &title})
 	return sess.ID, nil
-}
-
-// partnerAdoptHeadSession makes an existing conversation Remedy's head
-// (Grove migrating its locally remembered home session).
-func (s *Server) partnerAdoptHeadSession(sid string) error {
-	sid = strings.TrimSpace(sid)
-	if _, ok, err := s.sessions.Get(sid); err != nil || !ok {
-		return errors.New("session not found")
-	}
-	h := s.partner
-	h.mu.Lock()
-	h.st.HeadSessionID = sid
-	h.saveLocked()
-	h.mu.Unlock()
-	return nil
 }
 
 func childBrief(spec childSpec, parentLabel string) string {
@@ -83,6 +83,9 @@ func childBrief(spec childSpec, parentLabel string) string {
 	b.WriteString("Do the job, check that it actually worked, and stop. " +
 		"Anything involving money, passwords, sending, submitting or deleting waits for the owner. ")
 	b.WriteString(partnerFrugalRule)
+	b.WriteString("\nFor code work, search and read the relevant files with the dedicated tools when available. " +
+		"Keep shell results to the diagnostics or excerpts needed to decide the next step. " +
+		"Stay in your assigned files when other helpers are working in the same project. ")
 	b.WriteString("\nYour reply is your report to " + parentLabel + ": what you did, what you found, what is left. ")
 	b.WriteString("End with one line: STATUS: done|waiting|blocked — <one short sentence>.")
 	return b.String()

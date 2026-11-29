@@ -2,13 +2,26 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-Current release: **v2.1.3**. Installed apps update on their own.
+This build is **v2.1.16**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.1.16 — Readable Grove side jobs](#2116---readable-grove-side-jobs)
+- [2.1.15 — Read back and resume live sessions](#2115---read-back-and-resume-live-sessions)
+- [2.1.14 — Distinct message styles and density](#2114---distinct-message-styles-and-density)
+- [2.1.13 — More distinct workspace themes](#2113---more-distinct-workspace-themes)
+- [2.1.12 — Persistent reaction badges](#2112---persistent-reaction-badges)
+- [2.1.11 — Conversation history](#2111---conversation-history)
+- [2.1.10 — Workspace rail controls](#2110---workspace-rail-controls)
+- [2.1.9 — Chat layout and helpers](#219---chat-layout-and-helpers)
+- [2.1.8 — Clearer settings](#218---clearer-settings)
+- [2.1.7 — Shared browsing fixes](#217---shared-browsing-fixes)
+- [2.1.6 — Grove and Alongside](#216---grove-and-alongside)
+- [2.1.5 — Settings tab fix](#215---settings-tab-fix)
+- [2.1.4 — A smoother desktop](#214---a-smoother-desktop)
 - [2.1.3 — A face of her own](#213---a-face-of-her-own)
 - [1.0.0 — A new desktop](#100---a-new-desktop)
 - [0.70.5 — Claude works on every model](#0705---claude-works-on-every-model)
@@ -36,6 +49,78 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.1.16 - Readable Grove side jobs
+
+- Side-job cards give the title, status, and report their own space. Open, Stop, and Clear stay compact and follow the job’s current state.
+
+## 2.1.15 - Read back and resume live sessions
+
+- Read earlier messages or Coding activity while Remedy works. A count shows what arrived, and selecting it returns to the latest update.
+- The desktop Web UI button opens your current session. A running reply continues in the browser.
+- Clicking a divider leaves the pane in place. Drag to resize it.
+
+## 2.1.14 - Distinct message styles and density
+
+- Square cards have a filled background and an edge for each speaker. Plain text has no card or horizontal inset. Compact density tightens chat and session rows.
+
+## 2.1.13 - More distinct workspace themes
+
+- The workspace theme sets the shapes and spacing for Studio and Grove. Choose framed Workbench, flush Open canvas, or rounded Notebook. Pair any workspace theme with a color palette.
+
+## 2.1.12 - Persistent reaction badges
+
+- Studio keeps each reaction on its message when the chat refreshes.
+- The Studio history strip spans the full saved session and previews each turn in a card.
+
+## 2.1.11 - Conversation history
+
+- Studio adds a history strip with previews of earlier turns. Select a mark to jump back, or **Latest** to follow new messages.
+
+## 2.1.10 - Workspace rail controls
+
+- Files, Terminal, Browser, Scratch, and Automations stay available in the side rails when the workspace rebuilds.
+
+## 2.1.9 - Chat layout and helpers
+
+- Long messages from either speaker can use the full chat width. In Appearance, choose Square cards, Rounded bubbles, or Plain text.
+- Studio follows new tool activity until you scroll back. Latest activity returns you to the end.
+- Reactions appear immediately on the message in Remedy’s emoji style. Click a chat image to open its markup controls.
+- Headers, panels, and raised cards are easier to tell apart in Studio, Grove, and Settings.
+- Workspace layout offers Workbench, Open canvas, and Notebook. Each works with any color palette.
+- Selecting a theme updates the text colors too, including in popped-out panes.
+- Fonts and accent lists familiar fonts installed on this computer alongside Remedy’s bundled faces.
+- Studio can suggest a follow-up and put it in the composer for you to review. Turn it off in Project workspace settings.
+- Studio and Grove confirm when Remedy receives a message during work. She can answer while a background job keeps running.
+- Helper outcomes appear in the parent chat, including failures and status-only replies.
+
+## 2.1.8 - Clearer settings
+
+- Common controls stay in Settings. Longer forms open in named dialogs, with Done visible while the controls scroll.
+- Appearance groups palettes, fonts and accent, and theme packs. Local models separates downloads from engine tuning.
+- The active skill limit is under System → Advanced → Learning.
+
+## 2.1.7 - Shared browsing fixes
+
+- Browser work started from Grove automatically opens Alongside. Follow-up page reads stay there.
+- Alongside shows the address of the visible page.
+- Grove replies stay connected through longer tool calls, including when comparing prices.
+
+## 2.1.6 - Grove and Alongside
+
+- **Grove home.** Remedy's face and status stay visible in the left column beside the conversation. Her quick actions, current work, and routines have a place together.
+- **Browse together.** When Remedy opens a shopping result or another page from chat, the desktop can take you into Alongside so you can see the page and follow the conversation. Payment and other protected actions still ask for your approval.
+- **Owner's manual.** Setup, local model choices, exact text, and the native desktop architecture have updated guidance.
+
+## 2.1.5 - Settings tab fix
+
+- Switching between settings categories preserves open controls and their values, including the theme preview.
+
+## 2.1.4 - A smoother desktop
+
+- The desktop handles settings, streaming replies, and completed Markdown with less work on the UI thread.
+- Windows accessibility and rendering changes reduce stalls, including when using CPU rendering.
+- Remedy uses native text where available. Remedy Muscle Bridge (RMB) remains available as an optional local model with installation links in Settings.
 
 ## 2.1.3 - A face of her own
 
@@ -77,8 +162,10 @@ Earlier notes follow on this page, newest first.
   access setting allows, with a row of places to jump to.
 - **Text and emoji.** Chat text can be selected and copied, and emoji draw
   whole on Windows.
-- **No Python.** The runtime, the voice, the image model and the `remedy`
-  command line are all native. Nothing Python is installed or started.
+- **Native runtime.** RemedyUI in Rust powers the desktop. Go runs the assistant
+  and the `remedy` CLI, Zig handles platform operations, and Rust helpers provide
+  voice and device connectivity. The installers no longer ship the Python app or
+  tool worker. ClaimIDX is a separately managed optional companion.
 - **Web search.** Remedy runs her own local search engine again, so searches
   stop falling back to a page that asks whether you are human.
 - **WSL.** WSL bash works inside a project folder and is kept to it.

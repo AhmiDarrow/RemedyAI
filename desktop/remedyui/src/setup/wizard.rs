@@ -41,10 +41,6 @@ pub struct Wizard {
     pub error: Signal<String>,
     pub saving: Signal<bool>,
     pub custom_name: Signal<String>,
-    pub installing: Signal<bool>,
-    pub install_pct: Signal<Option<f32>>,
-    pub install_msg: Signal<String>,
-    pub vision_ready: Signal<bool>,
     pub messengers: Signal<Vec<Messenger>>,
     pub ollama_models: Signal<Vec<String>>,
     pub languages: Signal<Vec<String>>,
@@ -56,7 +52,6 @@ pub struct Wizard {
     /// Provider step: "On this PC" (local default) vs explicit Ollama.
     pub on_this_pc: Signal<bool>,
     pub done: Signal<bool>,
-    pub talk: Signal<bool>,
     pub failure: Signal<String>,
     /// Shared with the gate so a token loaded after splash is the one we save with.
     pub client: Signal<Option<Client>>,
@@ -91,10 +86,6 @@ impl Wizard {
             error: Signal::new(String::new()),
             saving: Signal::new(false),
             custom_name: Signal::new(String::new()),
-            installing: Signal::new(false),
-            install_pct: Signal::new(None),
-            install_msg: Signal::new(String::new()),
-            vision_ready: Signal::new(false),
             messengers: Signal::new(messengers::fallback_list()),
             ollama_models: Signal::new(Vec::new()),
             languages: Signal::new(Vec::new()),
@@ -104,7 +95,6 @@ impl Wizard {
             short: Signal::new(false),
             on_this_pc: Signal::new(false),
             done: Signal::new(false),
-            talk: Signal::new(false),
             failure: Signal::new(String::new()),
             client: Signal::new(client),
             booted: Signal::new(false),
@@ -268,34 +258,12 @@ impl Wizard {
         let done = self.done.clone();
         let error = self.error.clone();
         let saving = self.saving.clone();
-        let installing = self.installing.clone();
-        let msg = self.install_msg.clone();
         let Ok(waker) = remedy_ui::reactive::waker() else {
             self.saving.set(false);
             self.error.set(model::SERVER_UNREACHABLE.into());
             return;
         };
         std::thread::spawn(move || {
-            if let Ok(status) = super::api::vision_status(&client) {
-                let installed = status.get("installed").and_then(|b| b.as_bool()).unwrap_or(false);
-                let mode = status.get("mode").and_then(|s| s.as_str()).unwrap_or("");
-                let ready = status
-                    .pointer("/progress/phase")
-                    .and_then(|p| p.as_str())
-                    .unwrap_or("")
-                    == "ready";
-                if !installed && mode != "already_installed" && mode != "local_files" && !ready {
-                    let _ = waker.post({
-                        let installing = installing.clone();
-                        let msg = msg.clone();
-                        move || {
-                            installing.set(true);
-                            msg.set("Downloading local vision model (SmolVLM2 2.2B)…".into());
-                        }
-                    });
-                    let _ = super::api::vision_install(&client);
-                }
-            }
             // The secret field is emptied when the key is read, so a failed save must say so.
             let had_key = body.get("llm_api_key").and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty());
             let saved = super::api::put_settings(&client, &body).and_then(|_| {
@@ -303,7 +271,6 @@ impl Wizard {
             });
             let _ = waker.post(move || {
                 saving.set(false);
-                installing.set(false);
                 match saved {
                     Ok(_) => { presence::set_skin_override(None); done.set(true); },
                     Err(e) if had_key => error.set(format!("{e} Enter the API key again, then retry.")),
@@ -364,8 +331,6 @@ impl Wizard {
             "launch_at_login": self.launch.get(),
             "start_in_tray": false,
             "close_to_tray": true,
-            "vision_enabled": true,
-            "vision_model_id": "smolvlm2-2.2b",
         });
         if !messengers.is_empty() {
             body["messengers"] = Value::Object(messengers);
@@ -539,7 +504,6 @@ fn welcome(ui: &Ui, wiz: Wizard) -> El {
         let wiz_lang = wiz_body.clone();
         let wiz_go = wiz_body.clone();
         let wiz_more = wiz_body.clone();
-        let wiz_talk = wiz_body.clone();
         let wiz_skip = wiz_body.clone();
         let face_ui = ui.clone();
         let face_mark = presence::swap(&face_ui, || Mood::Happy, 72.0);
@@ -563,7 +527,6 @@ fn welcome(ui: &Ui, wiz: Wizard) -> El {
                 chrome::when_ui(ui, move || !langs.get().is_empty(), move |ui| {
                     language_select(ui, wiz_lang.clone())
                 }),
-                chrome::quiet(ui, "Talk with Remedy instead", move || wiz_talk.talk.set(true)),
                 chrome::quiet(ui, "Skip for now", move || wiz_skip.skip()),
             ],
         )
@@ -985,27 +948,16 @@ fn chat_step(ui: &Ui, wiz: Wizard) -> El {
 }
 
 fn vision_step(ui: &Ui, wiz: Wizard) -> El {
-    let ready = wiz.vision_ready.clone();
     chrome::when_ui(ui, on_step(&wiz, STEP_VISION), move |ui| {
         chrome::stack(
             ui,
             vec![
-                w::text(ui, "What Remedy needs").variant("strong"),
+                w::text(ui, "Optional local models").variant("strong"),
                 w::text(
                     ui,
-                    "Vision, voice, and local helpers download automatically on this computer. Nothing to opt into — Remedy starts the downloads.",
+                    "After setup, open Settings → Local models to install llama.cpp and choose a GGUF from Hugging Face.",
                 )
                 .variant("muted"),
-                chrome::choice(
-                    ui,
-                    "Downloading local vision, voice, and helpers",
-                    "Pinned SmolVLM2 2.2B plus Remedy's voice. You can keep going — this continues in the background.",
-                    {
-                        let ready = ready.clone();
-                        move || !ready.get()
-                    },
-                    || {},
-                ),
             ],
         )
     })
@@ -1015,56 +967,16 @@ fn ready_step(ui: &Ui, wiz: Wizard) -> El {
     let wiz_body = wiz.clone();
     chrome::when_ui(ui, on_step(&wiz, STEP_READY), move |ui| {
         let wiz = wiz_body.clone();
-        let launch = w::check(
-            ui,
-            "Start with Windows — Optional tray + warm server",
-            wiz.launch.clone(),
-        );
-        let installing = wiz.installing.clone();
-        let idle = wiz.installing.clone();
-        let wiz_install = wiz.clone();
-        let wiz_idle = wiz.clone();
         chrome::stack(
             ui,
             vec![
-                chrome::when_ui(ui, move || installing.get(), move |ui| {
-                    installing_block(ui, wiz_install.clone())
-                }),
-                chrome::when_ui(ui, move || !idle.get(), move |ui| {
-                    let wiz = wiz_idle.clone();
-                    chrome::stack(
-                        ui,
-                        vec![
-                            w::text(ui, "We're ready.").style(typo(TITLE)),
-                            w::text(ui, "I'll meet you in the Grove.")
-                                .style(typo(BODY))
-                                .variant("muted"),
-                            launch.clone(),
-                            chrome::primary(ui, "Open Grove", move || wiz.finish()),
-                        ],
-                    )
-                }),
+                w::text(ui, "We're ready.").style(typo(TITLE)),
+                w::text(ui, "I'll meet you in the Grove.").style(typo(BODY)).variant("muted"),
+                w::check(ui, "Start with Windows — Optional tray + warm server", wiz.launch.clone()),
+                chrome::primary(ui, "Open Grove", move || wiz.finish()),
             ],
         )
     })
-}
-
-fn installing_block(ui: &Ui, wiz: Wizard) -> El {
-    chrome::stack(
-        ui,
-        vec![
-            w::text(ui, "Installing local model").variant("strong"),
-            w::progress(ui, "Vision install", wiz.install_pct.clone()),
-            w::text(ui, "").variant("muted").text({
-                let m = wiz.install_msg.clone();
-                move || m.get()
-            }),
-            chrome::quiet(ui, "Use app while downloading", {
-                let wiz = wiz.clone();
-                move || { presence::set_skin_override(None); wiz.done.set(true); }
-            }),
-        ],
-    )
 }
 
 fn nav(ui: &Ui, wiz: Wizard) -> El {

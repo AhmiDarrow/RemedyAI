@@ -24,7 +24,7 @@
   ; Anything still listening on the local API port (stale runtime / old uvicorn).
   nsExec::ExecToLog 'cmd /c for /f "tokens=5" %a in (''netstat -ano ^| findstr :7400 ^| findstr LISTENING'') do taskkill /F /PID %a'
   ; PowerShell belt-and-suspenders — app + runtime / legacy desktop only (never generic app.exe alone by name elsewhere).
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match ''^(remedy-runtime|remedy-desktop|Remedy Desktop)$'' -or ($_.Path -and ($_.Path -like ''*Remedy Desktop*'' -or $_.Path -like ''*remedy-runtime*'')) } | Stop-Process -Force -ErrorAction SilentlyContinue"'
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process -ErrorAction SilentlyContinue | Where-Object { $$_.ProcessName -match ''^(remedy-runtime|remedy-desktop|Remedy Desktop)$$'' -or ($$_.Path -and ($$_.Path -like ''*Remedy Desktop*'' -or $$_.Path -like ''*remedy-runtime*'')) } | Stop-Process -Force -ErrorAction SilentlyContinue"'
   Sleep 2000
   ; Second pass - Windows can take a moment to release file handles.
   nsExec::ExecToLog 'taskkill /F /T /IM "remedy-runtime.exe"'
@@ -42,7 +42,7 @@
 
 !macro _REMEDY_WRITE_KEEP_CHOICES
   ; Always leave a valid choices file so POSTUNINSTALL never errors.
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $p=Join-Path $env:TEMP ''RemedyDesktop-UninstallChoices.txt''; @(''config=0'',''skills=0'',''full=0'') | Set-Content -LiteralPath $p -Encoding ASCII } catch {}"'
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $$p=Join-Path $$env:TEMP ''RemedyDesktop-UninstallChoices.txt''; @(''config=0'',''skills=0'',''full=0'') | Set-Content -LiteralPath $$p -Encoding ASCII } catch {}"'
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
@@ -201,7 +201,7 @@
     Goto wipe_done
   try_wipe_inline:
     IfFileExists "$TEMP\RemedyDesktop-UninstallChoices.txt" 0 wipe_done
-      nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "try { $c=0;$s=0;$f=0; $cf=Join-Path $env:TEMP ''RemedyDesktop-UninstallChoices.txt''; if (Test-Path -LiteralPath $cf) { Get-Content -LiteralPath $cf | ForEach-Object { if ($_ -match ''^config=(\d)''){$c=[int]$Matches[1]}; if ($_ -match ''^skills=(\d)''){$s=[int]$Matches[1]}; if ($_ -match ''^full=(\d)''){$f=[int]$Matches[1]} } }; $h=Join-Path $env:USERPROFILE ''.remedy''; if ($f -eq 1) { if (Test-Path -LiteralPath $h) { Remove-Item -LiteralPath $h -Recurse -Force -EA SilentlyContinue }; Remove-Item -LiteralPath (Join-Path $env:APPDATA ''com.remedy.desktop'') -Recurse -Force -EA SilentlyContinue; Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA ''com.remedy.desktop'') -Recurse -Force -EA SilentlyContinue } else { if ($c -eq 1 -and (Test-Path -LiteralPath $h)) { @(''config.toml'',''desktop.json'') | ForEach-Object { Remove-Item (Join-Path $h $_) -Force -EA SilentlyContinue }; Remove-Item (Join-Path $h ''auth'') -Recurse -Force -EA SilentlyContinue }; if ($s -eq 1) { Remove-Item (Join-Path $h ''skills'') -Recurse -Force -EA SilentlyContinue } } } catch {}"'
+      nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "try { $$c=0;$$s=0;$$f=0; $$cf=Join-Path $$env:TEMP ''RemedyDesktop-UninstallChoices.txt''; if (Test-Path -LiteralPath $$cf) { Get-Content -LiteralPath $$cf | ForEach-Object { if ($$_ -match ''^config=(\d)''){$$c=[int]$$Matches[1]}; if ($$_ -match ''^skills=(\d)''){$$s=[int]$$Matches[1]}; if ($$_ -match ''^full=(\d)''){$$f=[int]$$Matches[1]} } }; $$h=Join-Path $$env:USERPROFILE ''.remedy''; if ($$f -eq 1) { if (Test-Path -LiteralPath $$h) { Remove-Item -LiteralPath $$h -Recurse -Force -EA SilentlyContinue }; Remove-Item -LiteralPath (Join-Path $$env:APPDATA ''com.remedy.desktop'') -Recurse -Force -EA SilentlyContinue; Remove-Item -LiteralPath (Join-Path $$env:LOCALAPPDATA ''com.remedy.desktop'') -Recurse -Force -EA SilentlyContinue } else { if ($$c -eq 1 -and (Test-Path -LiteralPath $$h)) { @(''config.toml'',''desktop.json'') | ForEach-Object { Remove-Item (Join-Path $$h $$_) -Force -EA SilentlyContinue }; Remove-Item (Join-Path $$h ''auth'') -Recurse -Force -EA SilentlyContinue }; if ($$s -eq 1) { Remove-Item (Join-Path $$h ''skills'') -Recurse -Force -EA SilentlyContinue } } } catch {}"'
   wipe_done:
   ; Cleanup temp uninstall helpers (keep wipe log for support)
   RMDir /r "$TEMP\RemedyDesktop-Uninstall"

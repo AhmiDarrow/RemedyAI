@@ -346,7 +346,13 @@ func (w *nativeVisionWorker) activateBundle(home string, enabled, start bool) ma
 }
 
 func (w *nativeVisionWorker) Activate(_ context.Context, homeDir string, enabled bool) (map[string]any, error) {
-	return w.activateBundle(ResolveHomeDir(homeDir), enabled, true), nil
+	home := ResolveHomeDir(homeDir)
+	if enabled && sharedRmbMind(home, LoadConfig(home)) != nil {
+		out := (&Server{homeDir: home, vision: w}).visionStatusPayload(false)
+		out["ok"], out["mode"] = true, "shared_rmb"
+		return out, nil
+	}
+	return w.activateBundle(home, enabled, true), nil
 }
 
 // ---- start / stop --------------------------------------------------------------
@@ -371,12 +377,17 @@ func (w *nativeVisionWorker) Stop(_ context.Context, homeDir string) (map[string
 // ensureServer is service.ensure_server. (The extra MDL light tier the Python
 // starts alongside is not ported.)
 func (w *nativeVisionWorker) ensureServer(ctx context.Context, home string) map[string]any {
+	cfg := LoadConfig(home)
+	if shared := sharedRmbMind(home, cfg); shared != nil {
+		return map[string]any{"ok": true, "already_running": true, "shared": "rmb",
+			"base_url": shared.BaseURL, "model_id": shared.Model}
+	}
 	if nvVisionSuspended(home) {
 		return map[string]any{"ok": false, "skipped": true, "reason": "rmb_local_agent",
 			"error": "Vision SmolVLM disabled while RMB is the local chat host"}
 	}
 	ngl := -1
-	if vt, ok := asStringMap(LoadConfig(home)["vision"]); ok && vt != nil && vt["n_gpu_layers"] != nil {
+	if vt, ok := asStringMap(cfg["vision"]); ok && vt != nil && vt["n_gpu_layers"] != nil {
 		ngl = anyInt(vt["n_gpu_layers"], -1)
 	}
 	out, _ := w.startServer(ctx, home, ngl, nativeVisionStartW)

@@ -1566,7 +1566,7 @@ func TestCompactTranscriptKeepsTheContextNoteWithItsRequest(t *testing.T) {
 func TestEngineAsksForAWordAfterSilentRounds(t *testing.T) {
 	// Eight rounds of tools with nothing said to the person, then the answer. With
 	// SilentNudgeAfter 3 a note goes in after rounds 3 and 6; with 0 none does.
-	run := func(after int) []Message {
+	run := func(after int, minGap time.Duration) []Message {
 		var rounds atomic.Int32
 		engine := Engine{
 			Model: modelFunc(func(context.Context, Turn) (<-chan ModelEvent, error) {
@@ -1582,7 +1582,10 @@ func TestEngineAsksForAWordAfterSilentRounds(t *testing.T) {
 				return ToolResult{ID: c.ID, Name: c.Name, Output: []byte("body " + c.ID)}
 			}),
 			Policy: policyFunc(func(context.Context, ToolCall) Decision { return Allow }),
-			Config: Config{MaxIterations: 20, SoftEpochSteps: -1, SilentNudgeAfter: after},
+			Config: Config{MaxIterations: 20, SoftEpochSteps: -1, SilentNudgeAfter: after, SilentNudgeMinGap: minGap},
+			Now: func() time.Time {
+				return time.Unix(int64(rounds.Load())*6, 0)
+			},
 		}
 		out := engine.Run(context.Background(), "go")
 		if out.Err != nil {
@@ -1599,10 +1602,13 @@ func TestEngineAsksForAWordAfterSilentRounds(t *testing.T) {
 		}
 		return n
 	}
-	if got := count(run(3)); got != 2 {
+	if got := count(run(3, 0)); got != 2 {
 		t.Fatalf("notes after 8 silent rounds = %d, want 2", got)
 	}
-	if got := count(run(0)); got != 0 {
+	if got := count(run(0, 0)); got != 0 {
 		t.Fatalf("off must add no notes, got %d", got)
+	}
+	if got := count(run(3, 25*time.Second)); got != 1 {
+		t.Fatalf("elapsed-time spacing should allow one note, got %d", got)
 	}
 }

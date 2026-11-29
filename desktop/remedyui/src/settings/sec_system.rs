@@ -645,7 +645,11 @@ fn advanced(ui: &Ui, s: Settings) -> El {
             },
             move |ui| knob_groups(ui, s),
         );
-        let learning = form::toggle(ui, "Allow skill creation (learning loop)", "", s.allow_skills);
+        let learning = form::stack(ui)
+            .child(form::toggle(ui, "Allow skill creation (learning loop)", "", s.allow_skills))
+            .child(form::label(ui, "Skills in the active catalog"))
+            .child(w::slider(ui, "Skills active budget", s.skills_budget, 10.0, 500.0, 1.0))
+            .child(w::text(ui, move || format!("{:.0} skills", s.skills_budget.get())).variant("small"));
         let tone = form::toggle(ui, "Sarcasm", "Dry humour when it fits. Never on serious matters.", s.sarcasm);
         let ledger = form::stack(ui)
             .child(form::toggle(ui, "Share claims to the public ClaimIDX ledger", "", s.claimidx))
@@ -901,19 +905,18 @@ fn license(ui: &Ui, s: Settings) -> El {
                 ui,
                 "Copyright (c) 2025–2026 Ahmi Darrow. Full terms are below and in the repo LICENSE. You are responsible for how you use Remedy, including sites and accounts you point it at.",
             ))
-            .child(form::label(ui, "License"))
-            .child(legal(ui, s.license_all, logic::license_text()))
+            .child(form::foldout(ui, "License text", move |ui| legal(ui, s.license_all, logic::license_text())))
             .child(w::link(ui, "Open Security & data (includes bootstrap / power notes)", || {
                 bits::open_help_topic("04-security-and-data");
             }))
-            .child(form::label(ui, "Third-party notices"))
-            .child(legal(ui, s.notices_all, logic::third_party_text()))
+            .child(form::foldout(ui, "Third-party notices", move |ui| legal(ui, s.notices_all, logic::third_party_text())))
     })
 }
 
 fn legal(ui: &Ui, all: Signal<bool>, full: &'static str) -> El {
+    const PREVIEW_LINES: usize = 80;
     let total = full.lines().count();
-    let head = logic::first_lines(full, 400);
+    let head = logic::first_lines(full, PREVIEW_LINES);
     let body = show(ui, move || all.get(), {
         let ui = ui.clone();
         move || legal_pre(&ui, full)
@@ -924,7 +927,7 @@ fn legal(ui: &Ui, all: Signal<bool>, full: &'static str) -> El {
         move || legal_pre(&ui, &head)
     })
     .el();
-    let more = show(ui, move || !all.get() && total > 400, {
+    let more = show(ui, move || !all.get() && total > PREVIEW_LINES, {
         let ui = ui.clone();
         move || w::button(&ui, format!("Show all {total} lines"), move || all.set(true)).variant("quiet")
     })
@@ -934,7 +937,7 @@ fn legal(ui: &Ui, all: Signal<bool>, full: &'static str) -> El {
 
 fn legal_pre(ui: &Ui, text: &str) -> El {
     w::scroll(ui)
-        .child(w::text(ui, text.to_string()).variant("code"))
+        .child(w::text(ui, text.to_string()).variant("code").data_text().selectable(true))
         .layout(|l| {
             l.max_height = Length::Px(280.0);
             l.grow = 0.0;
@@ -944,22 +947,25 @@ fn legal_pre(ui: &Ui, text: &str) -> El {
 
 fn help(ui: &Ui, s: Settings) -> El {
     form::block(ui, s, "help", move |ui, _s| {
-        let mut keys = form::stack(ui);
-        for (chord, _scope, action) in logic::HOTKEYS {
-            keys = keys.child(
-                w::row(ui)
-                    .justify(remedy_ui::layout::Justify::SpaceBetween)
-                    .gap(form::gap(ui))
-                    .fill_width()
-                    .child(w::text(ui, *chord).variant("code"))
-                    .child(w::text(ui, *action).variant("small")),
-            );
-        }
+        let shortcuts = form::foldout(ui, "Keyboard shortcuts", |ui| {
+            let mut keys = form::stack(ui);
+            for (chord, _scope, action) in logic::HOTKEYS {
+                keys = keys.child(
+                    w::row(ui)
+                        .justify(remedy_ui::layout::Justify::SpaceBetween)
+                        .gap(form::gap(ui))
+                        .fill_width()
+                        .child(w::text(ui, *chord).variant("code"))
+                        .child(w::text(ui, *action).variant("small")),
+                );
+            }
+            keys
+        });
         form::stack(ui)
             .child(form::hint(ui, "Enter sends · Shift+Enter new line · F1 opens Help"))
             .child(form::action(ui, "Open Help", "primary", || bits::open_help_topic(crate::help_view::default_id())))
             .child(help_links(ui))
-            .child(keys)
+            .child(shortcuts)
             .child(form::hint(
                 ui,
                 "Connect a provider above to chat. Plan mode explores without editing files; Build mode can change your project. Data stays in ~/.remedy on this machine.",

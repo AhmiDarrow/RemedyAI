@@ -1,6 +1,6 @@
 import { getServerUrl } from '../api/client'
-import { usePronouns, setAgentIdentity } from '../i18n/pronouns'
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import { setAgentIdentity } from '../i18n/pronouns'
+import { useState, useCallback, useEffect, useMemo } from 'react'
 import { getSettings, updateSettings } from '../api/settings'
 import { getSetupSession, updateSetupSession } from '../api/setup'
 import { openExternalUrl } from '../api/auth'
@@ -21,12 +21,6 @@ import {
   type ProviderInfo,
   type FreeProviderOption,
 } from '../api/providers'
-import {
-  getVisionStatus,
-  installVision,
-  formatDownloadGb,
-  type VisionStatus,
-} from '../api/vision'
 import type { MessengerInfo } from '../api/settings'
 import { MessengersWizardStep } from './setup/MessengersWizardStep'
 import { isCustomLikeProvider, mergeModelOptions, showsBaseUrl } from '../api/modelDiscovery'
@@ -56,7 +50,6 @@ const STEPS: Step[] = [
 ]
 
 export function SetupWizard({ open, onComplete, onSwitchToConversation, mindFailedReason }: SetupWizardProps) {
-  const pr = usePronouns()
   const { t, languages, stored, setStored } = useI18n()
   const [step, setStep] = useState<Step>('welcome')
   const [catalog, setCatalog] = useState<ProviderInfo[]>(OFFLINE_PROVIDERS)
@@ -84,13 +77,6 @@ export function SetupWizard({ open, onComplete, onSwitchToConversation, mindFail
   const [xaiVerifyUrl, setXaiVerifyUrl] = useState('')
   const [xaiLoginMsg, setXaiLoginMsg] = useState('')
   const [oauthBrowserOpen, setOauthBrowserOpen] = useState(false)
-  const enableVision = true
-  const [visionStatus, setVisionStatus] = useState<VisionStatus | null>(null)
-  const [visionInstallMsg, setVisionInstallMsg] = useState('')
-  const [visionInstalling, setVisionInstalling] = useState(false)
-  const [visionInstallPct, setVisionInstallPct] = useState<number | null>(null)
-  const visionPollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const finishAbortRef = useRef(false)
   const [wizardMessengers, setWizardMessengers] = useState<MessengerInfo[]>([])
   const [messengerEnabled, setMessengerEnabled] = useState<Record<string, boolean>>({})
   const [messengerTokens, setMessengerTokens] = useState<Record<string, string>>({})
@@ -160,34 +146,6 @@ export function SetupWizard({ open, onComplete, onSwitchToConversation, mindFail
       void closeBrowserRail()
     }
   }, [])
-
-  useEffect(() => {
-    // Capture the ref value for cleanup — reading .current in the cleanup alone
-    // can see a later interval if the effect re-ran (oxlint exhaustive-deps).
-    const ref = visionPollRef
-    return () => {
-      const id = ref.current
-      if (id) clearInterval(id)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!open || step !== 'vision') return
-    let cancelled = false
-    void getVisionStatus()
-      .then((s) => {
-        if (!cancelled) {
-          setVisionStatus(s)
-          if (s.installed) { /* vision is always on */ }
-        }
-      })
-      .catch(() => {
-        /* offline */
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [open, step])
 
   // Load catalog + env bootstrap + Ollama detect when wizard opens.
   useEffect(() => {
@@ -427,8 +385,6 @@ export function SetupWizard({ open, onComplete, onSwitchToConversation, mindFail
       launch_at_login: launchAtLogin,
       start_in_tray: false,
       close_to_tray: true,
-      vision_enabled: enableVision,
-      vision_model_id: 'smolvlm2-2.2b',
       ...(Object.keys(messengersBody).length > 0
         ? { messengers: messengersBody }
         : {}),
@@ -447,105 +403,9 @@ export function SetupWizard({ open, onComplete, onSwitchToConversation, mindFail
     agentName,
     agentGender,
     launchAtLogin,
-    enableVision,
     messengerEnabled,
     messengerTokens,
   ])
-
-  /** Start vision download and poll with live UI; if backgroundOnly, return after start. */
-  const runVisionInstall = useCallback(
-    async (opts?: { backgroundOnly?: boolean }) => {
-      if (!enableVision || visionStatus?.installed) {
-        if (enableVision && visionStatus?.installed) {
-          setVisionInstallMsg('Local model ready — starts with Remedy.')
-          setVisionInstallPct(100)
-        }
-        return
-      }
-      setVisionInstalling(true)
-      setVisionInstallPct(0)
-      setVisionInstallMsg('Downloading local vision model (SmolVLM2 2.2B)…')
-      finishAbortRef.current = false
-      try {
-        const preferCuda = Boolean(visionStatus?.health?.nvidia_detected)
-        const started = await installVision({ prefer_cuda: preferCuda })
-        if (
-          started.mode === 'already_installed'
-          || started.mode === 'local_files'
-          || (started.installed && started.ready)
-        ) {
-          setVisionInstallMsg('Local model ready — starts with Remedy.')
-          setVisionInstallPct(100)
-          setVisionInstalling(false)
-          return
-        }
-        if (opts?.backgroundOnly) {
-          setVisionInstallMsg(
-            'Download continues in the background — progress shows in the status bar.',
-          )
-          setVisionInstalling(false)
-          return
-        }
-        const deadline = Date.now() + 45 * 60 * 1000
-        while (Date.now() < deadline && !finishAbortRef.current) {
-          await new Promise((r) => setTimeout(r, 1500))
-          let vs: VisionStatus | null = null
-          try {
-            vs = await getVisionStatus()
-            setVisionStatus(vs)
-          } catch {
-            continue
-          }
-          const phase = (vs.progress?.phase || '').toLowerCase()
-          const pct =
-            vs.progress?.bytes_total && vs.progress.bytes_total > 0
-              ? Math.round(
-                  (100 * (vs.progress.bytes_done || 0)) / vs.progress.bytes_total,
-                )
-              : null
-          if (pct != null) {
-            setVisionInstallPct(pct)
-            setVisionInstallMsg(
-              `Downloading local model… ${pct}% — server starts when finished.`,
-            )
-          } else if (vs.progress?.message) {
-            setVisionInstallMsg(vs.progress.message)
-          }
-          if (vs.ready && vs.installed) {
-            setVisionInstallMsg('Local model ready — starts with Remedy.')
-            setVisionInstallPct(100)
-            break
-          }
-          if (phase === 'error') {
-            setVisionInstallMsg(
-              vs.progress?.error
-                || 'Download failed — open Settings → Local vision to retry.',
-            )
-            break
-          }
-          if (phase === 'cancelled') {
-            setVisionInstallMsg(
-              'Download cancelled — open Settings → Local vision to resume.',
-            )
-            break
-          }
-        }
-        if (Date.now() >= deadline) {
-          setVisionInstallMsg(
-            'Download still running in the background — you can use Remedy; local vision will activate when ready.',
-          )
-        }
-      } catch (ve) {
-        console.warn('Local model install start failed', ve)
-        setVisionInstallMsg(
-          'Could not start download — open Settings → Local vision to retry.',
-        )
-      } finally {
-        setVisionInstalling(false)
-      }
-    },
-    [enableVision, visionStatus?.installed, visionStatus?.health?.nvidia_detected],
-  )
 
   const handleFinish = useCallback(async () => {
     if (provider === 'ollama' && !ollamaModels.includes(model)) {
@@ -561,7 +421,6 @@ export function SetupWizard({ open, onComplete, onSwitchToConversation, mindFail
     try {
       await saveSetupCore()
       await updateSetupSession({ action: 'confirm' }).catch(() => {})
-      await runVisionInstall()
       closeOauthBrowser()
       onComplete()
     } catch (e: unknown) {
@@ -574,30 +433,7 @@ export function SetupWizard({ open, onComplete, onSwitchToConversation, mindFail
     } finally {
       setSaving(false)
     }
-  }, [saveSetupCore, runVisionInstall, onComplete, closeOauthBrowser])
-
-  /** Save + start vision in background + enter app immediately. */
-  const handleUseAppNow = useCallback(async () => {
-    setSaving(true)
-    setError('')
-    try {
-      await saveSetupCore()
-      await updateSetupSession({ action: 'confirm' }).catch(() => {})
-      finishAbortRef.current = true
-      void runVisionInstall({ backgroundOnly: true })
-      closeOauthBrowser()
-      onComplete()
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e)
-      setError(
-        msg && msg !== 'Failed to fetch'
-          ? `Failed to save settings: ${msg}`
-          : 'Failed to save settings. Is the local server running?',
-      )
-    } finally {
-      setSaving(false)
-    }
-  }, [saveSetupCore, runVisionInstall, onComplete, closeOauthBrowser])
+  }, [saveSetupCore, onComplete, closeOauthBrowser])
 
   const handleSkip = useCallback(async () => {
     // Mark setup done so the wizard never blocks launch again.
@@ -1234,106 +1070,24 @@ export function SetupWizard({ open, onComplete, onSwitchToConversation, mindFail
           )}
 
           {step === 'vision' && (
-            <div className="space-y-4">
-              <div>
-                <div className="text-base font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  What Remedy needs
-                </div>
-                <p className="text-sm leading-snug" style={mutedStyles}>
-                  Vision, voice, and local helpers download automatically on this computer.
-                  Nothing to opt into — {pr.agent} starts the downloads {pr.themself}.
-                </p>
-              </div>
-              <div
-                className="px-4 py-3.5 rounded-lg text-left"
-                style={{
-                  background: 'color-mix(in srgb, var(--accent) 12%, var(--bg-primary))',
-                  border: '1.5px solid var(--accent)',
-                }}
-              >
-                <span className="block text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-                  {visionStatus?.installed
-                    ? 'Local vision is ready'
-                    : 'Downloading local vision, voice, and helpers'}
-                </span>
-                <span className="block text-sm mt-0.5" style={mutedStyles}>
-                  {visionStatus?.installed
-                    ? 'Already on this machine — starts with Remedy.'
-                    : `Pinned SmolVLM2 2.2B (~${formatDownloadGb(visionStatus?.model?.approx_download_bytes)}) plus Remedy's voice. You can keep going — this continues in the background.`}
-                </span>
-              </div>
-              {visionInstallMsg ? (
-                <div className="text-sm" style={{ color: 'var(--accent)' }}>
-                  {visionInstallMsg}
-                </div>
-              ) : null}
-              {visionInstalling ? (
-                <div className="text-sm" style={{ color: 'var(--accent)' }}>
-                  Starting download…
-                </div>
-              ) : null}
+            <div className="space-y-2 text-center">
+              <h2 className="remedy-shell-title">Optional local models</h2>
+              <p className="text-sm" style={mutedStyles}>
+                After setup, open Settings → Local models to install llama.cpp and choose a GGUF from Hugging Face.
+              </p>
             </div>
           )}
 
           {step === 'finish' && (
             <div className="space-y-5">
-              {(saving || visionInstalling) && enableVision && !visionStatus?.installed ? (
-                <div className="space-y-4">
-                  <div className="text-center space-y-1">
-                    <div className="text-xl font-semibold" style={{ color: 'var(--accent)' }}>
-                      {visionInstalling ? 'Installing local model' : 'Saving setup…'}
-                    </div>
-                    <p className="text-sm" style={mutedStyles}>
-                      SmolVLM2 downloads once — progress stays visible (not frozen).
-                    </p>
-                  </div>
-                  <div className="remedy-shell-progress-track" style={{ height: '0.55rem' }}>
-                    <div
-                      className="remedy-shell-progress-fill"
-                      style={{
-                        width: `${Math.min(100, Math.max(2, visionInstallPct ?? (visionInstalling ? 8 : 2)))}%`,
-                      }}
-                    />
-                  </div>
-                  <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>
-                    {visionInstallMsg
-                      || (saving && !visionInstalling ? 'Saving settings…' : 'Starting download…')}
-                    {visionInstallPct != null ? ` · ${visionInstallPct}%` : ''}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void handleUseAppNow()}
-                    disabled={saving && !visionInstalling}
-                    className="w-full py-2.5 rounded-lg text-sm font-medium"
-                    style={{
-                      background: 'var(--bg-tertiary)',
-                      color: 'var(--text-primary)',
-                      border: '1px solid var(--border)',
-                    }}
-                  >
-                    Use app while downloading
-                  </button>
-                </div>
-              ) : (
-                <>
                   <div className="text-center space-y-2">
                     <h2 className="remedy-shell-title remedy-shell-title--accent">
                       You&apos;re ready
                     </h2>
                     <p className="remedy-shell-subtitle">
                       Enter to send · F1 for help
-                      {enableVision
-                        ? visionStatus?.installed
-                          ? ' · Local model starts with Remedy'
-                          : ' · Local model download shows progress on finish'
-                        : ''}
                     </p>
                   </div>
-                  {visionInstallMsg ? (
-                    <p className="text-sm text-center" style={{ color: 'var(--accent)' }}>
-                      {visionInstallMsg}
-                    </p>
-                  ) : null}
                   {!isLinuxDesktop() ? (
                   <label
                     className="flex items-start gap-3 px-4 py-3 rounded-lg cursor-pointer text-left"
@@ -1369,19 +1123,7 @@ export function SetupWizard({ open, onComplete, onSwitchToConversation, mindFail
                     >
                       {saving ? t('setup.saving') : t('setup.startChatting')}
                     </button>
-                    {enableVision && !visionStatus?.installed ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleUseAppNow()}
-                        disabled={saving}
-                        className="ui-btn ui-btn-ghost w-full"
-                      >
-                        Use app now — download model in background
-                      </button>
-                    ) : null}
                   </div>
-                </>
-              )}
             </div>
           )}
 

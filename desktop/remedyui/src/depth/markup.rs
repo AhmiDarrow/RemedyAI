@@ -308,10 +308,10 @@ pub fn decode_src(src: &str) -> Option<Image> {
     ))
 }
 
-/// Open the markup editor over `src`.
-pub fn open(ui: &Ui, studio: &Studio, src: String) {
+/// Open the markup editor over the image the conversation already displayed.
+pub fn open(ui: &Ui, studio: &Studio, image: Image) {
     let slot: Rc<RefCell<Option<w::Modal>>> = Rc::new(RefCell::new(None));
-    let content = editor(ui, studio, &src, {
+    let content = editor(ui, studio, Some(image), {
         let slot = slot.clone();
         let st = studio.clone();
         move || {
@@ -333,7 +333,9 @@ pub fn seed_preview(studio: &Studio, text_dialog: bool) {
         "data:image/png;base64,{}",
         super::api::b64_encode(&preview_settings_png())
     );
-    studio.depth.show_image(url);
+    if let Some(image) = decode_src(&url) {
+        studio.depth.show_image(url, image);
+    }
     studio
         .depth
         .markup
@@ -376,12 +378,11 @@ fn preview_marks() -> Vec<Mark> {
     ]
 }
 
-fn editor(ui: &Ui, studio: &Studio, src: &str, on_close: impl Fn() + Clone + 'static) -> El {
+fn editor(ui: &Ui, studio: &Studio, image: Option<Image>, on_close: impl Fn() + Clone + 'static) -> El {
     let colors = ui.theme().colors.clone();
     let depth = tokens::depth_for(&colors);
     let unit = ui.theme().spacing.unit;
     let markup = studio.depth.markup.clone();
-    let image = decode_src(src);
     let line = colors.line.unwrap_or(colors.muted);
 
     let st_keys = studio.clone();

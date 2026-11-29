@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,6 +37,36 @@ func newHeadTestServer(t *testing.T, runner TurnRunner) *Server {
 	s.partner.readRes = roomyPC
 	t.Cleanup(func() { _ = s.Close() })
 	return s
+}
+
+func TestPartnerHeadSessionSharedByConcurrentClients(t *testing.T) {
+	s := newHeadTestServer(t, NewFixtureTurnRunner())
+	const clients = 8
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	ids := make(chan string, clients)
+	for range clients {
+		wg.Go(func() {
+			<-start
+			id, err := s.partnerEnsureHeadSession()
+			if err != nil {
+				t.Error(err)
+			}
+			ids <- id
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(ids)
+	rows, err := s.sessions.List(clients, 0)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("expected one shared session, got %d (%v)", len(rows), err)
+	}
+	for id := range ids {
+		if id != rows[0].ID {
+			t.Fatalf("client got session %q, want %q", id, rows[0].ID)
+		}
+	}
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {
@@ -310,11 +341,106 @@ func TestChildSpawnRunsAndReportsToRemedy(t *testing.T) {
 	}
 }
 
+func TestChildOutcomesReachNextParentTurn(t *testing.T) {
+	runner := &stubRunner{tokens: []string{"Summary of the helpers' work."}}
+	s := newHeadTestServer(t, runner)
+	parent, err := s.sessions.Create(createSessionRequest{Title: "Parent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		label, state, summary, body, want string
+	}{
+		{"Tooling", partnerStateDone, "Tests pass", "Added CLI tests and verified them.", "Tooling** reported back:\n\nAdded CLI tests and verified them."},
+		{"Host", partnerStateWaiting, "Choose a schema", "", "Host** needs you:\n\nChoose a schema"},
+		{"Verification", partnerStateError, "Finished without a report.", "", "Verification** hit a problem:\n\nFinished without a report."},
+	}
+	for _, tc := range cases {
+		child, err := s.sessions.Create(createSessionRequest{Title: tc.label})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.partner.mu.Lock()
+		s.partner.st.Children[child.ID] = &partnerChild{SessionID: child.ID, ParentSessionID: parent.ID, Label: tc.label}
+		s.partner.mu.Unlock()
+		s.partnerAfterRun(partnerRunRequest{Kind: "child", SessionID: child.ID}, child, tc.state, tc.summary, tc.body)
+	}
+	const token = "test-token-not-a-secret-16"
+	request := authReq(t, http.MethodPost, "/api/sessions/"+parent.ID+"/messages/stream", token,
+		strings.NewReader(`{"message":"Use the three helper reports."}`))
+	recorder := httptest.NewRecorder()
+	s.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("parent turn returned HTTP %d: %s", recorder.Code, recorder.Body)
+	}
+	turn, ok := runner.lastCall()
+	if !ok {
+		t.Fatal("the parent turn did not reach the fixture runner")
+	}
+	history := turn.History
+	if len(history) != len(cases) {
+		t.Fatalf("parent history has %d reports, want %d", len(history), len(cases))
+	}
+	for i, tc := range cases {
+		if history[i]["role"] != "assistant" || history[i]["content"] != "🌱 **"+tc.want {
+			t.Errorf("parent history did not contain %s report: %v", tc.label, history[i])
+		}
+	}
+}
+
 func TestChildCannotSpawnGrandchild(t *testing.T) {
 	s := newHeadTestServer(t, &stubRunner{})
 	if _, err := s.partnerSpawnChild(childSpec{Task: "x", Origin: "partner:child:head"}); err == nil {
 		t.Fatal("a child must not start children")
 	}
+}
+
+func TestChildrenListBriefScopedToConversation(t *testing.T) {
+	s := newHeadTestServer(t, &stubRunner{})
+	const current = "current"
+	report := strings.Repeat("a", 400)
+	s.partner.mu.Lock()
+	s.partner.st.Children["mine"] = &partnerChild{
+		SessionID: "mine", ParentSessionID: current, Task: "Check tests", LastUpdate: report,
+	}
+	s.partner.st.Children["other"] = &partnerChild{
+		SessionID: "other", ParentSessionID: "elsewhere",
+	}
+	s.partner.mu.Unlock()
+
+	list := func(in partnerToolInput) []map[string]any {
+		t.Helper()
+		result, err := toolChildrenList(s, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := result.(map[string]any)
+		if _, ok := body["capacity"]; !ok {
+			t.Fatal("missing global capacity")
+		}
+		return body["children"].([]map[string]any)
+	}
+
+	brief := list(partnerToolInput{SessionID: current, Brief: true, ThisConversation: true})
+	if len(brief) != 1 || brief[0]["child_id"] != "mine" || brief[0]["last_report"] != report[:240] {
+		t.Fatalf("unexpected brief list: %v", brief)
+	}
+	if _, ok := brief[0]["task"]; ok {
+		t.Fatal("brief list included the task")
+	}
+	if rows := list(partnerToolInput{ThisConversation: true}); len(rows) != 0 {
+		t.Fatalf("unbound conversation returned children: %v", rows)
+	}
+	full := list(partnerToolInput{})
+	if len(full) != 2 {
+		t.Fatalf("default list returned %d children, want 2", len(full))
+	}
+	for _, row := range full {
+		if row["child_id"] == "mine" && row["last_report"] == report && row["task"] == "Check tests" {
+			return
+		}
+	}
+	t.Fatal("default list omitted task details")
 }
 
 func TestPartnerQueueDedupesAndCaps(t *testing.T) {

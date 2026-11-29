@@ -18,7 +18,8 @@ use super::state::Grove;
 pub(super) fn head_block(ui: &Ui, grove: Grove) -> El {
     let unit = ui.theme().spacing.unit;
     let g = grove.clone();
-    w::column(ui)
+    let phone = grove.phone;
+    let panel = w::column(ui)
         .gap(unit)
         .padding(Insets {
             top: unit,
@@ -34,7 +35,16 @@ pub(super) fn head_block(ui: &Ui, grove: Grove) -> El {
         .child(settings_panel(ui, grove.clone()))
         .child(toast(ui, g))
         .child(children_block(ui, grove.clone()))
-        .child(add_job(ui, grove))
+        .child(add_job(ui, grove));
+    if phone {
+        panel
+    } else {
+        panel
+            .gap(unit * 2.0)
+            .padding(Insets::all(unit * 3.0))
+            .layout(|l| l.margin = Insets::all(unit * 3.0))
+            .style(crate::tokens::panel_surface(&ui.theme().colors))
+    }
 }
 
 pub(super) fn house_block(ui: &Ui, grove: Grove) -> El {
@@ -71,7 +81,7 @@ pub(super) fn house_block(ui: &Ui, grove: Grove) -> El {
 
 fn head_row(ui: &Ui, grove: Grove) -> El {
     let unit = ui.theme().spacing.unit;
-    let open = {
+    let portrait = if grove.phone {
         let g = grove.clone();
         w::row(ui)
             .align(Align::Center)
@@ -86,6 +96,22 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
                         .action(Action::Click)
                 }
             })
+    } else {
+        let host = w::row(ui);
+        let moods: Signal<Vec<crate::presence::Mood>> = Signal::new(Vec::new());
+        let studio = grove.studio.clone();
+        let watcher = ui.el("grove-face-mood").bind(move || {
+            let mood = crate::presence::from_studio(&studio);
+            if moods.get_untracked().ok().and_then(|list| list.first().copied()) != Some(mood) {
+                moods.set(vec![mood]);
+            }
+        });
+        let face_ui = ui.clone();
+        w::for_each(&host, moods, |mood| mood.key(), move |mood| {
+            let mood = *mood;
+            crate::presence::swap(&face_ui, move || mood, 88.0)
+        });
+        host.child(watcher)
     };
     let name = w::text(ui, "")
         .variant("strong")
@@ -93,8 +119,8 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
             let g = grove.clone();
             move || g.partner()
         })
-        .nowrap()
-        .layout(|l| l.shrink = 0.0);
+        .style(crate::tokens::typo(if grove.phone { crate::tokens::TITLE } else { crate::tokens::HERO }))
+        .layout(|l| l.min_width = Length::Px(0.0));
     let tag = w::text(ui, "")
         .variant("muted")
         .text({
@@ -132,10 +158,40 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
         })
     };
     let g = grove.clone();
+    let expanded = grove.settings_open;
     let gear = w::button(ui, "Settings", move || {
         g.settings_open.update(|v| *v = !*v);
     })
-    .variant("quiet");
+    .variant("quiet")
+    .semantics(move || {
+        Semantics::new(Role::Button)
+            .label("Settings")
+            .expanded(expanded.get())
+            .action(Action::Click)
+    });
+    if !grove.phone {
+        let identity = w::column(ui)
+            .gap(unit)
+            .layout(|l| {
+                l.grow = 1.0;
+                l.basis = Length::Px(0.0);
+                l.min_width = Length::Px(0.0);
+            })
+            .child(name)
+            .child(tag)
+            .child(status.variant("muted"));
+        let ask = w::button(ui, "Ask Remedy", move || grove.focus_composer()).variant("primary");
+        return w::column(ui)
+            .gap(unit * 2.0)
+            .child(
+                w::row(ui)
+                    .align(Align::Center)
+                    .gap(unit * 3.0)
+                    .child(portrait)
+                    .child(identity),
+            )
+            .child(w::wrap(ui).gap(unit).child(ask).child(watch).child(gear));
+    }
     w::row(ui)
         .align(Align::Center)
         .gap(unit * 2.0)
@@ -144,7 +200,7 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
             // Narrow column: the buttons drop below rather than crush the status.
             l.wrap = true;
         })
-        .child(open.layout(|l| l.shrink = 0.0))
+        .child(portrait.layout(|l| l.shrink = 0.0))
         .child(
             w::column(ui)
                 .gap(unit)
@@ -216,7 +272,7 @@ fn toast(ui: &Ui, grove: Grove) -> El {
 }
 
 fn resting(state: &str) -> bool {
-    matches!(state, "done" | "stopped" | "error")
+    matches!(state, "idle" | "done" | "stopped" | "error")
 }
 
 fn children_block(ui: &Ui, grove: Grove) -> El {
@@ -235,10 +291,10 @@ fn children_block(ui: &Ui, grove: Grove) -> El {
                 }
             }
             live.extend(rest.into_iter().take(4));
-            rows.set(live);
+            rows.set_if_changed(live);
         }
     });
-    let col = w::column(ui).gap(ui.theme().spacing.unit);
+    let col = w::column(ui).fill_width().gap(ui.theme().spacing.unit);
     w::for_each(&col, rows, |c: &HeadChild| c.child_id.clone(), {
         let ui = ui.clone();
         let g = grove.clone();
@@ -250,49 +306,134 @@ fn children_block(ui: &Ui, grove: Grove) -> El {
 fn child_row(ui: &Ui, grove: &Grove, child: &HeadChild) -> El {
     let unit = ui.theme().spacing.unit;
     let id = child.child_id.clone();
-    let label = child.label.clone();
-    let g = grove.clone();
-    let open = w::button(ui, format!("Open side job: {label}"), move || g.open_child(&id));
-    let sub = format!(
-        "{}{}",
-        logic::state_words(&child.state),
-        if child.last_report.is_empty() {
-            String::new()
-        } else {
-            format!(" · {}", child.last_report)
+    let job = Signal::new(child.clone());
+    let title = w::text(ui, move || job.with(|c| c.label.clone()))
+        .variant("strong").fill_width().max_lines(2);
+    w::full_text_tooltip(&title);
+    let status = w::text(ui, move || job.with(|c| logic::state_words(&c.state).to_owned()))
+        .variant("muted").truncate();
+    let report = show(ui, move || job.with(|c| !c.last_report.trim().is_empty()), {
+        let ui = ui.clone();
+        move || {
+            let text = w::text(&ui, move || job.with(|c| c.last_report.clone()))
+                .variant("muted").fill_width().max_lines(2);
+            w::full_text_tooltip(&text);
+            text
         }
-    );
-    let stop = if !resting(&child.state) && child.state != "done" {
+    }).el();
+    let open = {
         let g = grove.clone();
-        let id = child.child_id.clone();
-        let label = child.label.clone();
-        Some(
-            w::button(ui, format!("Stop {label}"), move || g.stop_child(&id)).variant("quiet"),
-        )
-    } else {
-        None
+        let id = id.clone();
+        w::button(ui, "Open", move || g.open_child(&id))
+            .semantics(move || job.with(|c| {
+                Semantics::new(Role::Button)
+                    .label(format!("Open side job: {}", c.label))
+                    .action(Action::Click)
+            }))
     };
-    let clear = if resting(&child.state) {
+    let stop = show(ui, move || job.with(|c| matches!(
+        c.state.as_str(), "working" | "queued" | "waiting" | "blocked"
+    )), {
+        let ui = ui.clone();
         let g = grove.clone();
-        let id = child.child_id.clone();
-        let label = child.label.clone();
-        Some(w::button(ui, format!("Clear {label}"), move || g.forget_child(&id)).variant("quiet"))
-    } else {
-        None
-    };
-    let mut row = w::row(ui)
-        .align(Align::Center)
+        let id = id.clone();
+        move || {
+            let g = g.clone();
+            let id = id.clone();
+            w::button(&ui, "Stop", move || g.stop_child(&id))
+                .variant("quiet")
+                .semantics(move || job.with(|c| {
+                    Semantics::new(Role::Button).label(format!("Stop {}", c.label)).action(Action::Click)
+                }))
+        }
+    }).el();
+    let clear = show(ui, move || job.with(|c| resting(&c.state)), {
+        let ui = ui.clone();
+        let g = grove.clone();
+        let id = id.clone();
+        move || {
+            let g = g.clone();
+            let id = id.clone();
+            w::button(&ui, "Clear", move || g.forget_child(&id))
+                .variant("quiet")
+                .semantics(move || job.with(|c| {
+                    Semantics::new(Role::Button).label(format!("Clear {}", c.label)).action(Action::Click)
+                }))
+        }
+    }).el();
+    let children = grove.children;
+    w::column(ui)
+        .fill_width()
         .gap(unit)
-        .child(open)
-        .child(w::text(ui, child.label.clone()).variant("strong"))
-        .child(w::text(ui, sub).variant("muted"));
-    if let Some(b) = stop {
-        row = row.child(b);
+        .padding(Insets::all(unit * 2.0))
+        .style(crate::tokens::well_surface(&ui.theme().colors))
+        .semantics(move || job.with(|c| Semantics::new(Role::Group).label(c.label.clone())))
+        .child(title)
+        .child(status)
+        .child(report)
+        .child(w::wrap(ui).fill_width().gap(unit).child(open).child(stop).child(clear))
+        .bind(move || {
+            // The list keeps the same card instance by child ID across polls.
+            children.with(|rows| {
+                if let Some(child) = rows.iter().find(|c| c.child_id == id) {
+                    job.set_if_changed(child.clone());
+                }
+            });
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::studio::Studio;
+    use remedy_ui::testing::TestApp;
+    use remedy_ui::{AppConfig, WindowSpec};
+
+    #[test]
+    fn grove_side_job_with_long_text_stays_compact_and_updates_in_place() {
+        let label = "Verification (PUC tests, fuzz, determinism)";
+        for width in [300.0, 800.0] {
+            let grove = Grove::preview(Studio::preview());
+            let child = HeadChild {
+                child_id: "verification".into(),
+                session_id: "verification-session".into(),
+                label: label.into(),
+                task: String::new(),
+                state: "working".into(),
+                last_report: "Done. ".repeat(30),
+            };
+            grove.children.set(vec![child]);
+            let preview = grove.clone();
+            let mut app = TestApp::new(AppConfig::new("Grove side jobs"), move |app| {
+                app.open(WindowSpec::new("Grove").size(width, 900.0), move |ui, _| {
+                    ui.root().child(head_block(ui, preview));
+                });
+            });
+            app.frames(3);
+            let card = app.find(Role::Group, label).unwrap();
+            let card_bounds = card.bounds().unwrap();
+            assert!(card_bounds.height() < 180.0, "{width}px: {card_bounds:?}");
+            let open_label = format!("Open side job: {label}");
+            let open = app.find(Role::Button, &open_label).unwrap();
+            let stop = app.find(Role::Button, &format!("Stop {label}")).unwrap();
+            for button in [&open, &stop] {
+                let bounds = button.bounds().unwrap();
+                assert!(bounds.min.x >= card_bounds.min.x && bounds.max.x <= card_bounds.max.x);
+                assert!(bounds.width() < 120.0, "button label took over the card");
+            }
+            grove.children.update(|jobs| {
+                jobs[0].state = "idle".into();
+                jobs[0].last_report = "Ran out of time.".into();
+            });
+            app.frames(3);
+            assert_eq!(app.find(Role::Button, &open_label).unwrap().id(), open.id());
+            assert!(app.find(Role::Button, &format!("Stop {label}")).is_none());
+            assert!(app.find(Role::Button, &format!("Clear {label}")).is_some());
+            assert!(app.reader_view().iter().any(|node| node.name.as_deref() == Some("Ran out of time.")));
+            assert!(app.press(Role::Button, &open_label));
+            assert_eq!(grove.place.get(), super::super::state::Place::Child("verification".into()));
+        }
     }
-    if let Some(b) = clear {
-        row = row.child(b);
-    }
-    row
 }
 
 fn add_job(ui: &Ui, grove: Grove) -> El {
@@ -317,7 +458,7 @@ fn add_job(ui: &Ui, grove: Grove) -> El {
                         .unwrap_or_default()
                 }
             });
-            w::row(&ui)
+            w::wrap(&ui)
                 .align(Align::Center)
                 .gap(ui.theme().spacing.unit)
                 .child(w::button(&ui, {

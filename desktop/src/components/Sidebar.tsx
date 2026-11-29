@@ -56,6 +56,9 @@ interface SidebarProps {
   onExport?: (id: string) => void
   onImport?: () => void
   hasMore?: boolean
+  loading?: boolean
+  loadError?: string | null
+  onRetry?: () => void
   loadingMore?: boolean
   onLoadMore?: () => void
   footer?: ReactNode
@@ -84,6 +87,9 @@ export function Sidebar({
   onExport,
   onImport,
   hasMore,
+  loading,
+  loadError,
+  onRetry,
   loadingMore,
   onLoadMore,
   footer,
@@ -750,9 +756,17 @@ export function Sidebar({
           </div>
         )}
 
-        {groups.every((g) => g.sessions.length === 0) && sessions.length === 0 && (
+        {loadError && (
+          <div className="px-3 py-4 text-sm">
+            <p role="status">{loadError}</p>
+            <button type="button" className="mt-2 underline" disabled={loading} onClick={onRetry}>
+              Retry
+            </button>
+          </div>
+        )}
+        {sessions.length === 0 && !loadError && (
           <div className="px-3 py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-            No sessions yet
+            {loading ? 'Loading sessions…' : 'No sessions yet'}
           </div>
         )}
       </div>
@@ -1098,7 +1112,7 @@ function ProjectSection({
                                     : s.origin_channel.slice(0, 2).toUpperCase()}
                         </span>
                       )}
-                      {busySet.has(s.id) && <SessionBusyBadge />}
+                      {(busySet.has(s.id) || s.claimed) && <SessionBusyBadge />}
                       <span className="truncate">{s.title || 'New Session'}</span>
                     </button>
                   )}

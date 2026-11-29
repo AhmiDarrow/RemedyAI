@@ -36,7 +36,7 @@ code, and file paths stay as written. Help in this wiki is still English.
 
 | Input | Action |
 |-------|--------|
-| **Enter** | Send; while Remedy works, steer the current turn (she reads it when her current step finishes, answers it in a line and keeps going unless you say stop) |
+| **Enter** | Send or steer the current turn while Remedy works |
 | **Ctrl+Enter** | Interrupt a running turn with your message |
 | **Alt+Enter** | Queue a message after the current turn |
 | **Shift+Enter** | New line |
@@ -45,6 +45,17 @@ code, and file paths stay as written. Help in this wiki is still English.
 | **/** | Slash command menu |
 | Drag / paste | Attach files or images |
 | **Click any chat image** | Open the **image viewer** |
+
+When you steer, Remedy confirms that she received your message. She can answer
+while a background job keeps running. A foreground step may need to return
+first. Ask for an update or correct course in the same conversation.
+
+### Conversation history
+
+Studio shows a slim history strip for the full saved session. Hover a mark to preview
+your message and Remedy’s response. Click the mark, or focus it and press Enter,
+to jump back. Older turns open with nearby messages. Scroll the strip to find
+earlier turns, and select **Latest** when you want to follow new messages again.
 
 ### Image viewer & markup
 
@@ -86,10 +97,22 @@ puts the file on the composer rail so you can point things out to Remedy.
 
 Remedy is a **workbench**: chat in the center, real tools on the rails.
 
+Studio’s **Tool activity** pane follows new work. Scroll up to read earlier
+commands or results without losing your place. Choose **Latest activity** or
+press **End** with the pane focused to follow new output again.
+
+Long messages from either speaker can use the full conversation width.
+**Settings → Appearance → Message style** lets you choose **Square cards**,
+**Rounded bubbles**, or **Plain text** for Studio and Grove.
+**Settings → Appearance → Workspace theme** changes panels, tabs, menus, and spacing.
+Choose **Workbench** for framed panes, **Open canvas** for flush surfaces with
+underlined tabs, or **Notebook** for inset pages and rounded panels.
+The layout applies to Grove Home, Alongside, and Storyline as well as Studio.
+
 | Rail tool | What it is |
 |-----------|------------|
 | **Sessions** | Chats, projects, messenger threads |
-| **Settings** | Provider, the local mind, messengers, appearance |
+| **Settings** | Provider, optional local models, messengers, appearance |
 | **Files** | In-app file browser for the session/project |
 | **Terminal** | In-app shell: pick PowerShell, Command Prompt, Git Bash or WSL from **Shell** in its toolbar on this PC |
 | **Browser** | Embedded WebView2 research pane (**↗** = system browser) |
@@ -200,11 +223,10 @@ ran (**▸ Bash ×3 · Read**). While a step runs the line says what it is
 click it for all of it. The actions pane on the left follows the work as it
 happens.
 
-**Settings → You & Agent → While she works** sets how much she tells you:
-**Every step** (the default: a line before each batch of tools and after what she
-finds), **Key moments** (start, a change of plan, a failure, done) or **Only at
-the end**. If she goes several rounds without a word, Remedy asks her to say what
-she is doing. This works the same for every provider.
+**Settings → You & Agent → While she works** controls how often Remedy checks in.
+**Regular updates** shares findings as work progresses. **Key moments** covers
+milestones and changes of plan. **Mostly at the end** keeps the chat quiet until
+the outcome, unless you ask a question or Remedy needs your input.
 
 **Communication style** (You & Agent) is how she talks: **Balanced**, **Warm**,
 **Candid**, **Efficient**, **Detailed** or **Playful**. Every style keeps you posted.

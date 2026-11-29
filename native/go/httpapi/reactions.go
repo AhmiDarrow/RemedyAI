@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -29,10 +30,10 @@ const (
 
 // reactionMeanings is the closed set and what each one tells Remedy.
 var reactionMeanings = map[string]string{
-	ReactionThumbsUp:    "approve / go ahead",
-	ReactionThumbsDown:  "reconsider / try again",
-	ReactionHeart:       "this landed well",
-	ReactionBrokenHeart: "this disappointed",
+	ReactionThumbsUp:    "yes / go ahead",
+	ReactionThumbsDown:  "no / reconsider",
+	ReactionHeart:       "I love it",
+	ReactionBrokenHeart: "I’m disappointed / this missed what I wanted",
 }
 
 var reactionAliases = map[string]string{
@@ -241,18 +242,21 @@ func reactionSnippet(content string, max int) string {
 // reactionSignalText is how an owner reaction reaches a running turn: a
 // short, clearly-labelled note, not a new request.
 func reactionSignalText(emoji, content string) string {
-	return "[Owner reaction — not a new request] The owner reacted " + emoji +
-		" (" + reactionMeanings[emoji] + ") to your message: \"" + reactionSnippet(content, 160) +
-		"\". Take it into account; do not reply to the reaction itself."
+	if emoji == "" {
+		return fmt.Sprintf("[Owner reaction — not a new request] The owner cleared their reaction to your reply %q.", reactionSnippet(content, 160))
+	}
+	return "[Owner reaction — not a new request] " + reactionHistoryNote(emoji, content) +
+		" This is the latest reaction to that reply. Use it as feedback in context."
 }
 
 // reactionHistoryNote is how a recorded owner reaction shows up in the next
 // turn's transcript, ahead of the owner's next message.
-func reactionHistoryNote(emoji string) string {
-	if _, ok := reactionMeanings[emoji]; !ok {
+func reactionHistoryNote(emoji, content string) string {
+	meaning, ok := reactionMeanings[emoji]
+	if !ok {
 		return ""
 	}
-	return "(Owner reacted " + emoji + " to your previous reply — " + reactionMeanings[emoji] + ".)"
+	return fmt.Sprintf("(Owner reacted %s to this Remedy reply — %s. Quoted reply: %q.)", emoji, meaning, reactionSnippet(content, 160))
 }
 
 // deliverReactionSignal routes an owner reaction. It never starts a turn.
@@ -267,6 +271,7 @@ func reactionHistoryNote(emoji string) string {
 //   - otherwise: recorded only (the next turn sees it in the transcript).
 func (s *Server) deliverReactionSignal(sid, msgID, emoji, content string) (signal string, approval map[string]any) {
 	if emoji == "" {
+		s.claims.queueReaction(sid, msgID, reactionSignalText(emoji, content))
 		return "cleared", nil
 	}
 	if (emoji == ReactionThumbsUp || emoji == ReactionThumbsDown) && s.reactionBoundToLiveTurn(sid, msgID) {
@@ -293,15 +298,15 @@ func (s *Server) deliverReactionSignal(sid, msgID, emoji, content string) (signa
 				if approve {
 					decision = "approved"
 				}
+				s.claims.queueReaction(sid, msgID, reactionSignalText(emoji, content)+
+					" The pending confirmation was "+decision+" in the app.")
 				s.approvals.notify(item, decision)
 				return "confirmation_" + decision, s.approvals.ToPublic(item)
 			}
 		}
 	}
-	if s.claims != nil && s.claims.IsClaimed(sid) {
-		if ok, _ := s.claims.TryPushNudge(sid, reactionSignalText(emoji, content)); ok {
-			return "delivered", nil
-		}
+	if s.claims.queueReaction(sid, msgID, reactionSignalText(emoji, content)) {
+		return "delivered", nil
 	}
 	return "recorded", nil
 }

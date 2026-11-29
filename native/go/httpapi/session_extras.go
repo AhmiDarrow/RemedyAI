@@ -86,15 +86,20 @@ func (s *Server) handleSteerSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"steered": false, "reason": "no_turn"})
 		return
 	}
-	ok, reason := s.claims.TryPushNudge(sid, text)
+	ok, reason := s.claims.pushNudge(sid, text, func() error {
+		if s.sessions != nil {
+			_, err := s.sessions.AddMessage(sid, "user", text, nil, nil)
+			return err
+		}
+		return nil
+	})
+	if reason == "save_failed" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Could not save your message. Please try again."})
+		return
+	}
 	if !ok {
 		writeJSON(w, http.StatusOK, map[string]any{"steered": false, "reason": reason})
 		return
-	}
-	if s.sessions != nil {
-		if _, found, err := s.sessions.Get(sid); err == nil && found {
-			_, _ = s.sessions.AddMessage(sid, "user", text, nil, nil)
-		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"steered": true, "reason": "ok"})
 }

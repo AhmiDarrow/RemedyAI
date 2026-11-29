@@ -221,7 +221,7 @@ func muscleRouteTarget(policy, prompt, taskKind, sessionProv, cfgProv string, ha
 		return ""
 	}
 
-	// auto: clearly easy chats go to the 4B mind even when a cloud provider
+	// Auto: clearly easy chats can use the optional local model when a cloud provider
 	// is selected, to save tokens. The easy gate is conservative.
 	easy := mindHandlesEasy && hasMind && isEasyUserChat(prompt, taskKind, false)
 	if easy {
@@ -252,30 +252,11 @@ func muscleRouteTarget(policy, prompt, taskKind, sessionProv, cfgProv string, ha
 	return ""
 }
 
-func mindChatModel(home string, cfg ConfigMap) cognition.Model {
-	host := "127.0.0.1"
-	port := visionDefaultPort
-	if cfg != nil {
-		vcfg := visionSectionFromConfig(cfg)
-		if h := strings.TrimSpace(anyString(vcfg["host"])); h != "" {
-			host = h
-		}
-		if p := anyInt(vcfg["port"], visionDefaultPort); p > 0 {
-			port = p
-		}
-	}
-	if !visionPortOpen(host, port) {
-		return nil
-	}
-	return &providers.OpenAICompat{
-		BaseURL: fmt.Sprintf("http://%s:%d/v1", host, port),
-		APIKey:  "unused",
-		Model:   "qwen35-4b-mind",
-	}
-}
-
 func rmbChatModel(home string, cfg ConfigMap) cognition.Model {
-	return tryLiveModel(home, cfg, "rmb", "", fmt.Sprintf("http://127.0.0.1:%d/v1", rmbDefaultPort))
+	if strings.EqualFold(cfgString(cfg, "llm_provider", ""), "rmb") {
+		return tryLiveModel(home, cfg, "rmb", cfgString(cfg, "llm_model", ""), cfgString(cfg, "llm_base_url", ""))
+	}
+	return tryLiveModel(home, cfg, "rmb", "", "")
 }
 
 func discoveredLocalModel(home string, cfg ConfigMap) cognition.Model {
@@ -359,33 +340,34 @@ func applyMuscleRoute(home string, req TurnRequest, live cognition.Model) cognit
 	if req.PlanMode {
 		kind = "coding"
 	}
-	hasMind := mindChatModel(home, cfg) != nil
-	hasRMB := rmbChatModel(home, cfg) != nil
-	hasLocal := discoveredLocalModel(home, cfg) != nil
-	hasFrontier := frontierChatModel(home, cfg) != nil
+	rmb := rmbChatModel(home, cfg)
+	hasMind := rmb != nil && anyBoolDef(loadRmbJSON(home)["enabled"], false)
+	local := discoveredLocalModel(home, cfg)
+	frontier := frontierChatModel(home, cfg)
 	easyOn := mindHandlesEasyChats(cfg)
 	// Attachments make a turn ineligible for the easy-chat divert.
 	if len(req.Attachments) > 0 {
 		easyOn = false
 	}
-	target := muscleRouteTarget(policy, req.Prompt, kind, sessionProv, cfgProv, hasMind, hasRMB, hasLocal, hasFrontier, activeCloud, easyOn)
+	target := muscleRouteTarget(policy, req.Prompt, kind, sessionProv, cfgProv, hasMind, rmb != nil, local != nil, frontier != nil, activeCloud, easyOn)
 	switch target {
 	case "mind":
-		if m := mindChatModel(home, cfg); m != nil {
-			noteVisionUse()
-			return m
+		if model, ok := rmb.(*providers.OpenAICompat); ok && model != nil {
+			helper := *model
+			helper.NoTools = true
+			return &helper
 		}
 	case "rmb":
-		if m := rmbChatModel(home, cfg); m != nil {
-			return m
+		if rmb != nil {
+			return rmb
 		}
 	case "local":
-		if m := discoveredLocalModel(home, cfg); m != nil {
-			return m
+		if local != nil {
+			return local
 		}
 	case "frontier":
-		if m := frontierChatModel(home, cfg); m != nil {
-			return m
+		if frontier != nil {
+			return frontier
 		}
 	}
 	return live

@@ -4,14 +4,118 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 const rmbTestToken = "tok-rmb-test-not-a-secret"
+
+func TestRmbHFRejectsTruncatedResume(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "model.gguf")
+	if err := os.WriteFile(dest+".partial", bytes.Repeat([]byte{1}, 100), 0600); err != nil {
+		t.Fatal(err)
+	}
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Range"); got != "bytes=100-" {
+			t.Errorf("wrong download range: %q", got)
+		}
+		w.Header().Set("Content-Range", "bytes 100-149/200")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = fmt.Fprint(w, strings.Repeat("x", 50))
+	}))
+	defer host.Close()
+	s := &Server{hf: newHFProgress()}
+	s.runHFDownload(context.Background(), host.URL, dest, 200)
+	if _, err := os.Stat(dest); !os.IsNotExist(err) || s.hf.snapshot()["phase"] != "error" {
+		t.Fatalf("incomplete download was published: %v, %#v", err, s.hf.snapshot())
+	}
+}
+
+func TestProductionRmbSetupDoesNotInstallVisionWeights(t *testing.T) {
+	home := t.TempDir()
+	s := &Server{homeDir: home, vision: NewNativeVisionWorker()}
+	status := s.visionStatusPayload(true)
+	if status["bundled"] != false || status["delivery"] != "optional_rmb" {
+		t.Fatalf("unexpected vision status: %v", status)
+	}
+	if !anyBoolDef(s.setupSnapshot()["mind_optional"], false) {
+		t.Fatal("first-run setup still requires a model")
+	}
+	for _, handler := range []http.HandlerFunc{s.handleVisionInstall, s.handleVisionActivate, s.handleSetupMindRetry} {
+		response := httptest.NewRecorder()
+		handler(response, httptest.NewRequest(http.MethodPost, "/", nil))
+		var body map[string]any
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body["ok"] != false {
+			t.Fatalf("legacy route accepted model installation: %s", response.Body.String())
+		}
+	}
+	if _, err := os.Stat(visionHome(home)); !os.IsNotExist(err) {
+		t.Fatalf("setup initialized model storage: %v", err)
+	}
+}
+
+func TestAttachmentTextReadsWindowsEncodingsDirectly(t *testing.T) {
+	for _, data := range [][]byte{
+		{0xef, 0xbb, 0xbf, 'I', 'D'},
+		{0xff, 0xfe, 'I', 0, 'D', 0},
+		{0xfe, 0xff, 0, 'I', 0, 'D'},
+	} {
+		if got, ok := decodeAttachmentText(data); !ok || got != "ID" {
+			t.Fatalf("decodeAttachmentText(%x) = %q, %v", data, got, ok)
+		}
+	}
+	if _, ok := decodeAttachmentText([]byte{0xff, 0xfe, 'I'}); ok {
+		t.Fatal("truncated UTF-16 was accepted")
+	}
+}
+
+func TestSharedRmbMindRequiresLiveMultimodalCapability(t *testing.T) {
+	home := t.TempDir()
+	projector := filepath.Join(home, "mmproj.gguf")
+	if err := os.WriteFile(projector, []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	multimodal := make(chan bool, 1)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		caps := []string{"completion"}
+		if <-multimodal {
+			caps = append(caps, "multimodal")
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"models": []any{map[string]any{"name": "local-mind", "capabilities": caps}},
+			"data":   []any{map[string]any{"id": "local-mind", "meta": map[string]any{"n_ctx": 4096}}},
+		})
+	}))
+	defer host.Close()
+	if err := saveRmbJSON(home, map[string]any{
+		"enabled": true,
+		"port":    host.Listener.Addr().(*net.TCPAddr).Port,
+		"mmproj":  projector,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := ConfigMap{"llm_provider": "rmb"}
+	multimodal <- false
+	if got := sharedRmbMind(home, cfg); got != nil {
+		t.Fatalf("text-only endpoint was used for vision: %#v", got)
+	}
+	multimodal <- true
+	got := sharedRmbMind(home, cfg)
+	if got == nil || got.BaseURL != host.URL+"/v1" || got.Model != "local-mind" ||
+		!got.NoTools || got.ContextWindow() != 4096 {
+		t.Fatalf("wrong shared mind: %#v", got)
+	}
+}
 
 type fixtureRmbController struct {
 	started bool
@@ -196,6 +300,14 @@ func TestRmbUseBindsProvider(t *testing.T) {
 		t.Fatalf("provider=%v body=%s", cfg["llm_provider"], text)
 	}
 	_ = body
+}
+
+func TestRmbUseKeepsProviderIfHostCannotStart(t *testing.T) {
+	s, home := newRmbTestServer(t, nil)
+	_, body, _ := doRmbJSON(t, s, http.MethodPost, "/api/rmb/use", nil)
+	if body["ok"] != false || cfgString(LoadConfig(home), "llm_provider", "") == "rmb" {
+		t.Fatalf("failed start switched chat: %v", body)
+	}
 }
 
 func TestRmbHfProgressIdle(t *testing.T) {

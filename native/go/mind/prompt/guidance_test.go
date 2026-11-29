@@ -72,7 +72,8 @@ func TestAwayText(t *testing.T) {
 func TestComputerUseDistinctive(t *testing.T) {
 	p := computerUsePlaybook()
 	for _, s := range []string{
-		"You have the full capability of a person at the keyboard:",
+		"Use the input and observation tools already available on this PC:",
+		"if the selected model supports images. Click only when coordinates are verified.",
 		"The loop when something is unfamiliar or an action fails:",
 		"A form is one job, not a pile of unfocused keystrokes:",
 		"These pages lie to click-by-text. Do this, in order:",

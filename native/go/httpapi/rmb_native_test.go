@@ -11,16 +11,20 @@ func TestRmbCommandCarriesTheSavedSettings(t *testing.T) {
 		"ctx_size": 16384, "n_gpu_layers": 20, "threads": 6, "thinking": "off",
 		"temperature": 0.7, "seed": 42, "mlock": true, "rope_scaling": "yarn", "yarn_orig_ctx": 8192,
 	})
-	cmd := rmbCommand("llama-server", "model.gguf", "127.0.0.1", 8787, state, nil)
+	help := []byte("usage: llama-server --reasoning mode --reasoning-format format")
+	cmd := rmbCommand("llama-server", "model.gguf", "127.0.0.1", 8787, state, help)
 	line := strings.Join(cmd, " ")
 	for _, want := range []string{
 		"llama-server -m model.gguf --host 127.0.0.1 --port 8787 --ctx-size 16384 -ngl 20",
 		"--threads 6", "--reasoning off", "--temp 0.7", "--seed 42", "--mlock", "--jinja",
-		"--rope-scaling yarn --yarn-orig-ctx 8192", "--reasoning-format deepseek",
+		"--rope-scaling yarn --yarn-orig-ctx 8192",
 	} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("missing %q in: %s", want, line)
 		}
+	}
+	if slices.Contains(cmd, "--reasoning-format") {
+		t.Fatal("managed launch should use the chat template's reasoning format")
 	}
 	// Unset figures are not sent, so llama-server keeps its own defaults.
 	for _, absent := range []string{"--mirostat", "--dry-multiplier", "--xtc-probability", "--tensor-split", "--no-mmap"} {

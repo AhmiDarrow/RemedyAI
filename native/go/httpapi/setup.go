@@ -204,6 +204,7 @@ func (s *Server) setupSnapshot() map[string]any {
 	sess := loadSetupSession(home)
 	setupSessionMu.Unlock()
 
+	_, mindOptional := s.vision.(rmbVisionWorker)
 	mind := s.visionStatusPayload(true)
 	if mind == nil {
 		mind = map[string]any{}
@@ -235,6 +236,7 @@ func (s *Server) setupSnapshot() map[string]any {
 		"status":                sess.Status,
 		"onboarding_pending":    sess.OnboardingPending,
 		"mind_ready":            mindIsReady(mind),
+		"mind_optional":         mindOptional,
 		"mind_failure":          failure,
 		"mind_progress":         progressOut,
 		"fallback_suggested":    sess.FallbackSuggested || failure != nil,
@@ -391,6 +393,10 @@ func (s *Server) finalizeSetupSession(sess *setupSession, status string) error {
 }
 
 func (s *Server) handleSetupMindRetry(w http.ResponseWriter, r *http.Request) {
+	if _, optional := s.vision.(rmbVisionWorker); optional {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Choose an optional GGUF in Settings → Local models."})
+		return
+	}
 	if s.refuseVisionWorker(w) {
 		return
 	}

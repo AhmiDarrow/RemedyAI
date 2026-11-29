@@ -202,24 +202,9 @@ impl Workspace {
     }
 }
 
-thread_local! {
-    static CURRENT: RefCell<Option<Workspace>> = const { RefCell::new(None) };
-}
-
-/// Remember the shell's slide models. [`crate::rails`] reads them while drawing.
-pub fn install(ws: Workspace) {
-    CURRENT.with(|slot| *slot.borrow_mut() = Some(ws));
-}
-
-/// Drop the models when the shell goes away.
-pub fn uninstall() {
-    CURRENT.with(|slot| *slot.borrow_mut() = None);
-}
-
-/// Files, Terminal, Browser, Scratch, or Automations, when a shell installed them.
-/// Sessions and Settings stay with the rails. Browser without a registered host
-/// still returns the follow-up note.
-pub fn rail_body(ui: &Ui, slide: crate::layout::SlideId) -> Option<El> {
+/// Tool panels use the models owned by the shell drawing them.
+/// Sessions and Settings stay with the rails.
+pub fn rail_body(ui: &Ui, ws: &Workspace, slide: crate::layout::SlideId) -> Option<El> {
     let id = match slide {
         crate::layout::SlideId::Files => SlideId::Files,
         crate::layout::SlideId::Terminal => SlideId::Terminal,
@@ -228,8 +213,7 @@ pub fn rail_body(ui: &Ui, slide: crate::layout::SlideId) -> Option<El> {
         crate::layout::SlideId::Automations => SlideId::Automations,
         _ => return None,
     };
-    let ws = CURRENT.with(|slot| slot.borrow().clone())?;
-    Some(slide_body(ui, &ws, id))
+    Some(slide_body(ui, ws, id))
 }
 
 /// The slide's body, with no frame. Rails and the pop-out both call this.
@@ -295,36 +279,15 @@ thread_local! {
 
 type BrowserBody = Box<dyn Fn(&Ui) -> El>;
 
-/// Registers the browser slide from the computer-use port. Until that lands,
-/// the slide explains that its host is still that pull request.
+/// Overrides the default in-app browser body.
 pub fn set_browser_body(build: impl Fn(&Ui) -> El + 'static) {
     BROWSER.with(|slot| *slot.borrow_mut() = Some(Box::new(build)));
 }
 
 fn browser_body(ui: &Ui) -> El {
-    BROWSER.with(|slot| {
-        if let Some(build) = slot.borrow().as_ref() {
-            return build(ui);
-        }
-        let colors = ui.theme().colors.clone();
-        let unit = ui.theme().spacing.unit;
-        w::column(ui)
-            .gap(unit)
-            .padding(remedy_ui::core::Insets {
-                top: unit * 2.0,
-                bottom: unit * 2.0,
-                start: unit * 2.0,
-                end: unit * 2.0,
-            })
-            .style(remedy_ui::style::StylePatch::new().background(colors.panel).foreground(colors.text))
-            .child(w::text(ui, "Browser").style(remedy_ui::style::StylePatch::new().weight(600.0)))
-            .child(
-                w::text(
-                    ui,
-                    "The browser host lands with the computer-use port. This pop-out is ready for it.",
-                )
-                .variant("muted"),
-            )
+    BROWSER.with(|slot| match slot.borrow().as_ref() {
+        Some(build) => build(ui),
+        None => crate::browser::body(ui),
     })
 }
 

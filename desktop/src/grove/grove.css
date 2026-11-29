@@ -27,8 +27,12 @@
   align-items: center;
   gap: 0.4rem;
 }
-.grove-switch {
+.grove-workspace-links {
+  display: flex;
+  gap: 6px;
   margin-left: auto;
+}
+.grove-switch {
   font-size: 0.78rem;
   color: var(--text-secondary);
   border: 1px solid var(--border);

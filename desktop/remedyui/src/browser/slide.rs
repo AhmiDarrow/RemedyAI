@@ -40,7 +40,7 @@ pub fn rail(ui: &Ui, studio: Studio) -> El {
 pub fn body(ui: &Ui) -> El {
     match super::host::live() {
         Some(model) => chrome(ui, &model, None),
-        None => preview(ui),
+        None => chrome(ui, &Model::preview(), None),
     }
 }
 
@@ -471,7 +471,8 @@ fn embed(ui: &Ui, model: &Model) -> El {
         })
         .allow(move |req| allow_model.allow_navigation(&req.url));
     let (element, view) = web_view(ui, options);
-    model.attach_view(view.clone());
+    let generation = model.attach_view(view.clone());
+    let unmount = model.clone();
     let progress = model.clone();
     let watched = view.clone();
     let last_status = std::rc::Rc::new(std::cell::RefCell::new(None::<WebViewStatus>));
@@ -484,7 +485,11 @@ fn embed(ui: &Ui, model: &Model) -> El {
             l.min_width = Length::Px(0.0);
             l.min_height = Length::Px(0.0);
         })
+        .on_removed(move || unmount.detach_view(generation))
         .bind(move || {
+            if !progress.owns_view(generation) {
+                return;
+            }
             let url = watched.url();
             let loading = watched.is_loading();
             progress.on_progress(&url, loading);

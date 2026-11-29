@@ -273,11 +273,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   })
 
   const hasImageAttachments = attachments.some((a) => a.is_image)
-  const modelHasVision = chatModelSupportsVision(llmProvider, llmModel)
+  const usingRmb = llmProvider === 'rmb'
+  const modelHasVision = usingRmb ? visionStatus?.ready === true : chatModelSupportsVision(llmProvider, llmModel)
   const closePreview = useCallback(() => setPreviewImage(null), [])
 
   useEffect(() => {
-    if (!hasImageAttachments) return
+    if (!hasImageAttachments || !usingRmb) return
     let cancelled = false
     void getVisionStatus()
       .then((s) => {
@@ -289,7 +290,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     return () => {
       cancelled = true
     }
-  }, [hasImageAttachments, attachments.length])
+  }, [hasImageAttachments, usingRmb, llmModel])
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -1095,8 +1096,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         </div>
       )}
 
-      {hasImageAttachments &&
-        (!modelHasVision || (visionStatus?.force_decode && visionStatus?.ready)) && (
+      {hasImageAttachments && !modelHasVision && (
         <div
           className="mb-2 px-2.5 py-1.5 rounded-md text-[11px] leading-snug flex items-start justify-between gap-2"
           style={{
@@ -1105,25 +1105,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             color: 'var(--text-secondary)',
           }}
         >
-          <div>
-            {visionStatus?.ready && (!modelHasVision || visionStatus.force_decode) ? (
-              <>
-                <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Decoded locally</span>
-                {' · '}
-                {visionStatus.force_decode && modelHasVision
-                  ? `Prefer-local is on — image brief via ${visionStatus.model?.name || 'SmolVLM2 2.2B'} (saves provider vision tokens).`
-                  : `This chat model is text-only; images go through ${visionStatus.model?.name || 'SmolVLM2 2.2B'} on this PC.`}
-              </>
-            ) : (
-              <>
-                This chat model may not see images.
-                {visionStatus?.installed
-                  ? ' Local vision is on this computer and starts with Remedy.'
-                  : ' Local vision downloads with Remedy — no extra step.'}
-              </>
-            )}
-          </div>
-          {onOpenSettings && !visionStatus?.ready ? (
+          <div>This model may not see images. For exact text, attach the source file or paste the text.</div>
+          {onOpenSettings ? (
             <button
               type="button"
               className="shrink-0 px-2 py-0.5 rounded text-[10px] font-medium"

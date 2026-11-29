@@ -3,6 +3,7 @@ import {
   useState,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useContext,
   createContext,
@@ -46,7 +47,7 @@ import {
   type ToolProcessMode,
 } from '../utils/toolLabels'
 import { useStickToBottom } from '../hooks/useStickToBottom'
-import { feedHiddenCount, feedNextChunk, feedWindowStart } from '../utils/feedWindow'
+import { feedNextChunk, feedWindowStart } from '../utils/feedWindow'
 import { DiffCode } from './DiffCode'
 import { useI18n } from '../i18n'
 
@@ -840,10 +841,8 @@ export function MessageFeed({
         `${s.id}:${s.status}:${(s.resultText || '').length}:${(s.argsText || '').length}`,
     )
     .join('|')
-  // The owner's newest message (or a submit that is still in flight — the
-  // stickNonce) re-attaches the feed to the floor. Nothing else forces it —
-  // tokens, tools, images never do; a session switch floors via the new
-  // scroller mount, not via this key.
+  // Local sends reattach via stickNonce. Another client's messages leave
+  // the reader in place.
   const lastUserMsgId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i]!
@@ -861,8 +860,8 @@ export function MessageFeed({
     endKeyJumps: true,
     enabled: messages.some((message) => !message.reverted) || streaming,
     followActive: streaming,
-    alwaysOfferJump: messages.length > 2 || streaming,
-    reattachKey: `${lastUserMsgId ?? ''}:${stickNonce}`,
+    alwaysOfferJump: messages.length > 0 || streaming,
+    reattachKey: stickNonce,
     deps: [
       messages.length,
       partialText,
@@ -942,15 +941,21 @@ export function MessageFeed({
 
   // Unread delta for the jump pill: messages that landed since the user
   // scrolled away (+1 while a reply is still streaming in).
-  const detachedAtCountRef = useRef<number | null>(null)
-  if (showJump && detachedAtCountRef.current === null) {
-    detachedAtCountRef.current = visible.length
-  } else if (!showJump && detachedAtCountRef.current !== null) {
-    detachedAtCountRef.current = null
+  const seen = useRef<{ sessionId: string | null; detached: boolean; tail: string | null; settled: number } | null>(null)
+  const tail = visible.at(-1)?.id ?? null
+  const prev = seen.current
+  let settled = 0
+  if (showJump && prev?.detached && prev.sessionId === sessionId) {
+    settled = prev.settled
+    if (tail !== prev.tail && tail) {
+      const last = prev.tail ? visible.findLastIndex((row) => row.id === prev.tail) : -1
+      if (last >= 0 || !prev.tail) settled += visible.length - last - 1
+    }
   }
-  const unread = showJump && detachedAtCountRef.current !== null
-    ? Math.max(0, visible.length - detachedAtCountRef.current) + (streaming && partialText ? 1 : 0)
-    : 0
+  useLayoutEffect(() => {
+    seen.current = { sessionId, detached: showJump, tail, settled }
+  }, [sessionId, showJump, tail, settled])
+  const unread = showJump ? settled + Number(streaming) : 0
 
   // Window long chats: only mount recent messages (virtualization lite).
   // "Load earlier" reveals one more chunk per click — never the whole transcript.
@@ -958,12 +963,19 @@ export function MessageFeed({
   useEffect(() => {
     setRevealed(0)
   }, [sessionId])
-  const windowed = useMemo(() => {
-    const start = feedWindowStart(visible.length, revealed)
-    return start > 0 ? visible.slice(start) : visible
-  }, [visible, revealed])
-  const hiddenCount = feedHiddenCount(visible.length, revealed)
-  const nextChunk = feedNextChunk(visible.length, revealed)
+  const windowAnchor = useRef<{ sessionId: string | null; first?: string } | null>(null)
+  const preferredStart = feedWindowStart(visible.length, revealed)
+  const anchor = windowAnchor.current
+  const previousStart = showJump && anchor?.sessionId === sessionId && anchor.first
+    ? visible.findIndex((row) => row.id === anchor.first) : -1
+  const start = previousStart < 0 ? preferredStart : Math.min(previousStart, preferredStart)
+  const first = visible[start]?.id
+  useLayoutEffect(() => {
+    windowAnchor.current = { sessionId, first }
+  }, [sessionId, first])
+  const windowed = useMemo(() => start > 0 ? visible.slice(start) : visible, [visible, start])
+  const hiddenCount = start
+  const nextChunk = Math.min(hiddenCount, feedNextChunk(visible.length, revealed))
 
   const feedItems = useMemo(() => {
     const items: Array<

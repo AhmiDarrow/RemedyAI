@@ -244,6 +244,20 @@ mod tests {
         assert_eq!(pack.chrome.elevation_blur, 0.0);
         assert_eq!(pack.chrome.elevation_offset, 2.0);
     }
+
+    #[test]
+    fn palette_ink_reflects_the_theme_without_lowering_readability() {
+        use remedy_ui::themes::{ThemeChoice, PALETTES};
+        for palette in PALETTES {
+            let picked = theme_for_id(palette.id, None, false);
+            let original = ThemeChoice::Palette(palette.id.into()).resolve(None, false);
+            assert_ne!(picked.colors.text, original.colors.text, "{} text did not change", palette.id);
+            for surface in [picked.colors.bg, picked.colors.panel, picked.colors.card] {
+                assert!(picked.colors.text.contrast(surface) >= 4.5, "{} body text", palette.id);
+                assert!(picked.colors.muted.contrast(surface) >= 4.5, "{} muted text", palette.id);
+            }
+        }
+    }
 }
 
 impl ThemePack {
@@ -282,7 +296,34 @@ pub fn theme_for_id(id: &str, system_dark: Option<bool>, high: bool) -> remedy_u
         return if high { high_contrast(&t) } else { t };
     }
     let choice = if id == "system" { ThemeChoice::System } else { ThemeChoice::Palette(id.to_string()) };
-    choice.resolve(system_dark, high)
+    let mut theme = choice.resolve(system_dark, high);
+    if !high {
+        let colors = &mut theme.colors;
+        let accent = colors.accent;
+        let tint_plane = |plane: remedy_ui::core::Color, weight| {
+            let tinted = plane.mix_oklab(accent, weight);
+            let readable = |ink: remedy_ui::core::Color| {
+                tinted.contrast(ink) >= 4.5_f32.min(plane.contrast(ink))
+            };
+            if readable(colors.text) && readable(colors.muted) { tinted } else { plane }
+        };
+        let panel = tint_plane(colors.panel, 0.06);
+        let card = tint_plane(colors.card, 0.10);
+        colors.panel = panel;
+        colors.card = card;
+        let surfaces = [colors.bg, colors.panel, colors.card];
+        let tint = |ink: remedy_ui::core::Color, weight| {
+            let tinted = ink.mix_oklab(accent, weight);
+            if surfaces.into_iter().all(|surface| tinted.contrast(surface) >= 4.5) {
+                tinted
+            } else {
+                ink
+            }
+        };
+        colors.text = tint(colors.text, 0.16);
+        colors.muted = tint(colors.muted, 0.18);
+    }
+    theme
 }
 
 /// Depth tokens from the active pack.

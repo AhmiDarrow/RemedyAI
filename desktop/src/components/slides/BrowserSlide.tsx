@@ -138,12 +138,14 @@ let hideTimer: ReturnType<typeof setTimeout> | null = null
  * Separate OS popup only when the user clicks ↗ (system browser).
  */
 export function BrowserSlide() {
+  const nativeBrowser = isTauri()
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [home, setHome] = useState(DEFAULT_BROWSER_HOME)
   const [url, setUrl] = useState(DEFAULT_BROWSER_HOME)
   const [activeUrl, setActiveUrl] = useState(DEFAULT_BROWSER_HOME)
   const [status, setStatus] = useState('Loading homepage…')
   const [loaded, setLoaded] = useState(false)
+  const [frameRevision, setFrameRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const autoStarted = useRef(false)
   const goRef = useRef<(raw: string) => Promise<void>>(async () => {})
@@ -701,9 +703,9 @@ export function BrowserSlide() {
           type="button"
           className="px-1.5 py-1 rounded disabled:opacity-40"
           style={{ border: '1px solid var(--border)', color: 'var(--text-secondary)' }}
-          title="Back"
+          title={nativeBrowser ? 'Back' : 'Back is available in Remedy Desktop'}
           aria-label="Back"
-          disabled={!loaded || busy}
+          disabled={!nativeBrowser || !loaded || busy}
           onClick={() => {
             if (!isTauri() || !loaded) return
             void tauriInvoke('browser_go_back')
@@ -717,9 +719,9 @@ export function BrowserSlide() {
           type="button"
           className="px-1.5 py-1 rounded disabled:opacity-40"
           style={{ border: '1px solid var(--border)', color: 'var(--text-secondary)' }}
-          title="Forward"
+          title={nativeBrowser ? 'Forward' : 'Forward is available in Remedy Desktop'}
           aria-label="Forward"
-          disabled={!loaded || busy}
+          disabled={!nativeBrowser || !loaded || busy}
           onClick={() => {
             if (!isTauri() || !loaded) return
             void tauriInvoke('browser_go_forward')
@@ -740,13 +742,17 @@ export function BrowserSlide() {
         </button>
         <button
           type="button"
-          className="px-1.5 py-1 rounded"
+          className="px-1.5 py-1 rounded disabled:opacity-40"
           style={{
             border: '1px solid var(--border)',
             color: shieldOn ? 'var(--success)' : 'var(--text-muted)',
           }}
+          disabled={!nativeBrowser}
+          aria-label="Privacy Shield"
           title={
-            shieldOn
+            !nativeBrowser
+              ? 'Privacy Shield is available in the native browser'
+              : shieldOn
               ? 'Privacy Shield on — blocks ad/tracker navigations & hides many ads (Settings to toggle)'
               : 'Privacy Shield off — enable in Settings → Project / Browser'
           }
@@ -775,9 +781,15 @@ export function BrowserSlide() {
           className="px-1.5 py-1 rounded disabled:opacity-40"
           style={{ border: '1px solid var(--border)', color: 'var(--text-secondary)' }}
           title="Reload"
+          aria-label="Reload"
           disabled={!loaded || busy}
           onClick={() => {
-            if (!isTauri() || !loaded) return
+            if (!loaded) return
+            if (!nativeBrowser) {
+              setFrameRevision((revision) => revision + 1)
+              flashStatus('Reloading', 1800)
+              return
+            }
             void tauriInvoke('browser_reload')
               .then(() => flashStatus('Reloaded', 1800))
               .catch(() => void go(activeUrl))
@@ -930,7 +942,7 @@ export function BrowserSlide() {
         </div>
         <button
           type="button"
-          className="px-1.5 py-1 rounded font-medium text-[10px] whitespace-nowrap"
+          className="px-1.5 py-1 rounded font-medium text-[10px] whitespace-nowrap disabled:opacity-40"
           style={{
             border: `1px solid ${desktopSite ? 'var(--accent)' : 'var(--border)'}`,
             color: desktopSite ? 'var(--accent)' : 'var(--text-secondary)',
@@ -940,17 +952,16 @@ export function BrowserSlide() {
             minWidth: 52,
           }}
           title={
-            desktopSite
+            !nativeBrowser
+              ? 'Mobile and desktop site mode are available in Remedy Desktop'
+              : desktopSite
               ? 'Desktop site on — full layout UA. Click for mobile view (better in this rail).'
               : 'Mobile view (default) — compact layout for the rail. Click for desktop site.'
           }
           aria-pressed={desktopSite}
           aria-label={desktopSite ? 'Desktop site on' : 'Mobile view on'}
+          disabled={!nativeBrowser}
           onClick={() => {
-            if (!isTauri()) {
-              flashStatus('Mobile/Desktop view needs the desktop app (WebView2)', 4000)
-              return
-            }
             const next = !desktopSite
             const prev = desktopSite
             // Optimistic UI
@@ -1059,8 +1070,9 @@ export function BrowserSlide() {
           </div>
         )}
         {/* Desktop: native child webview paints here. Web UI fallback: iframe. */}
-        {!isTauri() && loaded && (
+        {!nativeBrowser && loaded && (
           <iframe
+            key={frameRevision}
             title="Remedy Browser"
             src={activeUrl}
             className="absolute inset-0 w-full h-full border-0"

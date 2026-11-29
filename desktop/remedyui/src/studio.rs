@@ -186,6 +186,7 @@ pub struct Studio {
     pub projects: Signal<Vec<Project>>,
     /// Messages of the active session.
     pub messages: Signal<Vec<ChatMessage>>,
+    pub(crate) history_window: Signal<Option<Vec<ChatMessage>>>,
     /// In-flight assistant text, not yet a finished row (or the live tail).
     pub partial: Signal<String>,
     /// Tool steps for the turn that is streaming.
@@ -335,6 +336,7 @@ impl Studio {
                 collapsed: false,
             }]),
             messages: Signal::new(Vec::new()),
+            history_window: Signal::new(None),
             partial: Signal::new(String::new()),
             live_steps: Signal::new(Vec::new()),
             live_thinking: Signal::new(String::new()),
@@ -803,6 +805,17 @@ impl Studio {
         })
     }
 
+    pub(crate) fn saved_reaction(&self, id: &str, from_agent: bool) -> Option<String> {
+        let find = |rows: &[ChatMessage]| {
+            rows.iter().find(|row| row.id == id).map(|row| {
+                if from_agent { row.agent_reaction.clone() } else { row.user_reaction.clone() }
+            })
+        };
+        self.messages.with(|rows| find(rows)).or_else(|| {
+            self.history_window.with(|window| window.as_deref().and_then(find))
+        })
+    }
+
     /// Drops the in-flight tail so a new session does not keep the previous turn.
     pub(crate) fn clear_live(&self) {
         self.partial.set(String::new());
@@ -819,20 +832,23 @@ impl Studio {
     }
 
     pub(crate) fn finish_assistant(&self, error: Option<String>) {
-        self.close_live(error, true);
+        remedy_ui::reactive::batch(|| self.close_live(error, true));
     }
 
     /// Closes what she has said so far as a message of its own while the turn
     /// goes on: the owner's mid-turn message goes under it and the rest of her
     /// reply starts a new bubble below that.
     pub(crate) fn seal_live(&self) {
-        self.close_live(None, false);
-        self.streaming.set(true);
+        remedy_ui::reactive::batch(|| {
+            self.close_live(None, false);
+            self.streaming.set(true);
+        });
     }
 
     fn close_live(&self, error: Option<String>, end: bool) {
-        let partial = self.partial.get();
-        let breaks = self.live_breaks.get();
+        let mut body = self
+            .partial
+            .with(|partial| self.live_breaks.with(|breaks| work::reply_after(partial, breaks).to_owned()));
         let mut steps = self.live_steps.get();
         let thinking = self.live_thinking.get();
         let id = self
@@ -840,10 +856,13 @@ impl Studio {
             .get()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| format!("local-a-{}", self.alloc_msg_id()));
-        let reaction = self.live_user_reaction.get();
+        let reaction = self.messages.with(|rows| {
+            rows.iter()
+                .find(|row| row.id == id)
+                .map(|row| row.user_reaction.clone())
+        }).unwrap_or_else(|| self.live_user_reaction.get());
         self.clear_live();
         self.streaming.set(false);
-        let mut body = work::reply_after(&partial, &breaks);
         work::settle(&mut steps, error.is_some());
         if let Some(ref err) = error {
             if body.is_empty() {
@@ -864,13 +883,18 @@ impl Studio {
         } else {
             "assistant"
         };
-        let spoken = body.clone();
-        let speak = role == "assistant";
-        let job = self.active.get().and_then(|sid| self.depth.job(&sid));
-        let request_id = job.as_ref().map(|j| j.request_id.clone()).unwrap_or_default();
+        let spoken = (end && role == "assistant").then(|| body.clone());
+        let job = self.active.with(|active| {
+            self.depth.jobs.with(|jobs| {
+                jobs.iter()
+                    .find(|job| active.as_deref() == Some(job.session_id.as_str()))
+                    .map(|job| (job.request_id.clone(), job.started_secs))
+            })
+        });
+        let (request_id, started) = job.map_or_else(|| (String::new(), self.now()), |job| job);
         // The time this part of the reply began, as the runtime will store it.
         let pinned = self.clock.get().is_some();
-        let created_at = Some(crate::time::rfc3339(job.filter(|_| !pinned).map(|j| j.started_secs).unwrap_or_else(|| self.now())));
+        let created_at = Some(crate::time::rfc3339(if pinned { self.now() } else { started }));
         let message = ChatMessage {
             role: role.into(),
             created_at,
@@ -880,15 +904,16 @@ impl Studio {
             request_id,
             ..ChatMessage::plain(id.clone(), "assistant", body)
         };
-        let existed = self.messages.get().iter().any(|row| row.id == id);
-        self.messages.update(move |m| {
+        let mut inserted = false;
+        self.messages.update(|m| {
             if let Some(existing) = m.iter_mut().find(|row| row.id == id) {
-                *existing = message.clone();
+                *existing = message;
             } else {
                 m.push(message);
+                inserted = true;
             }
         });
-        if !existed {
+        if inserted {
             if let Some(sid) = self.active.get() {
                 self.sessions.update(|list| {
                     if let Some(s) = list.iter_mut().find(|s| s.id == sid) {
@@ -902,8 +927,8 @@ impl Studio {
         if !end {
             return;
         }
-        if speak {
-            crate::depth::speak_reply(self, &spoken);
+        if let Some(text) = spoken {
+            crate::depth::speak_reply(self, &text);
         }
         crate::depth::after_finish(self);
     }

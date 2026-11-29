@@ -456,9 +456,7 @@ func (p *RegistryPolicy) Concurrent(call cognition.ToolCall) bool {
 // callIsReadOnlyAction reports a call that only reads, on a tool whose
 // descriptor risk is the highest thing it can do. `jobs` is registered
 // RiskMutation because kill terminates a process tree, which means the registry
-// demands a capability token for every jobs call; list and tail still only
-// read, and asking the owner to approve reading a log would train them to
-// approve without looking.
+// demands a capability token for every jobs call. Only kill changes a process.
 func callIsReadOnlyAction(call cognition.ToolCall) bool {
 	if strings.TrimSpace(call.Name) != "jobs" {
 		return false
@@ -470,7 +468,7 @@ func callIsReadOnlyAction(call cognition.ToolCall) bool {
 		return false
 	}
 	action := strings.TrimSpace(body.Action)
-	return action == "list" || action == "tail"
+	return action == "list" || action == "tail" || action == "read" || action == "wait"
 }
 
 // decideOwnerMoment is the non-waivable path (pay / credentials / irreversible
@@ -505,7 +503,7 @@ func toolCommandPreview(call cognition.ToolCall) string {
 
 // serverOwnedInputFields are set by the runtime from the session, never by
 // the model or an API caller: they choose the jail root, the shell's write
-// roots and the owner home the Python worker reads.
+// roots and the home directory used by session tools.
 var serverOwnedInputFields = []string{"home_dir", "workspace_root", "project_path", "access_scope", "write_roots", "owner_confirmed", "page_context", "caller_origin"}
 
 // toolBinding is what the runtime, not the model, decides about a tool call:
@@ -544,14 +542,16 @@ func bindToolInput(call cognition.ToolCall, b toolBinding) cognition.ToolCall {
 
 	isShell := name == "bash" || name == "shell.exec" || name == "shell_exec"
 	_, isSessionTool := sessionToolIDs[name]
-	isRail := name == "computer.navigate" || name == "computer_navigate" ||
-		name == "computer.snapshot" || name == "computer_snapshot"
-	isComputer := strings.HasPrefix(name, "computer.") || strings.HasPrefix(name, "computer_")
+	dotted := toolNameDotted(name)
+	isRail := dotted == "computer.navigate" || dotted == "computer.snapshot"
 	// shell.exec has no session in its schema; bash needs one for background
 	// jobs, and the session tools are named for it. Rail tools take the same
 	// session so a model-supplied session_id cannot drive another chat's browser.
-	if isSessionTool || name == "bash" || isRail {
+	if isSessionTool || name == "bash" {
 		call.Input = injectSessionBinding(call.Input, b.HomeDir, b.SessionID)
+	}
+	if isRail {
+		call.Input = injectSessionBinding(call.Input, "", b.SessionID)
 	}
 	if isPartnerTool(name) {
 		call.Input = injectSessionBinding(call.Input, "", b.SessionID)
@@ -570,7 +570,8 @@ func bindToolInput(call cognition.ToolCall, b toolBinding) cognition.ToolCall {
 			call.Input = injectBoolField(call.Input, tools.GoBoundField, true)
 		}
 	}
-	if isComputer {
+	switch dotted {
+	case "computer.uia.action", "computer.click", "computer.type", "computer.key":
 		live := strings.TrimSpace(b.PageContext)
 		if live != "" {
 			call.Input = injectSingleField(call.Input, "page_context", live)

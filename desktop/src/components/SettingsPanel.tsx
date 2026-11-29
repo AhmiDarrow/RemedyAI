@@ -364,7 +364,8 @@ export function SettingsPanel({
           stopVisionPoll()
           setVisionBusy(false)
           if (phase === 'ready') {
-            setVisionMsg('Visual decoder ready — SmolVLM2 2.2B')
+            setVisionMsg('llama.cpp installed. Choose a GGUF to continue.')
+            await refreshRmb()
           } else if (phase === 'error') {
             setVisionMsg(vs?.progress?.error || 'Install failed')
           } else if (phase === 'cancelled') {
@@ -376,7 +377,7 @@ export function SettingsPanel({
         }
       })()
     }, 1500)
-  }, [refreshVision, stopVisionPoll])
+  }, [refreshRmb, refreshVision, stopVisionPoll])
 
   useEffect(() => () => stopVisionPoll(), [stopVisionPoll])
 

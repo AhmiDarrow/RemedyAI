@@ -5,11 +5,15 @@
 //! opts in itself with [`SpanBackground::chip`]. A plain paragraph stays one
 //! text run so a streamed reply is still in the reader view.
 
+use std::rc::Rc;
+use std::time::Duration;
+
 use crate::depth::api;
 use crate::depth::logic::{
     chat_markdown_url, classify_diff_line, is_diff_language, looks_like_unified_diff,
     remote_image_host, sanitize_assistant_text, DiffLineKind,
 };
+use remedy_ui::a11y::{Role, Semantics};
 use remedy_ui::core::Insets;
 use remedy_ui::layout::Length;
 use remedy_ui::paint::Image;
@@ -24,6 +28,9 @@ const CHIP: f32 = 14.0;
 /// Inline markdown as one rich run. Used for the live bubble, which has to
 /// update as tokens arrive.
 pub fn inline_rich(content: &str, chip: remedy_ui::core::Color) -> RichText {
+    if !content.contains(['`', '*', '~']) {
+        return RichText::plain(content);
+    }
     let mut rich = RichText::new();
     let code = code_patch(chip);
     for (i, line) in content.split('\n').enumerate() {
@@ -36,12 +43,16 @@ pub fn inline_rich(content: &str, chip: remedy_ui::core::Color) -> RichText {
 }
 
 /// A finished message: blocks, diffs, and images under the bubble text.
-pub fn blocks(ui: &Ui, content: &str, assistant: bool, on_image: impl Fn(String) + Clone + 'static) -> El {
+pub fn blocks(ui: &Ui, content: &str, assistant: bool, on_image: impl Fn(String, Image) + Clone + 'static) -> El {
     let text = if assistant {
         sanitize_assistant_text(content)
     } else {
         content.to_string()
     };
+    let mut blocks = split_blocks(&text);
+    if blocks.len() == 1 && matches!(blocks.first(), Some(Block::Paragraph(_))) {
+        return render_block(ui, blocks.remove(0), on_image);
+    }
     let unit = ui.theme().spacing.unit;
     let mut col = w::column(ui)
         .gap(unit)
@@ -52,8 +63,8 @@ pub fn blocks(ui: &Ui, content: &str, assistant: bool, on_image: impl Fn(String)
     if text.trim().is_empty() {
         return col.child(w::text(ui, "…").variant("muted"));
     }
-    for block in split_blocks(&text) {
-        col = col.child(render_block(ui, &block, on_image.clone()));
+    for block in blocks {
+        col = col.child(render_block(ui, block, on_image.clone()));
     }
     col
 }
@@ -93,6 +104,13 @@ fn push_inline(rich: &mut RichText, line: &str, code: &TextStylePatch) {
 
 fn push_markup(rich: &mut RichText, mut rest: &str) {
     while !rest.is_empty() {
+        // Copy the span before the next possible marker in one operation.
+        let plain = rest.find(['*', '~']).unwrap_or(rest.len());
+        if plain != 0 {
+            rich.push_text(&rest[..plain]);
+            rest = &rest[plain..];
+            continue;
+        }
         if let Some((mark, len, patch)) = next_mark(rest) {
             if let Some(end) = rest[len..].find(mark) {
                 let inner = &rest[len..len + end];
@@ -105,9 +123,9 @@ fn push_markup(rich: &mut RichText, mut rest: &str) {
                 }
             }
         }
-        let ch = rest.chars().next().unwrap();
-        rich.push_text(&rest[..ch.len_utf8()]);
-        rest = &rest[ch.len_utf8()..];
+        // The unmatched marker is ASCII.
+        rich.push_text(&rest[..1]);
+        rest = &rest[1..];
     }
 }
 
@@ -187,15 +205,23 @@ fn parse_chart(text: &str) -> Option<Chart> {
 /// A paragraph with block structure the chat's own run cannot draw: a table, a heading,
 /// a list or a quote. It goes to the engine's CommonMark.
 fn is_structured(text: &str) -> bool {
-    let lines: Vec<&str> = text.lines().map(str::trim_start).collect();
-    let table = lines.iter().filter(|l| l.starts_with('|')).count() >= 2;
-    table
-        || lines.iter().any(|l| {
-            l.starts_with("# ") || l.starts_with("## ") || l.starts_with("### ") || l.starts_with("> ")
-                || l.starts_with("- ") || l.starts_with("+ ")
-                || (l.starts_with("* ") && !l[2..].contains('*'))
-                || l.split_once(". ").is_some_and(|(n, _)| !n.is_empty() && n.len() <= 3 && n.chars().all(|c| c.is_ascii_digit()))
-        })
+    let mut table_lines = 0;
+    text.lines().map(str::trim_start).any(|line| {
+        if line.starts_with('|') {
+            table_lines += 1;
+        }
+        table_lines >= 2
+            || line.starts_with("# ")
+            || line.starts_with("## ")
+            || line.starts_with("### ")
+            || line.starts_with("> ")
+            || line.starts_with("- ")
+            || line.starts_with("+ ")
+            || line.strip_prefix("* ").is_some_and(|rest| !rest.contains('*'))
+            || line.split_once(". ").is_some_and(|(number, _)| {
+                !number.is_empty() && number.len() <= 3 && number.bytes().all(|digit| digit.is_ascii_digit())
+            })
+    })
 }
 
 /// A link in a reply opens in Remedy's browser (the system browser when that cannot take
@@ -231,12 +257,10 @@ fn scan_blocks(text: &str) -> Vec<Block> {
         } else {
             (String::new(), after.to_string(), "")
         };
-        match (lang.eq_ignore_ascii_case("chart"), parse_chart(&body)) {
-            (true, Some(chart)) => out.push(Block::Chart(chart)),
-            _ => out.push(Block::Code { lang, text: body }),
-        }
-        if next.is_empty() && !rest[start + 3..].contains("```") && fence.is_none() {
-            break;
+        if let Some(chart) = lang.eq_ignore_ascii_case("chart").then(|| parse_chart(&body)).flatten() {
+            out.push(Block::Chart(chart));
+        } else {
+            out.push(Block::Code { lang, text: body });
         }
         rest = next;
         if rest.is_empty() {
@@ -292,31 +316,93 @@ fn image_line(line: &str) -> Option<(String, String)> {
     None
 }
 
-fn render_block(ui: &Ui, block: &Block, on_image: impl Fn(String) + Clone + 'static) -> El {
+fn render_block(ui: &Ui, block: Block, on_image: impl Fn(String, Image) + Clone + 'static) -> El {
     let chip = ui.theme().colors.bg.mix_oklab(ui.theme().colors.accent, 0.22);
     match block {
-        Block::Paragraph(text) if is_structured(text) => remedy_ui::rich::markdown(ui, text.clone(), open_link).layout(|l| {
-            l.width = Length::Percent(1.0);
-            l.min_width = Length::Px(0.0);
-        }),
-        Block::Chart(chart) => chart_block(ui, chart),
+        Block::Paragraph(text) if is_structured(&text) => {
+            if let Some(items) = long_numbered_list(&text) {
+                let list = w::column(ui).fill_width().semantics(Semantics::new(Role::List));
+                let rows = items.into_iter().map(|line| inline_rich(line, chip)).collect();
+                mount_list_batch(ui, &list, Rc::new(rows), 0);
+                list
+            } else {
+                remedy_ui::rich::markdown(ui, text, open_link).layout(|l| {
+                    l.width = Length::Percent(1.0);
+                    l.min_width = Length::Px(0.0);
+                })
+            }
+        }
+        Block::Chart(chart) => chart_block(ui, &chart),
         Block::Paragraph(text) => ui
             .el("bubble-body")
-            .text(inline_rich(text, chip))
+            .text(inline_rich(&text, chip))
             .selectable(true)
             .layout(|l| {
                 l.width = Length::Percent(1.0);
                 l.min_width = Length::Px(0.0);
             }),
         Block::Code { lang, text } => {
-            if is_diff_language(lang) || looks_like_unified_diff(text) || crate::depth::logic::should_render_as_diff(text, lang)
+            if is_diff_language(&lang) || looks_like_unified_diff(&text) || crate::depth::logic::should_render_as_diff(&text, &lang)
             {
-                diff_block(ui, text)
+                diff_block(ui, &text)
             } else {
-                code_block(ui, lang, text)
+                code_block(ui, &lang, &text)
             }
         }
-        Block::Image { alt, url } => image_block(ui, alt, url, on_image),
+        Block::Image { alt, url } => image_block(ui, &alt, &url, on_image),
+    }
+}
+
+/// Only use the lightweight list for long flat lists with simple inline
+/// markup. Nested lists, links, and other CommonMark constructs keep the
+/// regular renderer.
+fn long_numbered_list(text: &str) -> Option<Vec<&str>> {
+    if text.len() < 4096 {
+        return None;
+    }
+    let mut items = Vec::new();
+    let mut previous = None;
+    for line in text.lines() {
+        let (marker, body) = line.split_once(". ")?;
+        let number = marker.parse::<usize>().ok()?;
+        if !marker.bytes().all(|b| b.is_ascii_digit())
+            || marker.len() > 3
+            || previous.is_some_and(|n| number != n + 1)
+            || body.is_empty()
+            || body.starts_with(' ')
+            || body.contains(['[', ']', '<', '>', '|', '\\', '_', '\t', '&'])
+            || body.ends_with("  ")
+        {
+            return None;
+        }
+        items.push(line);
+        previous = Some(number);
+    }
+    (items.len() >= 48).then_some(items)
+}
+
+fn mount_list_batch(ui: &Ui, list: &El, rows: Rc<Vec<RichText>>, start: usize) {
+    const ITEMS_PER_FRAME: usize = 6;
+    let end = (start + ITEMS_PER_FRAME).min(rows.len());
+    remedy_ui::reactive::batch(|| {
+        for rich in &rows[start..end] {
+            let label = rich.as_str().to_owned();
+            let _ = list.clone().child(
+                ui.el("md_item")
+                    .fill_width()
+                    .text(rich.clone())
+                    .selectable(true)
+                    .semantics(Semantics::new(Role::ListItem).label(label)),
+            );
+        }
+    });
+    if end < rows.len() {
+        let (view, list) = (ui.clone(), list.clone());
+        ui.after(Duration::from_millis(16), move || {
+            if view.tree().contains(list.id()) {
+                mount_list_batch(&view, &list, rows, end);
+            }
+        });
     }
 }
 
@@ -509,7 +595,7 @@ fn diff_block(ui: &Ui, text: &str) -> El {
     col
 }
 
-fn image_block(ui: &Ui, alt: &str, url: &str, on_image: impl Fn(String) + Clone + 'static) -> El {
+fn image_block(ui: &Ui, alt: &str, url: &str, on_image: impl Fn(String, Image) + Clone + 'static) -> El {
     let safe = chat_markdown_url(url);
     if safe.is_empty() {
         return w::text(ui, alt).variant("muted");
@@ -548,18 +634,11 @@ fn image_block(ui: &Ui, alt: &str, url: &str, on_image: impl Fn(String) + Clone 
     loaded_image(ui, &safe, alt, on_image)
 }
 
-fn loaded_image(ui: &Ui, src: &str, alt: &str, on_image: impl Fn(String) + Clone + 'static) -> El {
+fn loaded_image(ui: &Ui, src: &str, alt: &str, on_image: impl Fn(String, Image) + Clone + 'static) -> El {
     let alt = if alt.is_empty() { "Image".to_string() } else { alt.to_string() };
     let src_owned = src.to_string();
     if let Some(image) = decode_local(src) {
-        let open = src_owned.clone();
-        return w::image(ui, image, alt)
-            .layout(|l| {
-                l.max_width = Length::Px(360.0);
-                l.max_height = Length::Px(280.0);
-                l.shrink = 1.0;
-            })
-            .on_click(move || on_image(open.clone()));
+        return editable_image(ui, image, alt, src_owned, on_image);
     }
     let slot: Signal<Option<Image>> = Signal::new(None);
     let err: Signal<String> = Signal::new(String::new());
@@ -569,23 +648,17 @@ fn loaded_image(ui: &Ui, src: &str, alt: &str, on_image: impl Fn(String) + Clone
     if let Ok(wake) = waker() {
         if url.starts_with("http://") || url.starts_with("https://") {
             api::fetch_bytes(&url, move |out| {
-                let _ = wake.post(move || match out {
-                    Ok(bytes) if bytes.len() <= api::IMAGE_CAP => {
-                        // The message may be gone by the time the image arrives.
-                        if let Some(image) = decode_bytes(&bytes) {
-                            let _ = slot_set.try_set(Some(image));
-                        } else {
-                            let _ = err_set.try_set("Could not read that image.".into());
-                        }
+                let decoded = out.and_then(|bytes| {
+                    if bytes.len() > api::IMAGE_CAP {
+                        return Err("That image is too large to show.".into());
                     }
-                    Ok(_) => drop(err_set.try_set("That image is too large to show.".into())),
+                    decode_bytes(&bytes).ok_or_else(|| "Could not read that image.".into())
+                });
+                let _ = wake.post(move || match decoded {
+                    Ok(image) => drop(slot_set.try_set(Some(image))),
                     Err(e) => drop(err_set.try_set(e)),
                 });
             });
-        } else if let Some(bytes) = data_bytes(&url) {
-            if let Some(image) = decode_bytes(&bytes) {
-                slot.set(Some(image));
-            }
         }
     }
     let open = src_owned;
@@ -599,12 +672,7 @@ fn loaded_image(ui: &Ui, src: &str, alt: &str, on_image: impl Fn(String) + Clone
         });
         let open = open.clone();
         let on_image = on_show.clone();
-        w::image(&u, image, alt2.clone())
-            .layout(|l| {
-                l.max_width = Length::Px(360.0);
-                l.max_height = Length::Px(280.0);
-            })
-            .on_click(move || on_image(open.clone()))
+        editable_image(&u, image, alt2.clone(), open, move |src, image| on_image(src, image))
     })
     .fallback({
         let u = ui.clone();
@@ -619,6 +687,32 @@ fn loaded_image(ui: &Ui, src: &str, alt: &str, on_image: impl Fn(String) + Clone
         }
     })
     .el()
+}
+
+fn editable_image(ui: &Ui, image: Image, alt: String, src: String, open: impl Fn(String, Image) + 'static) -> El {
+    use remedy_ui::a11y::{Action, Role, Semantics};
+    let label = format!("Edit {alt}");
+    let displayed = image.clone();
+    w::image(ui, displayed, alt)
+        .layout(|l| {
+            l.max_width = Length::Px(360.0);
+            l.max_height = Length::Px(280.0);
+            l.shrink = 1.0;
+        })
+        .focusable(true)
+        .semantics(Semantics::new(Role::Button).label(label).action(Action::Click))
+        .on_click(move || {
+            // Keep the existing larger markup limit for local originals. Remote
+            // images already have decoded pixels and require no second fetch.
+            let for_edit = if (image.width >= 960 || image.height >= 960)
+                && !src.starts_with("http://") && !src.starts_with("https://")
+            {
+                super::markup::decode_src(&src).unwrap_or_else(|| image.clone())
+            } else {
+                image.clone()
+            };
+            open(src.clone(), for_edit);
+        })
 }
 
 fn decode_local(src: &str) -> Option<Image> {
@@ -681,6 +775,33 @@ fn decode_bytes(bytes: &[u8]) -> Option<Image> {
 mod chart_tests {
     use super::*;
 
+    #[test]
+    fn a_remote_preview_opens_its_cached_image_in_the_editor() {
+        use remedy_ui::a11y::Role;
+        use remedy_ui::testing::TestApp;
+        use std::sync::Arc;
+
+        let src = "https://example.invalid/otter.png";
+        let pixels = Arc::<[u8]>::from(vec![150; 40 * 30 * 4]);
+        let image = Image::new(40, 30, pixels.clone());
+        let studio = crate::studio::Studio::preview();
+        let st = studio.clone();
+        let mut app = TestApp::window(move |ui, _| {
+            let depth = st.clone();
+            ui.root()
+                .child(editable_image(ui, image, "Otter".into(), src.into(), move |src, image| {
+                    depth.depth.show_image(src, image);
+                }))
+                .child(crate::depth::dialogs::mount(ui, st));
+        });
+        assert!(app.press(Role::Button, "Edit Otter"));
+        app.frames(3);
+        let selected = studio.depth.lightbox.get().expect("cached image reached editor");
+        assert!(Arc::ptr_eq(&selected.pixels, &pixels));
+        assert!(app.find(Role::Dialog, "Image markup").is_some());
+        assert!(app.find(Role::Image, "otter.png").is_some());
+    }
+
     /// A chart block becomes a chart; a broken one stays readable as code.
     #[test]
     fn a_chart_block_is_drawn_and_a_broken_one_stays_code() {
@@ -702,6 +823,17 @@ mod chart_tests {
         for no in ["Plain words.", "*emphasis* only", "Costs 3. Then more", "a | b"] {
             assert!(!is_structured(no), "{no}");
         }
+    }
+
+    #[test]
+    fn open_code_fence_is_rendered_once() {
+        let blocks = split_blocks("Prose before\n\n```rust\nfn main() {}");
+        assert!(matches!(
+            blocks.as_slice(),
+            [Block::Paragraph(prose), Block::Code { lang, text }]
+                if prose == "Prose before" && lang == "rust" && text == "fn main() {}"
+        ));
+        assert_eq!(sanitize_assistant_text("12345678é\n@@status: hidden"), "12345678é");
     }
 }
 

@@ -7,6 +7,7 @@ Run from anywhere: python packaging/check.py
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -37,18 +38,21 @@ def text(path: Path) -> str:
 
 def main() -> int:
     cargo = text(ROOT / "Cargo.toml")
-    need('version = "2.1.3"' in cargo, "Cargo.toml version is not 2.1.3")
+    package = cargo.split("[package]", 1)[-1].split("[", 1)[0]
+    version_match = re.search(r'^version\s*=\s*"(\d+\.\d+\.\d+)"$', package, re.MULTILINE)
+    need(version_match is not None, "Cargo.toml package version is missing or invalid")
+    version = version_match.group(1) if version_match else ""
     # A release that aborts on panic closes on any failure the engine would contain.
     need('panic = "abort"' not in cargo, "Cargo.toml: the release profile must unwind, not abort")
 
     feed = json.loads(text(HERE / "latest.json"))
-    need(feed.get("version") == "v2.1.3", "latest.json version")
+    need(feed.get("version") == f"v{version}", "latest.json version must match Cargo.toml")
     platforms = feed.get("platforms") or {}
     expected = {
-        "windows-x86_64": "/v2.1.3/Remedy.Desktop_2.1.3_x64-setup.exe",
-        "linux-x86_64": "/v2.1.3/Remedy.Desktop_2.1.3_amd64.AppImage",
-        "darwin-aarch64": "/runtime-v2.1.3/Remedy.Desktop_2.1.3_aarch64.app.tar.gz",
-        "darwin-x86_64": "/runtime-v2.1.3/Remedy.Desktop_2.1.3_x64.app.tar.gz",
+        "windows-x86_64": f"/v{version}/Remedy.Desktop_{version}_x64-setup.exe",
+        "linux-x86_64": f"/v{version}/Remedy.Desktop_{version}_amd64.AppImage",
+        "darwin-aarch64": f"/runtime-v{version}/Remedy.Desktop_{version}_aarch64.app.tar.gz",
+        "darwin-x86_64": f"/runtime-v{version}/Remedy.Desktop_{version}_x64.app.tar.gz",
     }
     for key, suffix in expected.items():
         entry = platforms.get(key) or {}

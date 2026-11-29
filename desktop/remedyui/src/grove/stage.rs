@@ -24,7 +24,8 @@ pub(super) fn stage(ui: &Ui, grove: Grove) -> El {
             l.grow = 1.0;
             l.basis = Length::Px(0.0);
         })
-        .style(StylePatch::new().background(colors.bg))
+        .style(crate::tokens::panel_surface(&colors))
+        .semantics(Semantics::new(Role::Region).label("Alongside browser"))
         .child(toolbar(ui, grove.clone()))
         .child(page(ui, grove))
 }
@@ -35,10 +36,20 @@ fn toolbar(ui: &Ui, grove: Grove) -> El {
     let line = colors.line.unwrap_or(colors.muted);
     let field = w::text_input(ui, "Browser address — URL or search")
         .placeholder("Search or enter URL");
+    let submit = field.clone();
+    let g = grove.clone();
+    let field = field.on_submit(move || g.go(&submit.value()));
     let f = field.clone();
     let g = grove.clone();
+    let browser = crate::browser::live();
     let el = field.el().bind(move || {
-        let url = g.stage_url.get();
+        let live = browser.as_ref().map(|model| model.live_url()).unwrap_or_default();
+        let url = if live.is_empty() {
+            g.stage_url.get()
+        } else {
+            g.stage_url.set_if_changed(live.clone());
+            live
+        };
         if f.value() != url {
             f.set_value(&url);
         }
@@ -165,12 +176,17 @@ fn toolbar(ui: &Ui, grove: Grove) -> El {
             l.width = Length::Percent(1.0);
             l.shrink = 0.0;
         })
-        .style(
-            StylePatch::new()
+        .style(match crate::tokens::workspace_style() {
+            crate::tokens::WorkspaceStyle::Workbench => StylePatch::new()
                 .background(colors.panel)
                 .border(line)
                 .border_width(1.0),
-        )
+            crate::tokens::WorkspaceStyle::Open => StylePatch::new().border_side(
+                remedy_ui::style::BorderEdge::Bottom,
+                remedy_ui::style::BorderSide::new(1.0, line),
+            ),
+            crate::tokens::WorkspaceStyle::Notebook => crate::tokens::raised_surface(&colors),
+        })
         .child(back)
         .child(forward)
         .child(home)

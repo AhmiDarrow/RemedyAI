@@ -8,6 +8,45 @@ use remedy_ui::style::{
 
 use crate::theme_pack::{self, DepthTokens};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum WorkspaceStyle {
+    #[default]
+    Workbench,
+    Open,
+    Notebook,
+}
+
+impl WorkspaceStyle {
+    pub(crate) fn from_id(id: &str) -> Self {
+        match id {
+            "open" => Self::Open,
+            "notebook" => Self::Notebook,
+            _ => Self::Workbench,
+        }
+    }
+
+    pub(crate) fn apply(self, theme: &mut remedy_ui::core::style::Theme) {
+        let ([small, medium, large], unit, control) = match self {
+            Self::Workbench => ([0.0, 2.0, 4.0], 4.0, 32.0),
+            Self::Open => ([2.0, 4.0, 6.0], 4.5, 34.0),
+            Self::Notebook => ([7.0, 12.0, 18.0], 5.0, 36.0),
+        };
+        theme.radii.small = small;
+        theme.radii.medium = medium;
+        theme.radii.large = large;
+        theme.spacing.unit = unit;
+        theme.spacing.control_height = control;
+    }
+}
+
+pub(crate) fn workspace_style() -> WorkspaceStyle {
+    remedy_ui::reactive::untrack(|| {
+        crate::settings::current()
+            .and_then(|s| s.workspace_style.try_with(|id| WorkspaceStyle::from_id(id)).ok())
+            .unwrap_or_default()
+    })
+}
+
 thread_local! {
     /// The applied look's text scale (its body size over the pack's), corner radii
     /// and spacing unit. Settings sets them with the theme ([`adopt`]); until then, the pack's own.
@@ -76,6 +115,12 @@ pub const ROW_ACTIONS: f32 = ROW_TOOL * 3.0 + 8.0;
 pub fn space() -> f32 {
     LOOK.with(|l| l.get().2)
 }
+
+/// Major layout intervals follow density without scaling text.
+pub(crate) fn density_spacing(density: remedy_ui::style::Density, compact: f32, cozy: f32) -> f32 {
+    if density == remedy_ui::style::Density::Compact { compact } else { cozy }
+}
+
 /// Shared gutter for headers, feeds, the composer and the sidebar.
 /// The gutter, at the applied theme's spacing.
 pub fn gutter() -> f32 {
@@ -297,7 +342,7 @@ pub fn surface_panel(colors: &ColorRoles) -> Color {
 
 /// Raised cards, presence frames, and settings blocks.
 pub fn surface_raised(colors: &ColorRoles) -> Color {
-    depth_for(colors).raised
+    depth_for(colors).raised.mix_oklab(colors.text, 0.04)
 }
 
 /// Overlay cards, menus, and popovers.
@@ -305,14 +350,72 @@ pub fn surface_overlay(colors: &ColorRoles) -> Color {
     depth_for(colors).overlay
 }
 
+/// A visible step between the content well and the controls above it.
+pub fn surface_header(colors: &ColorRoles) -> Color {
+    match workspace_style() {
+        WorkspaceStyle::Workbench => colors.panel.mix_oklab(surface_raised(colors), 0.65),
+        WorkspaceStyle::Open => colors.bg,
+        WorkspaceStyle::Notebook => readable_tint(colors.card, colors, 0.12),
+    }
+}
+
+pub(crate) fn pane_corner(framed: f32) -> f32 {
+    match workspace_style() {
+        WorkspaceStyle::Workbench => framed,
+        WorkspaceStyle::Open => 0.0,
+        WorkspaceStyle::Notebook => 16.0,
+    }
+}
+
+pub(crate) fn pane_header_rule(colors: &ColorRoles) -> Color {
+    if workspace_style() == WorkspaceStyle::Notebook {
+        hairline(colors).mix_oklab(colors.accent, 0.55)
+    } else {
+        hairline(colors)
+    }
+}
+
 /// Fill for the rounded Actions and Chat panes, sitting on the well.
 pub fn pane_fill(colors: &ColorRoles) -> Color {
-    colors.panel.mix_oklab(colors.bg, 0.06)
+    match workspace_style() {
+        WorkspaceStyle::Workbench => colors.panel,
+        WorkspaceStyle::Open => colors.bg,
+        WorkspaceStyle::Notebook => readable_tint(surface_raised(colors), colors, 0.05),
+    }
+}
+
+fn readable_tint(base: Color, colors: &ColorRoles, strength: f32) -> Color {
+    let tinted = base.mix_oklab(colors.accent, strength);
+    if tinted.contrast(colors.text) >= 4.5 && tinted.contrast(colors.muted) >= 4.5 {
+        tinted
+    } else {
+        base
+    }
 }
 
 /// Selected row or chip, accent used sparingly.
 pub fn selected_fill(colors: &ColorRoles) -> Color {
     colors.card.mix_oklab(colors.accent, 0.16)
+}
+
+pub(crate) fn navigation_style(colors: &ColorRoles, selected: bool) -> StylePatch {
+    let ink = if selected { colors.text } else { colors.muted };
+    match workspace_style() {
+        WorkspaceStyle::Workbench => chip(colors, selected).radius(0.0),
+        WorkspaceStyle::Open => StylePatch::new()
+            .foreground(ink)
+            .background(Color::TRANSPARENT)
+            .radius(0.0)
+            .border_width(0.0)
+            .border_side(BorderEdge::Bottom, BorderSide::new(2.0,
+                if selected { colors.accent } else { Color::TRANSPARENT })),
+        WorkspaceStyle::Notebook => StylePatch::new()
+            .foreground(ink)
+            .radius(corner(Corner::Pill))
+            .background(if selected { readable_tint(colors.card, colors, 0.16) } else { Color::TRANSPARENT })
+            .border(if selected { hairline(colors) } else { Color::TRANSPARENT })
+            .border_width(1.0),
+    }
 }
 
 /// Hard 2px solid offset. Blur stays zero.
@@ -340,6 +443,16 @@ fn bevel_edges(highlight: Color, shade: Color) -> StylePatch {
 
 /// Raised plane: line box, lit top/start, shaded bottom/end, hard shadow.
 pub fn raised_surface(colors: &ColorRoles) -> StylePatch {
+    match workspace_style() {
+        WorkspaceStyle::Open => return StylePatch::new()
+            .background(colors.panel)
+            .border_side(BorderEdge::Bottom, BorderSide::new(1.0, hairline(colors))),
+        WorkspaceStyle::Notebook => return StylePatch::new()
+            .background(readable_tint(surface_raised(colors), colors, 0.05))
+            .radius(12.0)
+            .border_side(BorderEdge::Start, BorderSide::new(2.0, pane_header_rule(colors))),
+        WorkspaceStyle::Workbench => {}
+    }
     let d = depth_for(colors);
     bevel_edges(d.highlight, d.well)
         .background(surface_raised(colors))
@@ -351,6 +464,20 @@ pub fn raised_surface(colors: &ColorRoles) -> StylePatch {
 /// Overlay plane for menus and popovers.
 pub fn overlay_surface(colors: &ColorRoles) -> StylePatch {
     let d = depth_for(colors);
+    match workspace_style() {
+        WorkspaceStyle::Open => return StylePatch::new()
+            .background(colors.card)
+            .border(hairline(colors))
+            .border_width(1.0)
+            .radius(4.0),
+        WorkspaceStyle::Notebook => return StylePatch::new()
+            .background(readable_tint(colors.card, colors, 0.06))
+            .border(hairline(colors))
+            .border_width(1.0)
+            .radius(16.0)
+            .shadow(Shadow::new(0.0, 6.0, 18.0, Color::BLACK.with_alpha(0.22))),
+        WorkspaceStyle::Workbench => {}
+    }
     bevel_edges(d.highlight, d.well)
         .background(surface_overlay(colors))
         .border(hairline(colors))
@@ -360,15 +487,36 @@ pub fn overlay_surface(colors: &ColorRoles) -> StylePatch {
 
 /// Panel sitting on the void: hairline only, no drop shadow.
 pub fn panel_surface(colors: &ColorRoles) -> StylePatch {
+    match workspace_style() {
+        WorkspaceStyle::Open => return StylePatch::new().background(colors.bg),
+        WorkspaceStyle::Notebook => return StylePatch::new()
+            .background(pane_fill(colors))
+            .border(hairline(colors))
+            .border_width(1.0)
+            .radius(16.0),
+        WorkspaceStyle::Workbench => {}
+    }
     StylePatch::new()
         .background(surface_panel(colors))
         .border(hairline(colors))
         .border_width(1.0)
+        .border_side(BorderEdge::Top, BorderSide::new(1.0, hairline(colors).mix_oklab(colors.text, 0.13)))
         .radius(corner(Corner::Small))
 }
 
 /// Sunken well for inputs, code, and the chat composer.
 pub fn well_surface(colors: &ColorRoles) -> StylePatch {
+    match workspace_style() {
+        WorkspaceStyle::Open => return StylePatch::new()
+            .background(colors.bg)
+            .border_side(BorderEdge::Bottom, BorderSide::new(1.0, hairline(colors))),
+        WorkspaceStyle::Notebook => return StylePatch::new()
+            .background(colors.panel)
+            .border(hairline(colors))
+            .border_width(1.0)
+            .radius(12.0),
+        WorkspaceStyle::Workbench => {}
+    }
     let d = depth_for(colors);
     bevel_edges(d.well, d.highlight)
         .background(colors.bg)
@@ -475,6 +623,20 @@ mod tests {
         theme.type_scale.body = base;
         adopt(&theme);
         assert!((size(BODY) - BODY.size).abs() < 0.01);
+    }
+
+    #[test]
+    fn workspace_themes_own_distinct_shapes_and_spacing() {
+        let mut theme = remedy_ui::core::style::Theme::dark_forest();
+        let metrics = [WorkspaceStyle::Workbench, WorkspaceStyle::Open, WorkspaceStyle::Notebook]
+            .map(|workspace| {
+                workspace.apply(&mut theme);
+                (theme.radii.large, theme.spacing.control_height, theme.spacing.unit)
+            });
+        assert!(metrics.windows(2).all(|pair| {
+            pair[0].0 < pair[1].0 && pair[0].1 < pair[1].1 && pair[0].2 < pair[1].2
+        }));
+        assert_eq!(WorkspaceStyle::from_id("old-id"), WorkspaceStyle::Workbench);
     }
 
     #[test]

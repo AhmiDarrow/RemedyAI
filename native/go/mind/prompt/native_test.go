@@ -77,6 +77,14 @@ func TestNativeSystemIsTheSameForEveryMessageOfASession(t *testing.T) {
 	if first.System != second.System {
 		t.Fatalf("the system prompt changed with the message, so no provider can cache it:\n%q\nvs\n%q", first.System, second.System)
 	}
+	for _, want := range []string{"Answer their direct question first", "Group related checks into one update", "Skip routine tool narration"} {
+		if !strings.Contains(first.System, want) {
+			t.Errorf("native conversation guidance lacks %q", want)
+		}
+	}
+	if strings.Contains(first.System, "never run a batch of tool calls without one") {
+		t.Fatal("native guidance still requires play-by-play narration")
+	}
 	if first.Context == second.Context {
 		t.Fatal("the context note should differ: only the first message is small talk")
 	}
@@ -141,6 +149,36 @@ func TestNativeChatModeLeavesTheWorkingRulesOut(t *testing.T) {
 	}
 }
 
+func TestNativePersonalAssistanceFollowsOwnerWorkMode(t *testing.T) {
+	const guidance = "computer.navigate opens Alongside"
+	for _, fixture := range []string{"empty_hello", "local_binding"} {
+		t.Run(fixture, func(t *testing.T) {
+			ce, in := nativeCase(t, fixture)
+			// A short location answer should continue the shopping task in the
+			// browser using the same working rules as the initial request.
+			in["message"] = "65802"
+			got, err := AssembleNative(ce.env, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got.System, guidance) {
+				t.Fatal("work-mode system prompt lacks Alongside guidance")
+			}
+			for _, flag := range []string{"chat_mode", "plan_mode", "outside"} {
+				in[flag] = true
+				got, err := AssembleNative(ce.env, in)
+				delete(in, flag)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(got.System, guidance) || strings.Contains(got.Context, guidance) {
+					t.Fatalf("Alongside guidance reached %s", flag)
+				}
+			}
+		})
+	}
+}
+
 func TestNativeLocalModelGetsOneSlimSystem(t *testing.T) {
 	ce, in := nativeCase(t, "local_binding")
 	n, err := AssembleNative(ce.env, in)
@@ -152,6 +190,9 @@ func TestNativeLocalModelGetsOneSlimSystem(t *testing.T) {
 	}
 	if !strings.HasPrefix(n.System, "You are a local assistant on this PC") {
 		t.Errorf("slim system = %.120q", n.System)
+	}
+	if !strings.Contains(n.System, "Answer directly and naturally") {
+		t.Errorf("local chat lost the native conversation guidance: %q", n.System)
 	}
 	if len(n.Sections) != 1 || n.Sections[0].Name != "local_slim_system" {
 		t.Errorf("sections = %+v", n.Sections)
