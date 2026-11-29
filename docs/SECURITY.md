@@ -111,7 +111,7 @@ We would rather you read these here than find them out.
 
 Run `remedy memory backup` for a passphrase-protected snapshot of saved chats and memory. It uses SQLite's online backup API and writes encrypted output without a plaintext staging file. The snapshot size limit is 256 MiB. Attachments and other profile files live separately.
 
-Run `remedy memory recover <backup.db.age> <new.db>` to recover to a new plaintext SQLite file. Recovery checks the entire encrypted file before writing and refuses to overwrite an existing file. Keep the passphrase separately from the backup. For existing scripts that explicitly need the legacy format, `remedy memory backup --plaintext` writes an unencrypted snapshot.
+Run `remedy memory recover <backup.db.age> <new.db>` to recover to a new plaintext SQLite file. Recovery authenticates the backup, checks SQLite integrity in a private staging file, and publishes the verified copy atomically. Choose a fresh filename with no existing database or SQLite sidecars. Keep the passphrase separately from the backup. For existing scripts that explicitly need the legacy format, `remedy memory backup --plaintext` writes an unencrypted snapshot.
 
 ## Reporting a problem
 

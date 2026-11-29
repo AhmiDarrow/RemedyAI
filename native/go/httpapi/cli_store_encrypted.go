@@ -3,9 +3,11 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,14 +145,63 @@ func RecoverEncryptedBackup(source, destination, passphrase string) error {
 	if len(plain) > maxEncryptedSnapshot || !bytes.HasPrefix(plain, []byte("SQLite format 3\x00")) {
 		return errors.New("backup is not a supported SQLite snapshot")
 	}
-	out, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	destination, err = filepath.Abs(destination)
 	if err != nil {
 		return err
 	}
-	_, writeErr := out.Write(plain)
-	err = errors.Join(writeErr, out.Sync(), out.Close())
-	if err != nil {
-		_ = os.Remove(destination)
+	if err := checkRecoveryDestination(destination); err != nil {
+		return err
 	}
-	return err
+	out, err := createRecoveryFile(filepath.Dir(destination))
+	if err != nil {
+		return err
+	}
+	defer os.Remove(out.Name())
+	defer out.Close()
+	_, writeErr := out.Write(plain)
+	if err := errors.Join(writeErr, out.Sync(), out.Close()); err != nil {
+		return err
+	}
+	if err := verifyRecoveredSQLite(out.Name()); err != nil {
+		return err
+	}
+	if err := checkRecoveryDestination(destination); err != nil {
+		return err
+	}
+	return publishRecoveryFile(out.Name(), destination)
+}
+
+func checkRecoveryDestination(path string) error {
+	// An old WAL (or rollback journal) can change what a newly recovered
+	// database shows. A fresh filename must also have no SQLite sidecars.
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		name := path + suffix
+		if _, err := os.Lstat(name); err == nil {
+			return &os.PathError{Op: "recover", Path: name, Err: os.ErrExist}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func verifyRecoveredSQLite(path string) error {
+	filePath := filepath.ToSlash(path)
+	if filepath.VolumeName(path) != "" && !strings.HasPrefix(filePath, "/") {
+		filePath = "/" + filePath
+	}
+	dsn := url.URL{Scheme: "file", Path: filePath, RawQuery: "mode=ro&immutable=1"}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return fmt.Errorf("verify recovered SQLite database: %w", err)
+	}
+	defer db.Close()
+	var verdict string
+	if err := db.QueryRow("PRAGMA quick_check(1)").Scan(&verdict); err != nil {
+		return fmt.Errorf("verify recovered SQLite database: %w", err)
+	}
+	if verdict != "ok" {
+		return errors.New("recovered SQLite database did not pass its integrity check")
+	}
+	return nil
 }
