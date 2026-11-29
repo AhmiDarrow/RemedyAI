@@ -1068,9 +1068,11 @@ pub fn stream_turn(
     }
     let parser = std::sync::Arc::new(std::sync::Mutex::new(Parser::new()));
     let on_frame = std::sync::Arc::new(on_frame);
+    let completed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let on_chunk = {
         let parser = parser.clone();
         let on_frame = on_frame.clone();
+        let completed = completed.clone();
         move |_res: &remedy_ui::net::Response, chunk: &[u8]| {
             let text = String::from_utf8_lossy(chunk);
             let frames = parser
@@ -1079,7 +1081,15 @@ pub fn stream_turn(
                 .map(|mut p| p.push(&text))
                 .unwrap_or_default();
             for f in frames {
-                on_frame(f.kind, f.data);
+                if f.kind == "done" {
+                    let ok = serde_json::from_str::<Value>(&f.data)
+                        .ok()
+                        .and_then(|v| v["status"].as_str().map(|s| s == "ok"))
+                        .unwrap_or(false);
+                    completed.store(ok, std::sync::atomic::Ordering::Relaxed);
+                } else {
+                    on_frame(f.kind, f.data);
+                }
             }
         }
     };
@@ -1089,12 +1099,16 @@ pub fn stream_turn(
             if let Err(e) = out {
                 let data = serde_json::json!({ "type": "error", "message": e.to_string() }).to_string();
                 on_frame("error".into(), data);
+                on_frame("done".into(), "error".into());
             } else {
-                on_frame("done".into(), "{\"type\":\"done\"}".into());
+                // The server releases its turn claim before closing the body.
+                let status = if completed.load(std::sync::atomic::Ordering::Relaxed) { "ok" } else { "error" };
+                on_frame("done".into(), status.into());
             }
         }
     };
-    client.http().stream(Request::post(&path).json(&body), &Cancel::new(), on_chunk, on_done);
+    let request = crate::runtime::stream_request(Request::post(&path).json(&body));
+    client.http().stream(request, &Cancel::new(), on_chunk, on_done);
 }
 
 /// Text from a token frame. Reuses the Studio parser's shape.
@@ -1110,12 +1124,6 @@ pub fn error_text(data: &str) -> String {
 /// GET `/api/app/command?take=1`.
 pub fn take_app_command(client: &Client) -> Result<Option<Value>, String> {
     let v = send(client, Request::get("app/command?take=1"))?;
-    Ok(v.get("command").filter(|c| !c.is_null()).cloned())
-}
-
-/// Peek the browser-rail command without taking it (the host still consumes it).
-pub fn peek_browser_command(client: &Client) -> Result<Option<Value>, String> {
-    let v = send(client, Request::get("computer/ui/command"))?;
     Ok(v.get("command").filter(|c| !c.is_null()).cloned())
 }
 
@@ -1157,9 +1165,8 @@ pub fn speak_replies(client: &Client) -> Result<bool, String> {
         .unwrap_or(false))
 }
 
-/// POST `/api/voice/speak`. Playback of the bytes needs the engine playback
-/// feature, which this shell does not turn on; the call still reaches Kokoro.
-pub fn speak(client: &Client, text: &str) -> Result<(), String> {
+/// POST `/api/voice/speak` and return the WAV bytes for desktop playback.
+pub fn speak(client: &Client, text: &str) -> Result<Vec<u8>, String> {
     let cancel = Cancel::new();
     client
         .http()
@@ -1167,8 +1174,14 @@ pub fn speak(client: &Client, text: &str) -> Result<(), String> {
             Request::post("voice/speak").json(&serde_json::json!({ "text": text })),
             &cancel,
         )
-        .map(|_| ())
         .map_err(|e| e.to_string())
+        .and_then(|response| {
+            let wav = response.body;
+            if wav.len() <= 44 || !wav.starts_with(b"RIFF") || &wav[8..12] != b"WAVE" {
+                return Err("The voice service did not return playable audio.".into());
+            }
+            Ok(wav)
+        })
 }
 
 /// 16-bit PCM WAV, mono, at `rate`.
@@ -1217,6 +1230,92 @@ pub fn patch(client: &Client, path: &str, body: &Value) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speak_returns_local_wav_and_rejects_an_empty_reply() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::net::TcpListener;
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("local voice fixture");
+        let client = Client::new(&format!("http://{}", listener.local_addr().unwrap()), None);
+        let wav = wav_bytes(&[0.0, 0.5, -0.5], 48_000);
+        let audio = wav.clone();
+        let server = std::thread::spawn(move || {
+            for body in [audio.as_slice(), b""] {
+                let (socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let mut request = BufReader::new(socket);
+                let mut content_length = 0;
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                    let line = line.trim();
+                    if line.is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            content_length = value.trim().parse().unwrap();
+                        }
+                    }
+                }
+                let mut payload = vec![0; content_length];
+                request.read_exact(&mut payload).unwrap();
+                assert_eq!(serde_json::from_slice::<Value>(&payload).unwrap()["text"], "Read this");
+                let socket = request.get_mut();
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                socket.write_all(body).unwrap();
+            }
+        });
+        assert_eq!(speak(&client, "Read this").unwrap(), wav);
+        assert!(speak(&client, "Read this").is_err());
+        server.join().unwrap();
+    }
+
+    #[test]
+    #[ignore = "local socket test waits past the default 30-second HTTP deadline"]
+    fn grove_stream_keeps_delivering_after_thirty_seconds() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("local listener");
+        let client = Client::new(&format!("http://{}", listener.local_addr().unwrap()), None);
+        let server = std::thread::spawn(move || {
+            let (socket, _) = listener.accept().expect("local request");
+            socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut request = BufReader::new(socket);
+            let mut content_length = 0;
+            loop {
+                let mut line = String::new();
+                assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                let line = line.trim();
+                if line.is_empty() {
+                    break;
+                }
+                if let Some((key, value)) = line.split_once(':') {
+                    if key.eq_ignore_ascii_case("content-length") {
+                        content_length = value.trim().parse().unwrap();
+                    }
+                }
+            }
+            request.read_exact(&mut vec![0; content_length]).unwrap();
+            let socket = request.get_mut();
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: token\ndata: first\n\n").unwrap();
+            std::thread::sleep(Duration::from_secs(31));
+            socket.write_all(b"event: token\ndata: second\n\n").unwrap();
+        });
+
+        let (send, receive) = mpsc::channel();
+        stream_turn(&client, "test", "fixture", "", "", WorkMode::Build, &[], move |event, data| {
+            let _ = send.send((event, data));
+        });
+        assert_eq!(receive.recv_timeout(Duration::from_secs(3)).unwrap(), ("token".into(), "first".into()));
+        assert_eq!(receive.recv_timeout(Duration::from_secs(35)).unwrap(), ("token".into(), "second".into()));
+        server.join().unwrap();
+    }
 
     #[test]
     fn wav_header_is_valid() {

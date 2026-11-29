@@ -147,6 +147,7 @@ pub(super) fn frame(
 ) -> El {
     crate::fonts::prepare_theme(ui, &crate::Fonts::load());
     let colors = ui.theme().colors.clone();
+    let workspace = crate::tokens::workspace_style();
     let pages = Signal::new(vec![page_key(&grove)]);
     let last = Rc::new(RefCell::new(page_key(&grove)));
     let watch = ui.el("grove-pages").bind({
@@ -160,7 +161,8 @@ pub(super) fn frame(
             }
         }
     });
-    let slot = w::column(ui).layout(|l| {
+    let inset = if workspace == crate::tokens::WorkspaceStyle::Notebook { 16.0 } else { 0.0 };
+    let slot = w::column(ui).padding(Insets::all(inset)).layout(|l| {
         l.grow = 1.0;
         l.shrink = 1.0;
         l.basis = Length::Px(0.0);
@@ -332,6 +334,7 @@ fn home_bar(ui: &Ui, grove: Grove) -> El {
         move || {
             let unit = ui.theme().spacing.unit;
             w::column(&ui)
+                .style(StylePatch::new().background(crate::tokens::surface_header(&ui.theme().colors)))
                 .child(
                     w::row(&ui)
                         .align(Align::Center)
@@ -411,6 +414,7 @@ fn goal_bar(ui: &Ui, grove: Grove) -> El {
                 ))
             };
             w::column(&ui)
+                .style(StylePatch::new().background(crate::tokens::surface_header(&ui.theme().colors)))
                 .child(
                     w::row(&ui)
                         .align(Align::Center)
@@ -456,6 +460,7 @@ fn child_bar(ui: &Ui, grove: Grove) -> El {
                 .child(w::text(&ui, "▸").variant("muted"))
                 .child(here);
             w::column(&ui)
+                .style(StylePatch::new().background(crate::tokens::surface_header(&ui.theme().colors)))
                 .child(
                     w::row(&ui)
                         .align(Align::Center)
@@ -594,39 +599,14 @@ fn place_tab(
     let colors = ui.theme().colors.clone();
     let b = w::button(ui, label, press).variant("quiet");
     let paint = b.clone();
-    let on_btn = on.clone();
-    let colors_btn = colors.clone();
-    let b = b.bind(move || {
-        let selected = on_btn();
+    b.bind(move || {
+        let selected = on();
         paint.state(States::SELECTED, selected);
         let _ = paint.clone().style(
-            StylePatch::new()
-                .background(colors_btn.bg.with_alpha(0.0))
-                .border_width(0.0)
-                .foreground(if selected {
-                    colors_btn.accent
-                } else {
-                    colors_btn.muted
-                })
+            crate::tokens::navigation_style(&colors, selected)
                 .weight(if selected { 600.0 } else { 500.0 }),
         );
-    });
-    let rule = ui.el("tab-underline").layout(|l| {
-        l.width = Length::Percent(1.0);
-        l.height = Length::Px(1.0);
-        l.min_height = Length::Px(1.0);
-    });
-    let paint_rule = rule.clone();
-    let colors_rule = colors;
-    let rule = rule.bind(move || {
-        let selected = on();
-        let _ = paint_rule.clone().style(StylePatch::new().background(if selected {
-            colors_rule.accent
-        } else {
-            colors_rule.bg.with_alpha(0.0)
-        }));
-    });
-    w::column(ui).align(Align::Stretch).child(b).child(rule)
+    })
 }
 
 fn chip_style(colors: &remedy_ui::style::ColorRoles, on: bool) -> StylePatch {
@@ -732,8 +712,11 @@ fn studio_handoff_card(ui: &Ui, grove: Grove) -> El {
 
 fn home_plots(ui: &Ui, grove: Grove, app: Option<App>) -> El {
     let unit = ui.theme().spacing.unit;
-    let scroll = w::scroll(ui)
-        .child(space_kicker(ui))
+    let scroll = if grove.phone {
+        w::scroll(ui).child(space_kicker(ui))
+    } else {
+        w::scroll(ui)
+    }
         .child(away(ui, grove.clone()))
         .child(studio_handoff_card(ui, grove.clone()));
     // Once a conversation is going the column is about it: what she is doing
@@ -770,6 +753,7 @@ fn home_plots(ui: &Ui, grove: Grove, app: Option<App>) -> El {
         // One column: the conversation is its own tab.
         return scroll;
     }
+    let scroll = scroll.style(crate::tokens::panel_surface(&ui.theme().colors));
     // The widget clamps a drag to 0.05–0.95. React's home divider stops at
     // 0.28–0.72. 0.44, the saved start, is inside both.
     let chat = chat::pane(ui, grove.clone(), app, chat::RoomKind::Home);
@@ -1142,7 +1126,7 @@ fn plots(ui: &Ui, grove: Grove) -> El {
         .child(grid)
         .child(examples)
         .child(chips)
-        .child(seed(ui, grove))
+        .child(if grove.phone { seed(ui, grove) } else { ui.el("grove-no-seed") })
 }
 
 fn example_row(ui: &Ui, grove: &Grove) -> El {
@@ -1206,7 +1190,8 @@ fn example_chips(ui: &Ui, grove: &Grove) -> El {
         let chip = w::button(ui, *title, move || {
             let _ = g.plant(&open);
         })
-        .variant("quiet");
+        .variant("quiet")
+        .style(crate::tokens::chip(&ui.theme().colors, false));
         w::tooltip(&chip, *hint);
         row = row.child(chip);
     }
@@ -1354,6 +1339,12 @@ fn sessions_block(ui: &Ui, grove: Grove) -> El {
             };
             // A finger needs a taller row than a pointer does.
             let tall = if row_grove.phone { crate::tokens::TOOL } else { 0.0 };
+            let row = if row_grove.phone {
+                row
+            } else {
+                row.padding(Insets::all(unit * 1.5))
+                    .style(crate::tokens::panel_surface(&colors))
+            };
             row.layout(move |l| l.min_height = Length::Px(tall))
                 .on_click(move || {
                     if g.phone {
@@ -1686,14 +1677,7 @@ fn plot_shell(ui: &Ui, body: El) -> El {
             l.grow = 1.0;
             l.basis = Length::Px(210.0);
         })
-        .style(
-            StylePatch::new()
-                .background(colors.panel)
-                .foreground(colors.text)
-                .border(crate::tokens::hairline(&colors))
-                .border_width(1.0)
-                .radius(0.0),
-        )
+        .style(crate::tokens::raised_surface(&colors).foreground(colors.text))
 }
 
 fn open_rename(ui: &Ui, grove: &Grove, id: &str, title: &str) {
@@ -1833,6 +1817,8 @@ fn storyline(ui: &Ui, grove: Grove, home: bool) -> El {
             l.min_height = Length::Px(0.0);
             l.width = Length::Percent(1.0);
         })
+        .style(crate::tokens::panel_surface(&ui.theme().colors))
+        .semantics(Semantics::new(Role::Region).label("Storyline timeline"))
         .child(zero(watch))
         .child(empty)
         .child(list)
@@ -1846,10 +1832,23 @@ fn moment_row(ui: &Ui, grove: &Grove, moment: &Moment) -> El {
         MomentKind::RemedySaid => format!("{} said", grove.partner()),
         MomentKind::RemedyDid => format!("{} did", grove.partner()),
     };
-    w::column(ui)
+    let row = w::column(ui)
         .gap(unit * 0.4)
         .child(w::text(ui, who).variant("muted"))
-        .child(w::text(ui, moment.text.clone()))
+        .child(w::text(ui, moment.text.clone()));
+    let colors = ui.theme().colors.clone();
+    match crate::tokens::workspace_style() {
+        crate::tokens::WorkspaceStyle::Workbench => row,
+        crate::tokens::WorkspaceStyle::Open => row
+            .padding(Insets::symmetric(unit * 0.5, unit * 2.0))
+            .style(StylePatch::new().border_side(
+                remedy_ui::style::BorderEdge::Start,
+                remedy_ui::style::BorderSide::new(1.0, crate::tokens::pane_header_rule(&colors)),
+            )),
+        crate::tokens::WorkspaceStyle::Notebook => row
+            .padding(Insets::all(unit * 2.0))
+            .style(crate::tokens::raised_surface(&colors)),
+    }
 }
 
 /// Saves the split when the rounded percent changes, not on every drag frame.
@@ -1897,4 +1896,42 @@ fn zero(el: El) -> El {
         l.width = Length::Px(0.0);
         l.height = Length::Px(0.0);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use remedy_ui::testing::TestApp;
+    use remedy_ui::{AppConfig, WindowSpec};
+
+    #[test]
+    fn workspace_layout_reaches_all_grove_home_views() {
+        let grove = Grove::preview(crate::Studio::preview());
+        let st = grove.clone();
+        let mut app = TestApp::new(AppConfig::new("Grove layout"), move |app| {
+            app.open(WindowSpec::new("Grove").size(1160.0, 760.0), move |ui, _| {
+                crate::settings::install_preview(ui);
+                ui.root().child(crate::settings::with_look(ui, true, move |ui| {
+                    frame(ui, st.clone(), None, None)
+                }));
+            });
+        });
+        let settings = crate::settings::current().expect("preview settings");
+        for (tab, label) in [
+            (HomeTab::Plots, "Home plots"),
+            (HomeTab::Alongside, "Alongside browser"),
+            (HomeTab::Storyline, "Storyline timeline"),
+        ] {
+            grove.home_tab.set(tab);
+            settings.workspace_style.set("open".into());
+            app.frames(3);
+            let open = app.find(Role::Region, label).and_then(|view| view.bounds()).expect(label);
+            settings.workspace_style.set("notebook".into());
+            app.frames(3);
+            let notebook = app.find(Role::Region, label).and_then(|view| view.bounds()).expect(label);
+            assert!(notebook.min.x >= open.min.x + 10.0, "{label} did not get a page inset");
+            assert!(notebook.width() > 100.0, "{label} lost its content width");
+        }
+        crate::settings::forget_current();
+    }
 }

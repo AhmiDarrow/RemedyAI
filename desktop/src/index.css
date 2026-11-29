@@ -818,7 +818,6 @@ pre code {
 }
 .message-feed-content {
   width: 100%;
-  max-width: min(52rem, 100%);
   margin-inline: auto;
   padding-inline: var(--chat-col-pad-x, 0.75rem);
   padding-bottom: 2.75rem;
@@ -831,16 +830,15 @@ pre code {
 :root[data-density="compact"] .message-feed .chat-row {
   animation: none;
 }
-/* Cluster + bubble hug message content only (not full row / peer width). */
+/* Short messages hug their content, with the whole row available when needed. */
 .message-feed .chat-cluster {
   width: fit-content;
-  max-width: min(var(--chat-max-width), calc(100% - 0.25rem));
+  max-width: 100%;
   min-width: 0;
 }
 /* Assistant: use more of the row so prose isn't trapped in a skinny bubble */
 .message-feed .chat-row:not(.items-end):not(.items-center) .chat-cluster {
-  max-width: min(var(--chat-max-width), calc(100% - 0.25rem));
-  width: min(var(--chat-max-width), calc(100% - 0.25rem));
+  width: 100%;
 }
 .message-feed .chat-bubble {
   width: fit-content;
@@ -4143,11 +4141,6 @@ h3,
   letter-spacing: 0.04em;
   color: var(--text-muted);
 }
-.chat-pane .message-feed-content {
-  /* The split already frames the column; keep bubbles from feeling cramped. */
-  max-width: min(48rem, 100%);
-}
-
 .chat-split-handle {
   width: 7px;
   z-index: 5;

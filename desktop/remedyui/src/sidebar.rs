@@ -1010,19 +1010,22 @@ fn session_row(ui: &Ui, studio: &Studio, session: &Session) -> El {
     let row_toggle = studio.clone();
     let row_id = id.clone();
     let skip_ptr = skip_click.clone();
+    let density = ui.theme().density;
+    let row_inset = tokens::density_spacing(density, 3.0, 9.0);
+    let row_min = tokens::density_spacing(density, 34.0, 48.0);
     let row = w::row(ui)
         .align(Align::Center)
         .gap(unit)
         .padding(Insets {
-            top: 8.0,
+            top: row_inset,
             end: 8.0,
-            bottom: 8.0,
+            bottom: row_inset,
             start: 0.0,
         })
-        .layout(|l| {
+        .layout(move |l| {
             l.width = Length::Percent(1.0);
             l.min_width = Length::Px(0.0);
-            l.min_height = Length::Px(44.0);
+            l.min_height = Length::Px(row_min);
             l.shrink = 0.0;
             l.wrap = false;
         })

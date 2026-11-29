@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/cognition"
 )
 
 const (
@@ -67,8 +69,10 @@ type TurnRequest struct {
 	Attachments []map[string]any
 	// MaxIterations caps cognition.Engine loops when > 0 (hive forager budget).
 	MaxIterations int
-	// DrainNudges returns queued owner mid-turn guidance (steer). Optional.
-	DrainNudges func() []string
+	// DrainNudges returns mid-turn guidance and whether it includes a user message.
+	DrainNudges       func() ([]cognition.Guidance, bool)
+	SteerWake         func() <-chan struct{}
+	SteerBeforeFinish func(canContinue bool) bool
 	// History is the last few session messages before Prompt, oldest first,
 	// as {"role","content"}. They become transcript messages (not a system
 	// block) so prior turns are not rendered twice.
@@ -1034,11 +1038,12 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		ChatMode:    req.ChatMode,
 		Attachments: attDicts,
 		History:     history,
-		DrainNudges: func() []string {
-			if s.claims == nil {
-				return nil
-			}
-			return s.claims.DrainNudges(sid)
+		DrainNudges: func() ([]cognition.Guidance, bool) {
+			return s.claims.drainSteering(sid, epoch)
+		},
+		SteerWake: func() <-chan struct{} { return s.claims.steerWake(sid, epoch) },
+		SteerBeforeFinish: func(canContinue bool) bool {
+			return s.claims.steerBeforeFinish(sid, epoch, canContinue)
 		},
 	}, func(token string) error {
 		if text, ok := modelTextToken(token); ok {

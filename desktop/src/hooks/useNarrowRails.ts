@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RailMode, WorkspaceLayout } from '../workspace/layoutPrefs'
 
 /** A narrow viewport has one temporary panel; desktop preferences stay intact. */
-export function useNarrowRails(layout: WorkspaceLayout) {
+export function useNarrowRails(layout: WorkspaceLayout, initialSide: 'left' | 'right' | null = null) {
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 760px)').matches)
-  const [side, setSide] = useState<'left' | 'right' | null>(null)
+  const [side, setSide] = useState(initialSide)
   const previous = useRef(layout)
   useEffect(() => {
     const media = window.matchMedia('(max-width: 760px)')

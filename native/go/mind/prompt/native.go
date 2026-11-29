@@ -78,8 +78,17 @@ func AssembleNative(env Env, input map[string]any) (Native, error) {
 		*dst = append(*dst, Section{Name: name, Sep: sep, Text: text})
 	}
 
-	add(&sys, "system_prompt", buildSystemPrompt(t.id, true))
+	add(&sys, "system_prompt", buildSystemPromptWithUpdates(t.id, true, nativeWorkUpdatesLine(t.id.WorkUpdates)))
 	add(&sys, "runtime_info", runtimeInfo(t.bind, maxReactSteps))
+	add(&sys, "partner_communication", "Pick up from what the person just said. Answer their direct question first. "+
+		"Match their language, level of formality, and pace. Use plain first-person language and contractions where natural. "+
+		"Build familiarity through what you remember and do for them. Be honest that you’re an AI. "+
+		"If corrected, say briefly what you’ll change and follow through. If stuck, say what you learned, what it means for them, and what you can still do. "+
+		"Ask one grounded question when you need a decision. Keep working after an update when you can. "+
+		"Finish with the outcome and any real limitation. Skip stock greetings, repeated summaries, and promises you can’t verify.")
+	if !chat && !t.planMode && !in.Outside {
+		add(&sys, "personal_assistance", personalAssistanceRules)
+	}
 	add(&sys, "isolation", isolationLine(in.SessionID, t.proj.Active))
 	soulOn := soulFieldEnabled(env.Config)
 	if soulOn {
@@ -206,6 +215,12 @@ func slimForLocalBinding(t *turn, sys []Section, ctx []Section) string {
 	if len(body) > 0 {
 		body[0].Sep = ""
 	}
-	return slimSystemForLocal(Join(head), Join(body), t.bind.Provider, t.bind.Model,
+	system := slimSystemForLocal(Join(head), Join(body), t.bind.Provider, t.bind.Model,
 		maxReactSteps, t.in.Message, t.env.LocalWindow)
+	msg := coerceText(t.in.Message)
+	if isPureTrivia(t.in.Message) || (msg != "" && (isChatOnlyMessage(msg) || isFeelingPresenceQuestion(msg))) {
+		system += "\nYour name is " + normalizeAgentName(t.id.Name) +
+			". Answer directly and naturally in the person’s language. Match their tone."
+	}
+	return system
 }

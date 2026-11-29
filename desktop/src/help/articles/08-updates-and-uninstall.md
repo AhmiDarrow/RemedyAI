@@ -71,11 +71,11 @@ Silent auto-update uninstalls **do not** show the wipe dialog and **keep** data.
 | Option | Effect |
 |--------|--------|
 | Keep all (default on cancel/error) | Remove app only |
-| Remove config | Deletes config / desktop prefs / auth **and** the local visual decoder (`~/.remedy/vision` — llama-server + GGUF models) |
+| Remove config | Deletes config, desktop preferences, auth, and legacy image models in `~/.remedy/vision`. Optional RMB model files are kept. |
 | Remove skills | Deletes user skills tree |
-| Full wipe | Removes entire `~/.remedy` (including vision, memory, sessions) and related app data |
+| Full wipe | Removes the entire `~/.remedy` folder, including managed RMB models, memory, and sessions, plus related app data |
 
-Uninstall **stops `llama-server`** before deleting vision files so large model weights are not left locked.
+Uninstall stops managed model processes before removing model files so their weights are released.
 
 3. Cancel aborts uninstall.  
 4. Dialog/script errors **soft-fail**: app still uninstalls, data kept.

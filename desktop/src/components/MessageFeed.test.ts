@@ -10,7 +10,7 @@ const src = readFileSync(
 
 describe('MessageFeed live chrome order', () => {
   it('re-pins the feed on composer submit, not only Jump to latest', () => {
-    expect(src).toContain("reattachKey: `${lastUserMsgId ?? ''}:${stickNonce}`")
+    expect(src).toContain('reattachKey: stickNonce')
     // Session switches floor via the scroller mount, not the reattach key.
     expect(src).not.toMatch(/reattachKey:.*sessionId/)
   })

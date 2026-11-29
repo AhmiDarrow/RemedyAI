@@ -30,7 +30,7 @@ export function SetupFlow({ open, onComplete, revisit = false }: SetupFlowProps)
       setStage(prefer)
       return
     }
-    if (next.mode === 'traditional') {
+    if (next.mode === 'traditional' || (next.mind_optional && !next.mind_ready)) {
       setStage('traditional')
       return
     }
@@ -59,7 +59,7 @@ export function SetupFlow({ open, onComplete, revisit = false }: SetupFlowProps)
         if (revisit) {
           const prefer = begun.mind_ready
             ? 'conversation'
-            : (begun.mind_failure || begun.fallback_suggested ? 'traditional' : 'mind')
+            : (begun.mind_optional || begun.mind_failure || begun.fallback_suggested ? 'traditional' : 'mind')
           applySession(begun, prefer)
         } else {
           applySession(begun)
@@ -93,9 +93,9 @@ export function SetupFlow({ open, onComplete, revisit = false }: SetupFlowProps)
     try {
       const next = await updateSetupSession({ mode: 'conversation' })
       if (next.mind_ready) applySession(next, 'conversation')
-      else applySession(next, 'mind')
+      else applySession(next, next.mind_optional ? 'traditional' : 'mind')
     } catch {
-      setStage(session?.mind_ready ? 'conversation' : 'mind')
+      setStage(session?.mind_ready ? 'conversation' : session?.mind_optional ? 'traditional' : 'mind')
     }
   }, [applySession, session])
 
@@ -138,7 +138,7 @@ export function SetupFlow({ open, onComplete, revisit = false }: SetupFlowProps)
       open={open}
       onComplete={onComplete}
       mindFailedReason={failReason}
-      onSwitchToConversation={() => { void goConversation() }}
+      onSwitchToConversation={session?.mind_optional && !session.mind_ready ? undefined : () => { void goConversation() }}
     />
   )
 }

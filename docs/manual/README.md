@@ -14,7 +14,8 @@ Open **Help** ( **F1** or **Ctrl+/** ) for a searchable wiki UI that loads these
 |------|--------|
 | [00-overview.md](00-overview.md) | Overview — a partner for any ability level |
 | [16-continuity-philosophy.md](16-continuity-philosophy.md) | How Remedy works (continuity) |
-| [14-visual-decoder.md](14-visual-decoder.md) | Local mind (Qwen3.5-4B) |
+| [14-visual-decoder.md](14-visual-decoder.md) | Exact text and optional image descriptions |
+| [20-rmb-local-agent.md](20-rmb-local-agent.md) | Optional local chat with RMB |
 | [17-nanoswarm.md](17-nanoswarm.md) | Context harness and token counting (operators) |
 | [01-install-windows.md](01-install-windows.md) | Install (Windows) |
 | [01-install-linux.md](01-install-linux.md) | Install (Linux / WSLg) |
@@ -47,7 +48,7 @@ Open **Help** ( **F1** or **Ctrl+/** ) for a searchable wiki UI that loads these
 This folder is the **canonical** source for Help wiki chapter bodies. After edits:
 
 ```bash
-python scripts/sync_help_manual.py   # copy → desktop/src/help/articles/
+python scripts/sync_help_manual.py   # sync native and Web UI Help copies
 python scripts/check_docs.py         # CI gate: help, versions, slash cmds, hotkeys, catalog, test count
 ```
 

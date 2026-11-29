@@ -37,7 +37,7 @@ func (c *nativeRmbController) Start(ctx context.Context, homeDir string) (map[st
 
 	if rmbPortOpen(host, port) {
 		if ready, loading := rmbHealthOK(base); ready || loading {
-			return map[string]any{"ok": true, "already_running": true, "base_url": base}, nil
+			return map[string]any{"ok": true, "already_running": true, "starting": loading, "base_url": base}, nil
 		}
 		return map[string]any{"ok": false,
 			"error": fmt.Sprintf("Port %d is in use by another program. Change the port in Local models.", port)}, nil
@@ -175,10 +175,7 @@ func rmbCommand(binary, model, host string, port int, state map[string]any, help
 	if moe > 0 && nvHas(help, "--n-cpu-moe") {
 		cmd = append(cmd, "--n-cpu-moe", strconv.Itoa(moe))
 	}
-	// Thoughts go to their own field, not into the answer as <think> text.
-	if nvHas(help, "--reasoning-format") {
-		cmd = append(cmd, "--reasoning-format", "deepseek")
-	}
+	// llama.cpp selects the reasoning format from the chat template.
 	if budget, ok := state["reasoning_budget"]; ok && budget != nil && nvHas(help, "--reasoning-budget") {
 		cmd = append(cmd, "--reasoning-budget", strconv.Itoa(anyInt(budget, -1)))
 	}

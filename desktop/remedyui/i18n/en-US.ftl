@@ -40,6 +40,12 @@ home-status-ready = Connected and ready
 actions-empty-title = Progress
 actions-empty-body = Remedy will show progress here.
 actions-empty-hint = Tools and recent steps appear as she works.
+actions-activity = Tool activity
+actions-latest = Latest activity
+actions-unread = { $count ->
+    [one] 1 new update
+   *[other] { $count } new updates
+    }
 starter-help = What can you help with?
 starter-help-prompt = What can you help me with on this machine?
 starter-explore = Explore this project
@@ -144,6 +150,10 @@ lightbox-text-add = Add label
 lightbox-missing = This image could not be opened.
 lightbox-attached = Attached to the next prompt.
 latest = Latest
+latest-unread = { $count ->
+    [one] 1 new message
+   *[other] { $count } new messages
+    }
 composer-drop = Drop files to attach
 composer-mic = Mic
 composer-mic-stop = Stop mic

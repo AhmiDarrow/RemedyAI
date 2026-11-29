@@ -103,7 +103,10 @@ func visionModelFilesPresent(homeDir, modelID string) bool {
 }
 
 func visionRuntimeBinary(homeDir string) string {
-	root := visionRuntimeDir(homeDir)
+	return llamaBinaryUnder(visionRuntimeDir(homeDir))
+}
+
+func llamaBinaryUnder(root string) string {
 	for _, name := range []string{"llama-server.exe", "llama-server"} {
 		p := filepath.Join(root, name)
 		if fileExists(p) {
@@ -189,6 +192,21 @@ func (s *Server) visionStatusPayload(full bool) map[string]any {
 	home := ResolveHomeDir(s.homeDir)
 	cfg := LoadConfig(s.homeDir)
 	vcfg := visionSectionFromConfig(cfg)
+	if _, optional := s.vision.(rmbVisionWorker); optional {
+		out := map[string]any{
+			"enabled": anyBoolDef(vcfg["enabled"], false), "installed": false,
+			"running": false, "ready": false, "bundled": false, "auto_start": false,
+			"delivery": "optional_rmb", "progress": s.visionProgressSnapshot(),
+			"not_ready_hint": "Start an RMB model with an image projector for local image descriptions.",
+		}
+		if shared := sharedRmbMind(home, cfg); shared != nil {
+			out["enabled"], out["installed"], out["running"], out["ready"] = true, true, true, true
+			out["backend"], out["delivery"] = "rmb", "shared_rmb"
+			out["base_url"], out["model_id"], out["not_ready_hint"] = shared.BaseURL, shared.Model, nil
+			out["model"] = map[string]any{"id": shared.Model, "name": shared.Model}
+		}
+		return out
+	}
 	side := loadVisionJSON(home)
 	mid := strings.TrimSpace(anyString(side["model_id"]))
 	if mid == "" {
@@ -283,6 +301,14 @@ func (s *Server) visionStatusPayload(full bool) map[string]any {
 		out["warnings"] = []any{}
 		out["catalog"] = nil
 	}
+	if shared := sharedRmbMind(home, cfg); shared != nil {
+		out["enabled"], out["installed"], out["running"], out["ready"] = true, true, true, true
+		out["backend"], out["delivery"] = "rmb", "shared_rmb"
+		out["base_url"], out["model_id"], out["not_ready_hint"] = shared.BaseURL, shared.Model, nil
+		state := mergeRmbState(loadRmbJSON(home))
+		out["host"], out["port"] = state["host"], state["port"]
+		out["model"] = map[string]any{"id": shared.Model, "name": shared.Model}
+	}
 	return out
 }
 
@@ -308,10 +334,21 @@ func (s *Server) handleVisionStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleVisionCatalog(w http.ResponseWriter, _ *http.Request) {
+	if _, optional := s.vision.(rmbVisionWorker); optional {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"required": false, "delivery": "optional_rmb", "models": []any{},
+			"llama_cpp_tag": visionLlamaCPPTag,
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, visionCatalogPublic())
 }
 
 func (s *Server) handleVisionActivate(w http.ResponseWriter, r *http.Request) {
+	if _, optional := s.vision.(rmbVisionWorker); optional {
+		s.handleVisionStart(w, r)
+		return
+	}
 	if s.refuseVisionWorker(w) {
 		return
 	}
@@ -329,6 +366,10 @@ func (s *Server) handleVisionActivate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleVisionInstall(w http.ResponseWriter, r *http.Request) {
+	if _, optional := s.vision.(rmbVisionWorker); optional {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Choose an optional GGUF in Settings → Local models."})
+		return
+	}
 	if s.refuseVisionWorker(w) {
 		return
 	}

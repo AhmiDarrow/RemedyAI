@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/cognition"
 )
 
 const (
@@ -386,12 +388,6 @@ func (s *Server) handleStreamMessage(w http.ResponseWriter, r *http.Request) {
 		Attachments:   attDicts,
 		History:       history,
 		UserMessageID: userMsgID,
-		DrainNudges: func() []string {
-			if s.claims == nil {
-				return nil
-			}
-			return s.claims.DrainNudges(sid)
-		},
 	}
 	go s.runDetachedStream(sid, claimEpoch, claimCtx, requestID, turnReq, sink)
 	handedOff = true
@@ -464,9 +460,21 @@ func (s *Server) runDetachedStream(
 	s.moodTyping(false) // what was being typed has been sent
 	defer s.moodEnd(sid)
 	defer sink.close()
-	defer s.claims.Release(sid, &claimEpoch)
+	defer func() {
+		s.claims.Release(sid, &claimEpoch)
+		s.publishSessionEvent(SessionEvent{
+			Type:      "turn_finished",
+			SessionID: sid,
+			RequestID: &requestID,
+		})
+	}()
 
 	s.claims.SetActiveRequest(sid, claimEpoch, requestID)
+	req.DrainNudges = func() ([]cognition.Guidance, bool) { return s.claims.drainSteering(sid, claimEpoch) }
+	req.SteerWake = func() <-chan struct{} { return s.claims.steerWake(sid, claimEpoch) }
+	req.SteerBeforeFinish = func(canContinue bool) bool {
+		return s.claims.steerBeforeFinish(sid, claimEpoch, canContinue)
+	}
 
 	turnLog, logErr := openTurnLog(s.homeDir, sid, requestID)
 	defer turnLog.Close()
@@ -517,13 +525,13 @@ func (s *Server) runDetachedStream(
 		// event, so writing full outputs each time grew with the square of
 		// the turn's length; the final row and the turn log keep them whole.
 		draftToolResults []map[string]any
-		aborted              bool
-		persistDone          bool
-		answeredModel        *string
-		draftAt              = time.Now()
-		draftLen             int
-		writeFailed          bool
-		draftAnnounced       bool
+		aborted          bool
+		persistDone      bool
+		answeredModel    *string
+		draftAt          = time.Now()
+		draftLen         int
+		writeFailed      bool
+		draftAnnounced   bool
 		// rowKey names the saved row the reply is being written to. It is the
 		// request id until the owner's mid-turn message is taken in; from
 		// there the reply continues in a new row (see splitAtSteer).
@@ -650,8 +658,6 @@ func (s *Server) runDetachedStream(
 		fullThinking.Reset()
 		collectedToolCalls, collectedToolResults, draftToolResults = nil, nil, nil
 		narrationMark, draftLen, draftAnnounced = 0, 0, false
-		// Clients close their live bubble here and start the next one.
-		ts.signal("steered", map[string]any{"request_id": requestID})
 	}
 
 	persistInterrupted := func() {
@@ -745,7 +751,9 @@ func (s *Server) runDetachedStream(
 			ts.status(strings.TrimSpace(token[len("@@status:"):]))
 		case strings.HasPrefix(token, "@@steered"):
 			splitAtSteer()
-			ts.status("Taking that in…")
+			// Land the message even if there was no earlier reply to close.
+			ts.signal("steered", map[string]any{"request_id": requestID})
+			ts.status("I’m working your message in…")
 		case strings.HasPrefix(token, "@@thinking_round"):
 			thinkingReplaceNext = true
 		case strings.HasPrefix(token, "@@thinking:"):
@@ -870,7 +878,6 @@ func (s *Server) runDetachedStream(
 	}
 	ts.done(requestID, status, "")
 }
-
 
 // publishTurnStarted tells every other surface (desktop, Web UI) that a live
 // turn has just begun on this session, with the request id they need to attach

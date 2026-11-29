@@ -14,7 +14,7 @@ use std::rc::Rc;
 use serde::{Deserialize, Serialize};
 
 use remedy_ui::a11y::{Role, Semantics};
-use remedy_ui::core::{Insets, Size};
+use remedy_ui::core::{Insets, Size, Vec2};
 use remedy_ui::input::{Buttons, Key, PointerPhase};
 use remedy_ui::layout::{AUTO, Align, Justify, Length, Position};
 use remedy_ui::reactive::Signal;
@@ -261,80 +261,82 @@ impl FloatCtl {
                 .always_on_top(on_top),
             move |ui, window| {
                 crate::settings::bind_window(ui);
-                let colors = ui.theme().colors.clone();
-                let dock = ctl.clone();
-                let top = ctl.on_top.clone();
-                let win_top = window.clone();
-                let chrome = w::row(ui)
-                    .align(Align::Center)
-                    .gap(crate::tokens::space() * 2.0)
-                    .padding(Insets::all(crate::tokens::space() * 2.0))
-                    .layout(|l| l.width = Length::Percent(1.0))
-                    .child(
-                        w::text(ui, title)
-                            .style(StylePatch::new().weight(600.0).text_size(crate::tokens::size(crate::tokens::LABEL))),
-                    )
-                    .child(w::row(ui).layout(|l| {
-                        l.grow = 1.0;
-                        l.min_width = Length::Px(0.0);
-                    }))
-                    .child(
-                        w::button(ui, {
-                            let u = ui.clone();
-                            let top = top.clone();
-                            move || {
-                                let label = messages().text(&u, "chat-split-always-on-top");
-                                if top.get() {
-                                    format!("{label} · on")
-                                } else {
-                                    label
-                                }
-                            }
-                        }, {
-                            let top = top.clone();
-                            let win_top = win_top.clone();
-                            move || {
-                                let next = !top.get();
-                                top.set(next);
-                                win_top.set_always_on_top(next);
-                            }
-                        })
-                        .variant("quiet"),
-                    )
-                    .child(
-                        w::button(ui, {
-                            let u = ui.clone();
-                            move || messages().text(&u, "chat-split-dock-back")
-                        }, move || dock.dock())
-                        .variant("quiet"),
-                    );
-                let float = stage.clone();
-                let body = if pane == MobilePane::Actions {
-                    actions_column(ui, studio.clone(), prefs.clone(), float, true, true)
-                } else {
-                    chat_column(ui, studio.clone(), prefs.clone(), float, true, true)
-                };
                 let esc = ctl.clone();
-                let root = ui
-                    .root()
-                    .column()
-                    .style(StylePatch::new().background(colors.bg))
-                    .on_key(move |e| {
-                        if e.composing || !e.pressed || e.key != Key::Escape {
-                            return false;
-                        }
-                        esc.escape();
-                        true
-                    })
-                    .child(chrome)
-                    .child(body.layout(|l| {
-                        l.width = Length::Percent(1.0);
-                        l.height = Length::Percent(1.0);
-                        l.grow = 1.0;
-                        l.min_height = Length::Px(0.0);
-                        l.min_width = Length::Px(0.0);
-                    }));
-                let _ = root;
+                let window = window.clone();
+                let content = crate::settings::with_look(ui, true, move |ui| {
+                    let colors = ui.theme().colors.clone();
+                    let dock = ctl.clone();
+                    let top = ctl.on_top.clone();
+                    let win_top = window.clone();
+                    let chrome = w::row(ui)
+                        .align(Align::Center)
+                        .gap(crate::tokens::space() * 2.0)
+                        .padding(Insets::all(crate::tokens::space() * 2.0))
+                        .layout(|l| l.width = Length::Percent(1.0))
+                        .child(
+                            w::text(ui, title)
+                                .style(StylePatch::new().weight(600.0).text_size(crate::tokens::size(crate::tokens::LABEL))),
+                        )
+                        .child(w::row(ui).layout(|l| {
+                            l.grow = 1.0;
+                            l.min_width = Length::Px(0.0);
+                        }))
+                        .child(
+                            w::button(ui, {
+                                let u = ui.clone();
+                                let top = top.clone();
+                                move || {
+                                    let label = messages().text(&u, "chat-split-always-on-top");
+                                    if top.get() {
+                                        format!("{label} · on")
+                                    } else {
+                                        label
+                                    }
+                                }
+                            }, {
+                                let top = top.clone();
+                                let win_top = win_top.clone();
+                                move || {
+                                    let next = !top.get();
+                                    top.set(next);
+                                    win_top.set_always_on_top(next);
+                                }
+                            })
+                            .variant("quiet"),
+                        )
+                        .child(
+                            w::button(ui, {
+                                let u = ui.clone();
+                                move || messages().text(&u, "chat-split-dock-back")
+                            }, move || dock.dock())
+                            .variant("quiet"),
+                        );
+                    let float = stage.clone();
+                    let body = if pane == MobilePane::Actions {
+                        actions_column(ui, studio.clone(), prefs.clone(), float, true, true)
+                    } else {
+                        chat_column(ui, studio.clone(), prefs.clone(), float, true, true)
+                    };
+                    w::column(ui)
+                        .fill_width()
+                        .grow(1.0)
+                        .style(StylePatch::new().background(colors.bg))
+                        .child(chrome)
+                        .child(body.layout(|l| {
+                            l.width = Length::Percent(1.0);
+                            l.height = Length::Percent(1.0);
+                            l.grow = 1.0;
+                            l.min_height = Length::Px(0.0);
+                            l.min_width = Length::Px(0.0);
+                        }))
+                });
+                ui.root().column().on_key(move |e| {
+                    if e.composing || !e.pressed || e.key != Key::Escape {
+                        return false;
+                    }
+                    esc.escape();
+                    true
+                }).child(content);
             },
         );
         let dock = self.clone();
@@ -678,8 +680,11 @@ fn panes_row(
 }
 
 fn pane_pair(ui: &Ui, first: El, handle: El, second: El) -> El {
+    let notebook = tokens::workspace_style() == tokens::WorkspaceStyle::Notebook;
     w::row(ui)
         .align(Align::Stretch)
+        .gap(if notebook { 9.0 } else { 0.0 })
+        .padding(Insets::all(if notebook { 7.0 } else { 0.0 }))
         .layout(|l| {
             l.width = Length::Percent(1.0);
             l.grow = 1.0;
@@ -732,7 +737,7 @@ fn pane_shell(
         } else {
             chat_column(&u, st.clone(), pr.clone(), fl.clone(), n.get(), false)
         };
-        pane.style(tokens::panel_surface(&colors).radius(PANE_RADIUS))
+        pane.style(tokens::panel_surface(&colors).radius(tokens::pane_corner(PANE_RADIUS)))
         .clip()
     })
     .el();
@@ -926,10 +931,9 @@ fn pane_head(
             l.wrap = true;
             l.shrink = 0.0;
         })
-        .style(StylePatch::new().border_side(
-            BorderEdge::Bottom,
-            BorderSide::new(1.0, crate::tokens::hairline(&colors)),
-        ))
+        .style(StylePatch::new()
+            .background(tokens::surface_header(&colors))
+            .border_side(BorderEdge::Bottom, BorderSide::new(1.0, tokens::pane_header_rule(&colors))))
         .child(titles);
     if is_chat {
         let st = studio;
@@ -1256,7 +1260,7 @@ fn resize_handle(
 }
 
 fn handle_el(ui: &Ui, prefs: Signal<ChatSplit>, line: remedy_ui::core::Color) -> El {
-    let drag: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
+    let drag: Rc<Cell<Option<(f32, f32, bool)>>> = Rc::new(Cell::new(None));
     let start = drag.clone();
     let move_drag = drag.clone();
     let end_drag = drag;
@@ -1307,28 +1311,40 @@ fn handle_el(ui: &Ui, prefs: Signal<ChatSplit>, line: remedy_ui::core::Color) ->
                     prefs_down.set(next);
                     save(next);
                 } else {
-                    start.set(Some((e.position.x, prefs_down.get().actions_width)));
+                    start.set(Some((e.position.x, prefs_down.get().actions_width, false)));
                 }
                 true
             }
+            PointerPhase::Move if !e.buttons.contains(Buttons::PRIMARY) => {
+                let moved = move_drag.take().is_some_and(|(_, _, started)| started);
+                if moved {
+                    save(prefs_move.get());
+                }
+                moved
+            }
             PointerPhase::Move => match move_drag.get() {
-                Some((x0, w0)) => {
+                Some((x0, w0, started)) => {
                     let side = prefs_move.get().actions_side;
                     let dx = match side {
                         ActionsSide::Left => e.position.x - x0,
                         ActionsSide::Right => x0 - e.position.x,
                     };
-                    let well = (ui_ptr.window_size().width - RAIL_SLACK).max(0.0);
-                    let mut next = prefs_move.get();
-                    next.actions_width = clamp_actions_width(w0 + dx, w0, Some(well));
-                    prefs_move.set(next);
+                    if started || dx.abs() >= crate::rails::RESIZE_DRAG_THRESHOLD {
+                        move_drag.set(Some((x0, w0, true)));
+                        let well = (ui_ptr.window_size().width - RAIL_SLACK).max(0.0);
+                        let mut next = prefs_move.get();
+                        next.actions_width = clamp_actions_width(w0 + dx, w0, Some(well));
+                        prefs_move.set(next);
+                    }
                     true
                 }
                 None => false,
             },
             PointerPhase::Up | PointerPhase::Cancel => {
-                if end_drag.take().is_some() {
-                    save(prefs.get());
+                if let Some((_, _, started)) = end_drag.take() {
+                    if started {
+                        save(prefs.get());
+                    }
                     true
                 } else {
                     false
@@ -1393,6 +1409,7 @@ fn actions_feed(ui: &Ui, studio: Studio) -> El {
     let turns: Signal<Vec<ActionTurn>> = Signal::new(Vec::new());
     let expanded: Signal<Vec<String>> = Signal::new(Vec::new());
     let process_open: Signal<Vec<String>> = Signal::new(Vec::new());
+    let following = Signal::new(true);
     let empty_st = studio.clone();
     let u_empty = ui.clone();
     let u_feed = ui.clone();
@@ -1424,16 +1441,78 @@ fn actions_feed(ui: &Ui, studio: Studio) -> El {
         let col = w::for_each(&col, turns, ActionTurn::key, move |t| {
             action_turn(&u, st_rows.clone(), t.clone(), expanded, process_open)
         });
-        w::scroll(ui)
+        let scroll = w::scroll(ui)
             .layout(|l| {
                 l.width = Length::Percent(1.0);
                 l.grow = 1.0;
                 l.basis = Length::Px(0.0);
                 l.min_height = Length::Px(0.0);
-            })
-            .child(col)
+            });
+        follow_action_activity(ui, scroll, col, following, studio.clone(), turns)
     })
     .el()
+}
+
+/// Follow measured content growth. Reading back in this pane does not change
+/// the conversation's scroll position or require a timer per tool result.
+fn follow_action_activity(
+    ui: &Ui,
+    scroll: El,
+    content: El,
+    following: Signal<bool>,
+    studio: Studio,
+    turns: Signal<Vec<ActionTurn>>,
+) -> El {
+    let scroll = scroll
+        .focusable(true)
+        .semantics(Semantics::new(Role::Region).label(messages().text(ui, "actions-activity")));
+    let (scroll, end) = crate::chat::measured_feed(ui, scroll, content, following, || true);
+    let viewport = scroll.clone();
+    let go_latest = move || {
+        following.set_if_changed(true);
+        viewport.scroll_to_exact(Vec2::new(0.0, end.get()));
+    };
+    let read = studio.clone();
+    let active = RefCell::new(None);
+    let resume = go_latest.clone();
+    let scroll = scroll.bind(move || {
+        let session = read.active.get();
+        if *active.borrow() != session {
+            *active.borrow_mut() = session;
+            resume();
+        }
+    });
+    let unread = Signal::new(0);
+    let baseline = Cell::new(0usize);
+    let counted_session = RefCell::new(None);
+    let latest = crate::chat::latest_overlay(
+        ui, move || !following.get(), unread, "actions-latest", "actions-unread", go_latest,
+    ).bind(move || {
+        let session = studio.active.get();
+        let following = following.get();
+        let count = turns.with(|turns| turns.iter().map(|turn| {
+            let thinking = usize::from(!turn.thinking.is_empty());
+            let tool_results = turn.steps.iter()
+                .filter(|step| step.status != StepStatus::Running)
+                .count();
+            let finished_tasks = turn.todos.iter().filter(|item| item.status == "completed").count();
+            thinking + turn.steps.len() + tool_results + turn.todos.len() + finished_tasks
+        }).sum::<usize>());
+        if following || *counted_session.borrow() != session {
+            *counted_session.borrow_mut() = session;
+            baseline.set(count);
+        }
+        unread.set_if_changed(if following { 0 } else { count.saturating_sub(baseline.get()) });
+    });
+    w::column(ui)
+        .fill_width()
+        .grow(1.0)
+        .layout(|l| {
+            l.basis = Length::Px(0.0);
+            l.min_height = Length::Px(0.0);
+        })
+        .child(scroll)
+        .child(latest)
 }
 
 /// Secondary info panel when there is no tool work yet. Not a toolbox.
@@ -2238,6 +2317,113 @@ fn todo_row(ui: &Ui, item: &TodoItem) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn divider_ignores_click_jitter_and_resizes_on_a_drag() {
+        use remedy_ui::{AppConfig, core::Point, host::HostEvent, input::PointerEvent, testing::TestApp};
+
+        let prefs = Signal::new(ChatSplit::default());
+        let handle = Rc::new(RefCell::new(None));
+        let mounted = handle.clone();
+        let mut app = TestApp::new(AppConfig::new("Divider test"), move |app| {
+            app.open(WindowSpec::new("Divider").size(1280.0, 720.0), move |ui, _| {
+                let divider = handle_el(ui, prefs, ui.theme().colors.accent);
+                ui.root().child(divider.clone());
+                *mounted.borrow_mut() = Some(divider);
+            });
+        });
+        let at = handle.borrow().as_ref().unwrap().bounds().unwrap().center();
+        let window = app.host().window_ids()[0];
+        let send = |app: &mut TestApp, phase, dx, buttons| {
+            let event = PointerEvent::new(phase, Point::new(at.x + dx, at.y)).with_buttons(buttons);
+            app.host().send(HostEvent::Pointer(window, event));
+            app.frames(1);
+        };
+        let initial = prefs.get().actions_width;
+        send(&mut app, PointerPhase::Down, 0.0, Buttons::PRIMARY);
+        send(&mut app, PointerPhase::Move, 2.0, Buttons::PRIMARY);
+        assert_eq!(prefs.get().actions_width, initial);
+        send(&mut app, PointerPhase::Move, 12.0, Buttons::PRIMARY);
+        assert_ne!(prefs.get().actions_width, initial);
+        let resized = prefs.get().actions_width;
+        send(&mut app, PointerPhase::Move, 16.0, Buttons::default());
+        assert_eq!(prefs.get().actions_width, resized);
+    }
+
+    #[test]
+    fn action_activity_follows_growth_and_respects_reading_back() {
+        use remedy_ui::{AppConfig, host::HostEvent, input::WheelEvent, testing::TestApp};
+
+        let height = Rc::new(Cell::new(None));
+        let output = height.clone();
+        let mut app = TestApp::new(AppConfig::new("Actions test"), |app| {
+            app.open(WindowSpec::new("Actions").size(720.0, 480.0), move |ui, _| {
+                let height = Signal::new(800.0);
+                output.set(Some(height));
+                let content = w::column(ui).fill_width();
+                let size = content.clone();
+                let content = content.bind(move || {
+                    let h = height.get();
+                    size.clone().layout(|l| {
+                        l.height = Length::Px(h);
+                        l.shrink = 0.0;
+                    });
+                });
+                let scroll = w::scroll(ui).grow(1.0).layout(|l| {
+                    l.basis = Length::Px(0.0);
+                    l.min_height = Length::Px(0.0);
+                });
+                ui.root().child(
+                    follow_action_activity(ui, scroll, content, Signal::new(true), Studio::preview(), Signal::new(Vec::new()))
+                        .layout(|l| {
+                            l.basis = Length::Px(300.0);
+                            l.grow = 0.0;
+                        }),
+                );
+            });
+        });
+        let height = height.get().expect("content height");
+        let scroll = app.find(Role::Region, "Tool activity").expect("scroll region");
+        let ui = app.ui().expect("window");
+        let offset = || ui.scroll_offset(scroll.id()).y;
+        app.frames(3);
+        let first = offset();
+        let bottom = |height: f32| height - ui.tree().bounds(scroll.id()).expect("viewport bounds").height();
+        assert!((first - bottom(800.0)).abs() < 1.0, "initial scroll offset: {first}");
+
+        height.set(1100.0);
+        app.frames(3);
+        assert!(offset() >= first + 299.0, "follows additional work");
+
+        scroll.focus();
+        app.key(remedy_ui::input::KeyEvent::press(Key::PageUp));
+        app.frames(3);
+        let earlier = offset();
+        assert!(earlier < first + 299.0, "Page Up moved to earlier work");
+        assert!(app.find(Role::Button, "Latest activity").is_some());
+        height.set(1400.0);
+        app.frames(3);
+        assert_eq!(offset(), earlier);
+
+        assert!(app.press(Role::Button, "Latest activity"));
+        app.frames(3);
+        assert!((offset() - bottom(1400.0)).abs() < 1.0);
+        assert!(app.find(Role::Button, "Latest activity").is_none());
+
+        let window = app.host().window_ids()[0];
+        let viewport = ui.tree().bounds(scroll.id()).expect("viewport bounds");
+        let center = remedy_ui::core::Point::new(viewport.min.x + 20.0, viewport.min.y + 20.0);
+        let wheel = WheelEvent::new(center, Vec2::new(0.0, -120.0)).with_precise(true);
+        app.host().send(HostEvent::Wheel(window, wheel));
+        app.frames(3);
+        assert!(offset() < bottom(1400.0) - 2.0, "wheel scrolled to earlier work");
+        assert!(app.find(Role::Button, "Latest activity").is_some());
+
+        scroll.focus();
+        app.key(remedy_ui::input::KeyEvent::press(Key::End));
+        app.frames(3);
+        assert!((offset() - bottom(1400.0)).abs() < 1.0);
+    }
 
     /// The live turn's row is rebuilt as the work happens; a finished one is built once.
     #[test]

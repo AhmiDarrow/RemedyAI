@@ -9,7 +9,6 @@
 
 use std::cell::RefCell;
 use std::fs;
-use std::path::PathBuf;
 
 use remedy_ui::core::Color;
 use remedy_ui::style::Density;
@@ -64,6 +63,9 @@ pub(crate) fn with_look(ui: &Ui, fill: bool, build: impl Fn(&Ui) -> remedy_ui::E
         ui,
         || {
             let _ = look().get();
+            if let Some(settings) = super::current().filter(|settings| settings.preview) {
+                let _ = settings.workspace_style.try_get();
+            }
         },
         build,
     );
@@ -163,9 +165,14 @@ pub fn load_into(s: Settings) {
             s.text_edges.set(v);
         }
     }
-    if let Some(v) = logic::table_string(&text, "appearance", "corners") {
-        if v == "square" || v == "rounded" {
-            s.corners.set(v);
+    if let Some(v) = logic::table_string(&text, "appearance", "message_style") {
+        if matches!(v.as_str(), "square" | "rounded" | "plain") {
+            s.message_style.set(v);
+        }
+    }
+    if let Some(v) = logic::table_string(&text, "appearance", "workspace_style") {
+        if matches!(v.as_str(), "workbench" | "open" | "notebook") {
+            s.workspace_style.set(v);
         }
     }
     if let Some(v) = logic::table_string(&text, "appearance", "font_scale") {
@@ -234,16 +241,11 @@ pub fn apply(s: Settings) {
     theme.type_scale.small *= factor;
     theme.type_scale.body *= factor;
     theme.type_scale.title *= factor;
-    let rounded = s.corners.get() == "rounded";
-    if rounded {
-        theme.radii.small = 6.0;
-        theme.radii.medium = 10.0;
-        theme.radii.large = 14.0;
-    }
+    crate::tokens::WorkspaceStyle::from_id(&s.workspace_style.get()).apply(&mut theme);
     if s.density.get() == "compact" {
         theme.density = Density::Compact;
-        theme.spacing.unit = (theme.spacing.unit * 0.85).max(2.0);
-        theme.spacing.control_height = (theme.spacing.control_height * 0.85).max(28.0);
+        theme.spacing.unit = (theme.spacing.unit * 0.72).max(2.75);
+        theme.spacing.control_height = (theme.spacing.control_height - 6.0).max(28.0);
     }
     if let Some(accent) = parse_accent(&s.custom_accent.get()) {
         theme.colors.on_accent = on_accent(accent);
@@ -276,7 +278,7 @@ pub fn persist(s: Settings) {
         return;
     }
     let path = fonts::config_path();
-    let text = fs::read_to_string(&path).unwrap_or_default();
+    let previous = fs::read_to_string(&path).unwrap_or_default();
     let fonts = [
         ("ui", logic::toml_quote(&logic::family_for_face(&s.font_ui.get()))),
         ("code", logic::toml_quote(&logic::family_for_face(&s.font_code.get()))),
@@ -285,11 +287,12 @@ pub fn persist(s: Settings) {
         ("reading", logic::toml_quote(&logic::family_for_face(&s.font_reading.get()))),
         ("accent", logic::toml_quote(&logic::family_for_face(&s.font_accent.get()))),
     ];
-    let text = logic::upsert_keys(&text, "fonts", &fonts);
+    let text = logic::upsert_keys(&previous, "fonts", &fonts);
     let appearance = [
         ("theme", logic::toml_quote(&s.theme_id.get())),
         ("density", logic::toml_quote(&s.density.get())),
-        ("corners", logic::toml_quote(&s.corners.get())),
+        ("message_style", logic::toml_quote(&s.message_style.get())),
+        ("workspace_style", logic::toml_quote(&s.workspace_style.get())),
         ("text_edges", logic::toml_quote(&s.text_edges.get())),
         ("font_scale", logic::toml_quote(&s.font_scale.get())),
         ("reduce_motion", bool_toml(s.reduce_motion.get())),
@@ -302,19 +305,42 @@ pub fn persist(s: Settings) {
         ("skip_quit_warn", bool_toml(s.skip_quit_warn.get())),
     ];
     let text = logic::upsert_keys(&text, "appearance", &appearance);
+    if text == previous {
+        return;
+    }
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if write_if_changed(&path, &text).is_err() {
+    if fs::write(path, text).is_err() {
         s.banner.set("Could not write config.toml. The change still applies for this session.".into());
     }
 }
 
-fn write_if_changed(path: &PathBuf, text: &str) -> std::io::Result<()> {
-    if fs::read_to_string(path).ok().as_deref() == Some(text) {
-        return Ok(());
-    }
-    fs::write(path, text)
+pub fn watch_persistence(s: Settings) {
+    let pending = std::rc::Rc::new(std::cell::Cell::new(false));
+    remedy_ui::reactive::Effect::new(move || {
+        let _ = (
+            s.theme_id.get(), s.density.get(), s.message_style.get(), s.text_edges.get(),
+            s.font_scale.get(), s.reduce_motion.get(), s.show_presence.get(),
+            s.workspace_style.get(),
+            s.high_contrast.get(), s.custom_accent.get(), s.font_ui.get(),
+            s.font_heading.get(), s.font_reading.get(), s.font_accent.get(), s.font_code.get(),
+            s.mode.get(), s.last_section.get(), s.privacy_shield.get(), s.skip_quit_warn.get(),
+        );
+        if pending.get() {
+            return;
+        }
+        if let Some(app) = host() {
+            pending.set(true);
+            let pending = pending.clone();
+            app.after(std::time::Duration::from_millis(250), move || {
+                pending.set(false);
+                persist(s);
+            });
+        } else {
+            persist(s);
+        }
+    });
 }
 
 fn bool_toml(on: bool) -> String {
@@ -331,9 +357,13 @@ fn parse_accent(raw: &str) -> Option<Color> {
 
 /// Gives the window `theme`, and has the surfaces that copied the old one built again.
 fn paint(ui: &Ui, theme: remedy_ui::core::style::Theme) {
+    let applied = look_applied(ui);
+    let changed = ui.theme() != theme;
+    if applied && !changed {
+        return;
+    }
     mark_painted(ui);
     crate::tokens::adopt(&theme);
-    let changed = ui.theme() != theme;
     let sheet = sheet(&theme);
     ui.set_theme(theme, sheet);
     if changed {
@@ -460,13 +490,14 @@ mod look_tests {
     /// builds it again, so the copy is the new theme's; the same theme again does not.
     #[test]
     fn a_theme_change_builds_the_surface_again() {
-        let built: Rc<RefCell<Vec<Color>>> = Rc::default();
+        let built = Rc::new(RefCell::new(Vec::new()));
         let mut app = TestApp::window({
             let built = built.clone();
             move |ui, _| {
                 let built = built.clone();
                 let surface = with_look(ui, false, move |ui| {
-                    built.borrow_mut().push(ui.theme().colors.bg);
+                    let colors = ui.theme().colors;
+                    built.borrow_mut().push((colors.bg, colors.text, colors.muted));
                     w::text(ui, "surface")
                 });
                 ui.root().child(surface);
@@ -477,13 +508,60 @@ mod look_tests {
         let before = built.borrow().len();
         let light = crate::theme_pack::theme_for_id("light", None, false);
         let bg = light.colors.bg;
+        let old_ink = ui.theme().colors.text;
         assert_ne!(ui.theme().colors.bg, bg, "the test needs a theme that differs");
         paint(&ui, light.clone());
         app.frames(2);
         assert_eq!(built.borrow().len(), before + 1, "built again once");
-        assert_eq!(built.borrow().last().copied(), Some(bg));
+        assert_ne!(old_ink, light.colors.text);
+        assert_eq!(built.borrow().last().copied(), Some((bg, light.colors.text, light.colors.muted)));
         paint(&ui, light);
         app.frames(2);
         assert_eq!(built.borrow().len(), before + 1, "the same theme builds nothing");
+    }
+
+    #[test]
+    fn workspace_theme_replaces_the_corners_control() {
+        use remedy_ui::a11y::Role;
+
+        let app = TestApp::new(remedy_ui::AppConfig::new("Appearance test"), |app| {
+            app.open(
+                remedy_ui::WindowSpec::new("Appearance").size(1280.0, 1000.0),
+                |ui, _| {
+                    ui.root().child(super::super::preview_appearance(ui));
+                },
+            );
+        });
+        let names = app.reader_view();
+        assert!(names.iter().any(|row| row.name.as_deref() == Some("Workspace theme")));
+        assert!(!names.iter().any(|row| row.name.as_deref() == Some("Corners")));
+        for name in ["Workbench", "Open canvas", "Notebook"] {
+            assert!(app.find(Role::Button, name).is_some(), "{name}");
+        }
+        super::super::forget_current();
+    }
+
+    #[test]
+    fn selecting_workspace_layout_updates_the_open_surface() {
+        let built = Rc::new(RefCell::new(Vec::new()));
+        let output = built.clone();
+        let mut app = TestApp::window(move |ui, _| {
+            super::super::install_preview(ui);
+            ui.root().child(with_look(ui, true, move |ui| {
+                output.borrow_mut().push(crate::tokens::surface_header(&ui.theme().colors));
+                w::text(ui, "Workspace")
+            }));
+        });
+        let state = super::super::current().expect("appearance settings");
+        app.frames(2);
+        state.workspace_style.set("open".into());
+        app.frames(2);
+        state.workspace_style.set("notebook".into());
+        app.frames(2);
+        let built = built.borrow();
+        let last = &built[built.len()-3..];
+        assert!(last.windows(2).all(|pair| pair[0] != pair[1]));
+        assert_ne!(last[0], last[2]);
+        super::super::forget_current();
     }
 }

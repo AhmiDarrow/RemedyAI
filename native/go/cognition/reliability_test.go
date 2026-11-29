@@ -293,10 +293,10 @@ func TestOwnerGuidancePersistsAcrossRounds(t *testing.T) {
 			}
 			return events(ModelEvent{ToolCall: &ToolCall{ID: fmt.Sprint(round), Name: "read", Input: []byte(fmt.Sprintf(`{"path":"%d"}`, round))}}), nil
 		}),
-		DrainGuidance: func() []string {
+		DrainGuidance: func() []Guidance {
 			drains++
 			if drains == 2 {
-				return []string{"keep the public API"}
+				return []Guidance{{Text: "keep the public API"}}
 			}
 			return nil
 		},
@@ -309,6 +309,36 @@ func TestOwnerGuidancePersistsAcrossRounds(t *testing.T) {
 	out := engine.Run(context.Background(), "fix the bug")
 	if out.Err != nil || strings.Count(transcriptText(out.Messages), "keep the public API") != 1 {
 		t.Fatalf("guidance must be saved exactly once: %v", out.Err)
+	}
+}
+
+func TestSteerDuringFinalReplyGetsSameTurnAnswer(t *testing.T) {
+	var pending bool
+	engine := Engine{
+		Model: modelFunc(func(_ context.Context, turn Turn) (<-chan ModelEvent, error) {
+			if turn.Iteration == 1 {
+				pending = true
+				return events(ModelEvent{Text: "The tests are green.", Done: true}), nil
+			}
+			history := transcriptText(turn.Messages)
+			if !strings.Contains(history, "The tests are green.") || !strings.Contains(history, "Which tests ran?") {
+				t.Fatalf("lost the previous reply or the steer: %q", history)
+			}
+			return events(ModelEvent{Text: "The parser tests ran.", Done: true}), nil
+		}),
+		DrainGuidance: func() []Guidance {
+			if !pending {
+				return nil
+			}
+			pending = false
+			return []Guidance{{Text: "Which tests ran?"}}
+		},
+		SteerBeforeFinish: func(canContinue bool) bool { return canContinue && pending },
+		Config:            Config{MaxIterations: 4, SoftEpochSteps: -1},
+	}
+	out := engine.Run(context.Background(), "run the tests")
+	if out.Err != nil || !strings.Contains(transcriptText(out.Messages), "The parser tests ran.") {
+		t.Fatalf("late steering did not receive a reply in the same turn: %+v", out)
 	}
 }
 

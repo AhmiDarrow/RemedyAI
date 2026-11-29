@@ -1,11 +1,11 @@
 # Remedy
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/AhmiDarrow/RemedyAI/master/assets/previews/hero_banner_win_linux.png" alt="Remedy — your personal AI partner on Windows &amp; Linux" width="800" />
+  <img src="assets/previews/hero_banner_win_linux.png" alt="Remedy, your personal AI partner" width="800" />
 </p>
 
 <p align="center">
-  <em>A partner for any ability level</em> — she drives this computer to finish the goal you set.
+  <em>A personal assistant for people of any ability level.</em> Talk or type, and Remedy helps you do the work on this computer.
 </p>
 
 <p align="center">
@@ -13,34 +13,33 @@
   ·
   <a href="https://github.com/AhmiDarrow/RemedyAI/releases/latest">Download for macOS</a>
   ·
-  <a href="https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/01-install-linux.md">Install on Linux</a>
+  <a href="docs/manual/01-install-linux.md">Install on Linux</a>
   ·
-  <a href="https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/00-overview.md">Owner’s manual</a>
+  <a href="docs/manual/00-overview.md">Owner’s manual</a>
   ·
-  <a href="https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/13-whats-new.md">What’s new</a>
-  ·
-  <a href="https://github.com/AhmiDarrow/RemedyAI/releases/latest">Download</a>
+  <a href="docs/manual/13-whats-new.md">What’s new</a>
 </p>
 
-**Not** a medical product. **F1** (or **Ctrl+/**) opens the same Help wiki inside the app.
+**Not** a medical product. **F1** or **Ctrl+/** opens the owner’s manual inside the app.
 
 ---
 
-Remedy lives on **this computer**. The Desktop app runs on **Windows x64**, **Linux** (including WSLg), and **macOS** (Apple Silicon and Intel). The CLI also runs on **Windows ARM64** and **Linux ARM64**. **Grove** is home. **Studio** is the workbench. The **phone app** (Android) pairs with your PC and shows the same Remedy. Continuity is `~/.remedy`. You bring the model (cloud keys or **RMB** locally). Money, passwords, submit, send, and delete **stop for you**.
+**Grove** is home for errands, reminders, and conversation. In **Alongside**, Remedy opens pages in the app so you can browse together, compare local options, and follow what she finds. Connect mail and calendar to draft replies and organize your schedule. **Studio** is the workbench for building and editing. The Android companion pairs with your PC. Desktop voice supports speaking and listening, and the telephony bench exercises simulated and local loopback calls. Payments, sending messages, and entering credentials require your approval. [Personal assistant](docs/manual/21-personal-assistant.md) · [Grove and Alongside](docs/manual/22-grove.md) · [Telephony](docs/manual/24-telephony.md)
 
-**New in 2.1.3:** a face of her own, the same on every screen; **connectors** (MCP servers such as GitHub, added in Settings → Connections → Connectors); a conversation that flows in order with timestamps; faster long chats; and no Python anywhere. [What’s new](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/13-whats-new.md).
+**Remedy’s core is now native.** The desktop runs on RemedyUI in Rust. Go runs the local API, chat, tools, and the `remedy` command. The Zig capability core checks filesystem and process access at the OS boundary. Rust helpers provide voice and device pairing. Windows, macOS, and Linux owners can install and run the core without Python. The old FastAPI server, Python tool worker, and pip distribution have retired, removing a second privileged execution path and its dependency chain. Optional ClaimIDX has its own Python environment when enabled. Python remains available for development and user workflows. [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Changelog](CHANGELOG.md)
+
+Bring a cloud provider or install an optional local model through **Settings → Models → Local models**. RMB includes llama.cpp setup and links to GGUF models on Hugging Face. Remedy reads exact text from files, browser pages, and accessibility trees where available. Image descriptions require a compatible provider or an RMB model configured for images. [Local models](docs/manual/20-rmb-local-agent.md) · [Images and exact text](docs/manual/14-visual-decoder.md)
 
 | | |
 |--|--|
 | **Latest release** | [![Latest GitHub release](https://img.shields.io/github/v/release/AhmiDarrow/RemedyAI?label=GitHub&color=2ea44f)](https://github.com/AhmiDarrow/RemedyAI/releases/latest) |
-| **Source on `master`** | [![Version on master](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FAhmiDarrow%2FRemedyAI%2Fmaster%2Fpyproject.toml&query=%24.project.version&prefix=v&label=master&color=orange)](https://github.com/AhmiDarrow/RemedyAI/blob/master/CHANGELOG.md) · [What’s new](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/13-whats-new.md) |
-| **Owner’s manual** | [docs/manual/](https://github.com/AhmiDarrow/RemedyAI/tree/master/docs/manual/) · [index](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/README.md) |
-| **Install** | [Windows](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/01-install-windows.md) · [Linux](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/01-install-linux.md) · macOS Desktop from [Releases](https://github.com/AhmiDarrow/RemedyAI/releases/latest) · no desktop: `scripts/install.sh` / `scripts/install.ps1` |
-| **Security / data** | [04-security-and-data](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/04-security-and-data.md) |
-| **Commands / keys** | [11-reference-commands](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/11-reference-commands.md) · [12-reference-shortcuts](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/12-reference-shortcuts.md) |
-| **Changelog** | [CHANGELOG.md](https://github.com/AhmiDarrow/RemedyAI/blob/master/CHANGELOG.md) |
+| **Source on `master`** | [![Version on master](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FAhmiDarrow%2FRemedyAI%2Fmaster%2Fdesktop%2Fremedyui%2FCargo.toml&query=%24.package.version&prefix=v&label=master&color=orange)](CHANGELOG.md) · [What’s new](docs/manual/13-whats-new.md) |
+| **Owner’s manual** | [Overview](docs/manual/00-overview.md) · [Chapter index](docs/manual/README.md) |
+| **Install** | [Windows](docs/manual/01-install-windows.md) · [Linux](docs/manual/01-install-linux.md) · macOS Desktop from [Releases](https://github.com/AhmiDarrow/RemedyAI/releases/latest) · headless with `scripts/install.sh` or `scripts/install.ps1` |
+| **Security and data** | [Data and privacy](docs/manual/04-security-and-data.md) |
+| **Commands and keys** | [Command reference](docs/manual/11-reference-commands.md) · [Keyboard shortcuts](docs/manual/12-reference-shortcuts.md) |
 
-Local API: `127.0.0.1:7400`. Close ✕ hides to the **tray** on Windows, the **menu bar** on macOS, and **minimizes** on Linux/WSLg. On a machine without a desktop, the install script downloads a checksum-verified `remedy-runtime` and `remedy_core` for this OS from GitHub Releases.
+The local API listens on `127.0.0.1:7400`. Close ✕ hides to the **tray** on Windows, the **menu bar** on macOS, and **minimizes** on Linux/WSLg. Continuity lives under `~/.remedy`.
 
 Reasoning effort, thinking budget, max output tokens, and context window can be set for all models or per model (Settings → **Reasoning and context**, `remedy settings set reasoning_effort=high`, or `config.toml`). Unset keeps each provider's default. See [Reasoning effort and context](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/USAGE.md#reasoning-effort-and-context).
 
@@ -54,33 +53,33 @@ Sample data throughout.
 
 | Grove, the home screen | Studio, for building |
 |---|---|
-| ![Grove on the desktop](https://raw.githubusercontent.com/AhmiDarrow/RemedyAI/master/docs/screenshots/desktop-grove-talking.png) | ![Studio on the desktop](https://raw.githubusercontent.com/AhmiDarrow/RemedyAI/master/docs/screenshots/desktop-studio-chat.png) |
+| ![Grove with Remedy’s face and the conversation beside it](docs/screenshots/desktop-grove-talking.png) | ![Studio on the desktop](docs/screenshots/desktop-studio-chat.png) |
 
-| Phone: talk | Phone: work |
+| Phone talk screen | Phone work screen |
 |---|---|
-| <img src="https://raw.githubusercontent.com/AhmiDarrow/RemedyAI/master/docs/screenshots/phone-talk.png" alt="Remedy on a phone, talking" width="260"> | <img src="https://raw.githubusercontent.com/AhmiDarrow/RemedyAI/master/docs/screenshots/phone-work.png" alt="Remedy on a phone, work list" width="260"> |
+| <img src="docs/screenshots/phone-talk.png" alt="Remedy on a phone, talking" width="260"> | <img src="docs/screenshots/phone-work.png" alt="Remedy on a phone, work list" width="260"> |
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
-  desk[Desktop app<br/>Grove · Alongside · Studio] --> rt
-  phone[Phone app<br/>paired over Grove Connect] --> rt
-  cli["CLI: remedy serve"] --> rt
-  rt[remedy-runtime, Go<br/>127.0.0.1:7400] --> helpers[Native helpers<br/>voice · vision · local search]
+  desk[RemedyUI desktop, Rust<br/>Grove · Alongside · Studio] --> rt
+  phone[Remedy Connect, Rust<br/>paired phone] --> rt
+  cli["remedy CLI, Go"] --> rt
+  rt[remedy-runtime, Go<br/>127.0.0.1:7400] --> helpers[Rust voice and pairing helpers]
   rt --> zig[Zig capability core<br/>checks before it acts]
   rt --> home[(~/.remedy<br/>memory · state · events)]
   rt --> gw[Gateway<br/>Telegram · Discord · Slack · more]
-  rt --> claim[ClaimIDX host<br/>known fixes for agents]
+  rt --> claim[Optional ClaimIDX<br/>separate Python environment]
   rt --> mcp[Connectors<br/>MCP servers you add]
   rt --> model{{Your model<br/>cloud key or local RMB}}
 ```
 
-Details: [docs/ARCHITECTURE.md](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/ARCHITECTURE.md).
+Read more about the [native runtime and desktop architecture](docs/ARCHITECTURE.md).
 
 ## Supported platforms
 
-These are the platforms with published assets on the [latest GitHub release](https://github.com/AhmiDarrow/RemedyAI/releases/latest). The table lists only triples that shipped and whose checksums were verified against `remedy-native-SHA256SUMS.txt`. From 0.69.0 the main release lists only the Desktop installers and `latest.json`. The CLI runtime files, macOS updater tarballs, and signatures are on a `runtime-v<version>` companion prerelease, which the install script downloads from.
+The table describes the packaging targets. Check the assets attached to the [latest GitHub release](https://github.com/AhmiDarrow/RemedyAI/releases/latest) for the builds available to download. The install scripts use the `runtime-v<version>` companion release for the CLI binaries and their checksums.
 
 | Platform | Desktop app | Install script (no desktop) |
 |----------|-------------|-----------------------------|
@@ -90,10 +89,9 @@ These are the platforms with published assets on the [latest GitHub release](htt
 | Linux arm64 | — | Yes |
 | macOS arm64 (Apple Silicon) | Yes — unsigned `Remedy.Desktop_*_aarch64.dmg` | Yes |
 | macOS x86_64 (Intel) | Yes — unsigned `Remedy.Desktop_*_x64.dmg` | Yes |
-
 | Android (arm64) | Phone app — `Remedy.Connect_arm64-v8a.apk`, paired with a PC running Remedy | — |
 
-There is no Windows ARM64 Desktop installer in this release. macOS builds are ad-hoc signed and not notarized. The phone app is sideloaded (no store listing); Settings → Connect → Get the phone app shows a QR code for it.
+Windows ARM64 uses the CLI install script. macOS builds use ad-hoc signing. For Android sideloading, **Settings → Connect → Get the phone app** shows a QR code.
 
 ### Install
 
@@ -140,8 +138,7 @@ cargo remedy package --target android                   # build the phone app AP
 Before a push, run the local gate: `uv run python scripts/prepush.py`
 (enable the hook once per clone with `git config core.hooksPath .githooks`).
 The gate runs the checks above for the parts of the tree you changed.
-CI has three workflows in `.github/workflows`: the desktop release, the
-RemedyUI desktop package, and the release-asset check.
+CI covers pull requests, desktop packaging, release builds, and release asset verification.
 
 Version / help / docs / sanitize gates: `scripts/sync_version.py` · `scripts/sync_help_manual.py` · `scripts/check_docs.py` · `scripts/check_sanitize.py`.  
 Contributing: [CONTRIBUTING.md](https://github.com/AhmiDarrow/RemedyAI/blob/master/CONTRIBUTING.md) · signing: [WINDOWS_SIGNING.md](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/WINDOWS_SIGNING.md)

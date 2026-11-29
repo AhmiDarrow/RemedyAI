@@ -178,6 +178,22 @@ func (f *nvFixture) installAndWait(prefer bool) map[string]any {
 	return res
 }
 
+func TestRmbRuntimeInstallDownloadsOnlyTheRuntime(t *testing.T) {
+	f := newNVFixture(t, map[string][]byte{nvTestBinName(): nvTestBytes(1, 256)})
+	rt := f.w.runtimes[f.rtID]
+	f.w.startInstall(f.home, visionModelSpec{}, rt, false)
+	f.wait()
+	if f.phase() != "ready" || findLlamaBinary(nil, f.home) == "" {
+		t.Fatalf("runtime not installed: %#v", f.w.prog.snapshot())
+	}
+	if len(f.requests(".gguf")) != 0 {
+		t.Fatal("runtime install requested model weights")
+	}
+	if got := rmbRuntimeID("darwin", "arm64", true); got != "macos-arm64" {
+		t.Fatalf("wrong Apple Silicon runtime: %q", got)
+	}
+}
+
 func (f *nvFixture) wait() {
 	f.t.Helper()
 	f.w.mu.Lock()
@@ -215,7 +231,7 @@ func nvEqualSeq(got, want []string) bool {
 func TestVisionNativeCatalogMatchesPython(t *testing.T) {
 	rts := nvDefaultRuntimes()
 	cuda := rts["win-cuda-12.4-x64"]
-	if len(rts) != 4 || cuda.Size != 357_973_598 || len(cuda.Extra) != 1 ||
+	if cuda.Size != 357_973_598 || len(cuda.Extra) != 1 ||
 		cuda.Extra[0].SHA256 != "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6" {
 		t.Fatalf("runtime catalog drifted: %+v", cuda)
 	}

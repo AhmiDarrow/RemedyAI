@@ -129,8 +129,17 @@ fn hex(s: &str) -> Color {
 pub fn apply_to_theme(theme: &mut Theme, fonts: &Fonts) {
     let pack = crate::theme_pack::current();
     theme.font_families = vec![fonts.ui.clone()];
+    if fonts.ui != DEFAULT_UI_FONT {
+        theme.font_families.push(DEFAULT_UI_FONT.into());
+    }
     theme.mono_families = vec![fonts.code.clone(), fonts.ui.clone()];
+    if fonts.code != DEFAULT_CODE_FONT && fonts.ui != DEFAULT_CODE_FONT {
+        theme.mono_families.insert(1, DEFAULT_CODE_FONT.into());
+    }
     theme.heading_families = vec![fonts.display.clone(), fonts.ui.clone()];
+    if fonts.ui != DEFAULT_UI_FONT && fonts.display != DEFAULT_UI_FONT {
+        theme.heading_families.push(DEFAULT_UI_FONT.into());
+    }
     theme.type_scale.small = pack.typo.small;
     theme.type_scale.body = pack.typo.body;
     theme.type_scale.title = pack.typo.title;

@@ -20,9 +20,8 @@
 ; delete that tree only when an interactive uninstall's options dialog sets
 ; full=1. /S and /UPDATE skip that dialog and write keep-choices.
 ;
-; An upgrade runs the previous uninstaller first, with /S /UPDATE, and waits
-; for it (_?= so NSIS does not return early). That removes the old app files
-; and keeps the per-user data directory.
+; An upgrade replaces app files in the existing install location and keeps
+; the per-user data directory.
 ;
 ; Hooks live in the Tauri tree and must be included, not rewritten:
 ;   desktop/remedyui/packaging/windows/hooks.nsh
@@ -38,7 +37,7 @@ SetCompressor /SOLID lzma
 CRCCheck on
 
 !ifndef VERSION
-  !define VERSION "2.1.3"
+  !define VERSION "2.1.9"
 !endif
 !ifndef PRODUCTNAME
   !define PRODUCTNAME "Remedy Desktop"
@@ -110,12 +109,10 @@ Var DeleteAppDataCheckboxState
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !insertmacro MUI_PAGE_FINISH
-!undef MUI_PAGE_CUSTOMFUNCTION_PRE
 
 ; Skip the confirm page on /S, /P, and /UPDATE. Do not skip the instfiles page.
 !define MUI_PAGE_CUSTOMFUNCTION_PRE un.SkipIfPassive
 !insertmacro MUI_UNPAGE_CONFIRM
-!undef MUI_PAGE_CUSTOMFUNCTION_PRE
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 

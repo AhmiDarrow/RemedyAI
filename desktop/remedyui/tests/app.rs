@@ -1132,6 +1132,7 @@ fn has(names: &[String], needle: &str) -> bool {
 
 #[test]
 fn palette_opens_and_closes_from_the_keyboard() {
+    let _layout = reset_saved_layout();
     fresh_profile();
     let mut app = TestApp::new(AppConfig::new("Remedy Desktop test"), remedy_desktop::app);
     app.frames(2);
@@ -1139,6 +1140,10 @@ fn palette_opens_and_closes_from_the_keyboard() {
         app.press(Role::Button, "Studio"),
         "leave Grove before the chord"
     );
+    let composer = app
+        .find(Role::MultilineTextInput, "Ask Remedy")
+        .expect("Studio composer");
+    composer.focus();
     app.key(KeyEvent::press(Key::char('k')).with_modifiers(Modifiers::CTRL));
     app.frames(1);
     let names = accessible_names(&app);
@@ -1161,12 +1166,25 @@ fn palette_opens_and_closes_from_the_keyboard() {
         !has(&accessible_names(&app), "Search commands"),
         "escape closes the palette"
     );
+    composer.focus();
     app.key(KeyEvent::press(Key::char('p')).with_modifiers(Modifiers::CTRL));
     app.frames(1);
     assert!(
         has(&accessible_names(&app), "New Session"),
         "Ctrl+P reopens"
     );
+    assert!(
+        app.reader_view().iter().any(|n| n.focused && n.name.as_deref() == Some("Search commands")),
+        "palette search takes focus from the composer"
+    );
+    for ch in "settings".chars() {
+        app.key(KeyEvent::press(Key::char(ch)));
+    }
+    app.key(KeyEvent::press(Key::Enter));
+    app.frames(2);
+    let names = accessible_names(&app);
+    assert!(!has(&names, "Search commands"), "palette closed: {names:?}");
+    assert!(settings_rail_open(&names), "Settings rail opened: {names:?}");
 }
 
 #[test]
@@ -1361,7 +1379,23 @@ fn chat_plan_build_switcher_updates_composer_and_plan_empty() {
         "Chat placeholder/hint reflects the mode: {names:?}"
     );
 
-    // Shift+Tab cycles Chat → Plan.
+    // Outside the composer Shift+Tab still moves focus backwards.
+    let chat_button = app.find(Role::Button, "Chat").expect("Chat mode button");
+    chat_button.focus();
+    app.key(KeyEvent::press(Key::Tab).with_modifiers(Modifiers::SHIFT));
+    app.frames(1);
+    assert!(!chat_button.is_focused(), "Shift+Tab moves focus outside the composer");
+    assert!(
+        accessible_names(&app).iter().any(|n| n.contains("Just talking")
+            || n.contains("Shift+Tab for Plan")
+            || n.contains("no tools")),
+        "moving focus leaves Chat selected"
+    );
+
+    // Shift+Tab in the composer cycles Chat → Plan.
+    app.find(Role::MultilineTextInput, "Ask Remedy")
+        .expect("Studio composer")
+        .focus();
     app.key(KeyEvent::press(Key::Tab).with_modifiers(Modifiers::SHIFT));
     app.frames(3);
     let names = accessible_names(&app);
@@ -2148,6 +2182,73 @@ fn presence_image_names(app: &TestApp) -> Vec<String> {
         .filter_map(|n| n.name)
         .filter(|n| n.starts_with("Remedy,"))
         .collect()
+}
+
+#[test]
+fn grove_sidebar_keeps_remedy_and_chat_available_during_a_conversation() {
+    no_spawn();
+    for (width, height) in [(700.0, 740.0), (1920.0, 1080.0)] {
+        let mut app = preview_window_size(remedy_desktop::grove_home_talking, width, height);
+        app.frames(3);
+        assert_eq!(presence_image_names(&app).len(), 1);
+        assert!(app.find(Role::Switch, "Keep watch").is_some());
+        assert!(app.press(Role::Button, "Ask Remedy"));
+        assert!(
+            app.node(Role::MultilineTextInput, "Talk to Remedy")
+                .is_some_and(|node| node.focused)
+        );
+        assert_fits_window(&app, width, "Grove during a conversation");
+    }
+}
+
+#[test]
+fn grove_focus_keeps_the_chat_feed_in_place_at_1080p() {
+    no_spawn();
+    let mut app = preview_window_size(remedy_desktop::grove_home_talking, 1920.0, 1080.0);
+    app.frames(3);
+    let feed = region(&app, "Chat feed");
+    let before = feed.bounds().unwrap();
+    let field = app.find(Role::MultilineTextInput, "Talk to Remedy").unwrap();
+    pointer_click(&mut app, mid_of(&field));
+    assert_eq!(feed.bounds().unwrap(), before);
+    assert_eq!(app.ui().unwrap().window_size().width, 1920.0);
+    assert_eq!(app.ui().unwrap().window_size().height, 1080.0);
+}
+
+#[test]
+fn dual_rails_and_settings_focus_keep_chat_bounds_at_1080p() {
+    no_spawn();
+    let mut app = preview_window_size(remedy_desktop::home_rails_dual, 1920.0, 1080.0);
+    app.frames(3);
+    let composer = app.find(Role::MultilineTextInput, "Ask Remedy").unwrap();
+    let bounds = composer.bounds().unwrap();
+    let search = app.find(Role::TextInput, "Search all settings").unwrap();
+    let search_bounds = search.bounds().unwrap();
+    pointer_click(&mut app, mid_of(&search));
+    assert_eq!(search.bounds().unwrap(), search_bounds);
+    for name in ["Resize left panel", "Resize right panel"] {
+        let separator = app.find(Role::Separator, name).unwrap();
+        let before = separator.bounds().unwrap();
+        pointer_click(&mut app, before.center());
+        assert_eq!(separator.bounds().unwrap(), before, "{name}");
+        assert_eq!(composer.bounds().unwrap(), bounds, "{name}");
+    }
+    pointer_click(&mut app, mid_of(&composer));
+    assert_eq!(composer.bounds().unwrap(), bounds);
+    assert_fits_window(&app, 1920.0, "dual rails and settings");
+    assert_eq!(app.ui().unwrap().window_size().height, 1080.0);
+}
+
+fn pointer_click(app: &mut TestApp, at: remedy_ui::core::Point) {
+    use remedy_ui::input::{Buttons, PointerEvent, PointerPhase};
+    let window = first_window(app);
+    app.host().send(HostEvent::Pointer(window, PointerEvent::new(PointerPhase::Move, at)));
+    app.frames(2);
+    app.host().send(HostEvent::Pointer(
+        window, PointerEvent::new(PointerPhase::Down, at).with_buttons(Buttons::PRIMARY),
+    ));
+    app.host().send(HostEvent::Pointer(window, PointerEvent::new(PointerPhase::Up, at)));
+    app.frames(2);
 }
 
 fn assert_fits_window(app: &TestApp, width: f32, why: &str) {

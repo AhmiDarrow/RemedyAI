@@ -245,7 +245,6 @@ func (s *Server) executePartnerRun(ctx context.Context, epoch int, req partnerRu
 		ChatMode:      req.Mode == "chat",
 		History:       history,
 		UserMessageID: userMsg.ID,
-		DrainNudges:   func() []string { return s.claims.DrainNudges(req.SessionID) },
 	}, sink)
 	<-drained
 	s.partnerAnnounce(sess.ID, "assistant")
@@ -427,8 +426,14 @@ func (s *Server) partnerAfterRun(req partnerRunRequest, sess ChatSession, state,
 	h.saveLocked()
 	h.mu.Unlock()
 
-	if req.Kind == "child" && parentID != "" && body != "" {
-		s.partnerReportToParent(parentID, req.SessionID, label, state, body)
+	if req.Kind == "child" && parentID != "" {
+		if body == "" {
+			body = summary
+		}
+		if body == "" {
+			body = "The helper finished without any details."
+		}
+		s.partnerReportToParent(parentID, label, state, body)
 	}
 	if req.Deliver == "messenger" || req.Deliver == "both" {
 		msg := req.Label
@@ -441,7 +446,7 @@ func (s *Server) partnerAfterRun(req partnerRunRequest, sess ChatSession, state,
 
 // partnerReportToParent drops the child's report into Remedy's conversation
 // as her own note, so her next turn — whenever the owner speaks — knows it.
-func (s *Server) partnerReportToParent(parentID, childID, label, state, body string) {
+func (s *Server) partnerReportToParent(parentID, label, state, body string) {
 	parent, ok, err := s.sessions.Get(parentID)
 	if err != nil || !ok {
 		return
@@ -454,6 +459,8 @@ func (s *Server) partnerReportToParent(parentID, childID, label, state, body str
 		head += "needs you:"
 	case partnerStateError:
 		head += "hit a problem:"
+	case partnerStateStopped:
+		head += "was stopped:"
 	default:
 		head += "checked in:"
 	}

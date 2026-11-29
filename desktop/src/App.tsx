@@ -162,7 +162,19 @@ function AppShell({
   )
 }
 
+const LAST_STUDIO_SESSION = 'remedy.studio.activeSession'
+
 export default function App() {
+  const [openWithSessions] = useState(() =>
+    !isTauri() && new URLSearchParams(window.location.search).get('view') === 'sessions',
+  )
+  const [initialSession] = useState(() => {
+    if (isTauri() || isConnectCompact()) return null
+    const linked = new URLSearchParams(window.location.search).get('session')
+    if (openWithSessions && linked) return linked
+    try { return sessionStorage.getItem(LAST_STUDIO_SESSION) }
+    catch { return null }
+  })
   const [serverState, setServerState] = useState<ServerState>(isTauri() ? 'connecting' : 'ready')
   const {
     sessions,
@@ -172,6 +184,8 @@ export default function App() {
     createInProject,
     setProject: setSessionProject,
     bulkSetProject,
+    loading: sessionsLoading,
+    loadError: sessionsLoadError,
     hasMore: sessionsHasMore,
     loadingMore: sessionsLoadingMore,
     loadMore: loadMoreSessions,
@@ -179,12 +193,11 @@ export default function App() {
     rename,
     forget: forgetSession,
     refresh: refreshSessions,
-  } = useSessions()
-  // Studio lists raw-work sessions only — Grove's personal home/goal chats
-  // (origin_channel = "grove") are hers and the user's meeting place, not
-  // workbench sessions, so they never appear in Studio's list.
+  } = useSessions(initialSession)
+  // WebUI is also the browser's entry point into the shared session store.
+  // Keep the separate Studio-only list in the legacy native shell.
   const studioSessions = useMemo(
-    () => sessions.filter((s) => s.origin_channel !== 'grove'),
+    () => isTauri() ? sessions.filter((s) => s.origin_channel !== 'grove') : sessions,
     [sessions],
   )
   const {
@@ -286,9 +299,20 @@ export default function App() {
   const [toolProcessMode, setToolProcessMode] = useState<ToolProcessMode>('off')
   const [uiMode, setUiMode] = useState<UiMode>(() => loadUiMode())
   // Grove (partner home, default) vs Studio (this full workbench)
-  const [surface, setSurface] = useState<AppSurface>(() => loadSurface())
+  const [surface, setSurface] = useState<AppSurface>(() => openWithSessions ? 'studio' : loadSurface())
+  useEffect(() => {
+    if (isTauri() || isConnectCompact() || surface !== 'studio' || !activeId) return
+    try {
+      sessionStorage.setItem(LAST_STUDIO_SESSION, activeId)
+      const url = new URL(window.location.href)
+      if (url.searchParams.has('session')) {
+        url.searchParams.delete('session')
+        window.history.replaceState(window.history.state, '', url)
+      }
+    } catch { /* Storage is optional. */ }
+  }, [activeId, surface])
   const [groveSettingsOpen, setGroveSettingsOpen] = useState(false)
-  const studioActiveRef = useRef<string | null>(null)
+  const studioActiveRef = useRef<string | null>(initialSession)
   const switchSurface = useCallback((s: AppSurface) => {
     setSurface((prev) => {
       if (prev === 'studio' && s === 'grove' && activeId) {
@@ -369,10 +393,16 @@ export default function App() {
     openBrowserInRail,
     openSlideInRail,
     swapSides,
-  } = useWorkspaceChrome({ setPanel })
-  const narrowRails = useNarrowRails(wsLayout)
+  } = useWorkspaceChrome({ setPanel, openWithSessions })
+  const narrowRails = useNarrowRails(wsLayout, openWithSessions ? 'left' : null)
   const openNarrowRail = narrowRails.open
   const connectCompact = isConnectCompact()
+  const showSharedSessions = useCallback(() => {
+    switchSurface('studio')
+    openSlideInRail('sessions')
+    openNarrowRail('left')
+    void refreshSessions()
+  }, [switchSurface, openSlideInRail, openNarrowRail, refreshSessions])
   useComputerHost(!connectCompact, openBrowserInRail, activeId)
 
   /**
@@ -846,6 +876,7 @@ export default function App() {
             || ev.type === 'session_updated'
             || ev.type === 'message_added'
             || ev.type === 'turn_started'
+            || ev.type === 'turn_finished'
             || ev.type === 'message_reaction'
           ) {
             scheduleRefresh(ev.session_id)
@@ -1794,6 +1825,9 @@ export default function App() {
         return path && path.trim() ? path.trim() : null
       }}
       hasMore={sessionsHasMore}
+      loading={sessionsLoading}
+      loadError={sessionsLoadError}
+      onRetry={() => void refreshSessions()}
       loadingMore={sessionsLoadingMore}
       onLoadMore={() => void loadMoreSessions()}
       onDelete={(id) => {
@@ -1941,6 +1975,7 @@ export default function App() {
           userName={userName}
           partnerName={partnerName}
           onSwitchToStudio={() => switchSurface('studio')}
+          onShowSessions={!isTauri() ? showSharedSessions : undefined}
           onSpeakingChange={setGroveSpeaking}
           openGoalId={pendingGroveGoal}
           onGoalOpened={() => setPendingGroveGoal(null)}

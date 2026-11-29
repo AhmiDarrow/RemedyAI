@@ -40,6 +40,7 @@ export interface SetupSession {
   status: string
   onboarding_pending?: boolean
   mind_ready?: boolean
+  mind_optional?: boolean
   mind_failure?: SetupMindFailure | null
   mind_progress?: SetupProgress | null
   fallback_suggested?: boolean

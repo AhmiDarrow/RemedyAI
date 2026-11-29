@@ -1109,6 +1109,9 @@ pub fn stage_from_session(session: &Value, revisit: bool) -> (Stage, String) {
         .get("mind_ready")
         .and_then(|b| b.as_bool())
         .unwrap_or(false);
+    if !mind_ready && session.get("mind_optional").and_then(Value::as_bool) == Some(true) {
+        return (Stage::Traditional, String::new());
+    }
     let failure = session.get("mind_failure").filter(|v| failure_present(v));
     let fallback = session
         .get("fallback_suggested")
@@ -1299,7 +1302,7 @@ mod tests {
 
     #[test]
     fn this_desktop_is_newer_than_the_last_tauri_build() {
-        assert_eq!(shell_version(), "2.1.3");
+        assert_eq!(shell_version(), env!("CARGO_PKG_VERSION"));
         assert!(is_newer("1.0.0", "0.70.5"));
         assert!(!is_newer("0.70.5", "1.0.0"));
         assert!(!is_newer("1.0.0", "1.0.0"));

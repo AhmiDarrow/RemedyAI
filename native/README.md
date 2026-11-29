@@ -1,7 +1,9 @@
 # Remedy Native
 
-Remedy Native is the Go runtime and the Zig capability core, with a Rust helper
-for speech. It starts no Python.
+Remedy Native is the Go runtime and the Zig capability core. The runtime
+packages with Rust helpers for speech and device pairing. The core installs
+without Python. The optional ClaimIDX integration manages its own Python
+environment independently.
 
 - `go/` owns lifecycle, orchestration, scheduling, events, language-neutral tool
   dispatch, and production loopback HTTP (`remedy-runtime` on `:7400`).
@@ -9,9 +11,10 @@ for speech. It starts no Python.
 
 Go ``remedy-runtime`` is authoritative for production ``:7400``. Python FastAPI
 ``create_app`` / ``interfaces.api`` are deleted, and so is the Python tool worker: the
-prompt, the tools, learning, voice and vision all run in the runtime or its native
-helpers. Nothing here may weaken owner checkpoints, write-jail rules, credential
-isolation, or Windows/Linux parity.
+prompt, tools, learning and voice run in the runtime or its native helpers.
+Image descriptions come from a compatible selected provider or optional RMB.
+The runtime preserves owner checkpoints, write-jail rules, credential isolation,
+and Windows/Linux parity.
 
 The Zig library exposes its versioned C surface through `zig/include/remedy_core.h`.
 Capability bits are deny-by-default. Path validation is paired with the operating system's
@@ -44,8 +47,8 @@ tool/iteration ceilings, and repeated-batch no-progress detection.
 
 The Tool ABI registers immutable, versioned descriptors carrying runtime, risk,
 capability, permission, and Draft 2020-12 input/output schemas. Every request and result
-is validated, external schema loading is disabled, and Go, Zig, Python, and WASM
-executors share the same registry contract.
+is validated, external schema loading is disabled, and native executors share
+the same registry contract.
 
 Native memory uses a language-neutral append log with length and CRC32 framing, file-sync
 durability, recoverable partial tails, hard failure on checksum corruption, typed memory
@@ -78,13 +81,6 @@ quota, crashes are isolated, and parent shutdown cancels the whole tree.
 Messages sent by agents are identity-bound and remain within the same memory scope and
 delegation tree; the trusted manager retains an explicit control-plane delivery path.
 
-Python is represented as a supervised capability-worker protocol for model, vision,
-speech, and research operations. Workers negotiate a protocol version and health state,
-support unary and streaming calls, inherit request cancellation/deadlines, restart within
-a bounded budget after transport failure, and cannot take down the Go runtime. Automatic
-replay after an uncertain unary failure requires an explicit idempotency declaration;
-incomplete streams are retired and reconnected without removing streaming capability.
-
 Language ownership is machine-checked: Go cannot directly spawn processes or use
 unsafe/syscall packages, third-party dependencies have named package owners, and native
 Go cannot import Python packages. Command entry points are checked too. See `BOUNDARIES.md`;
@@ -103,6 +99,22 @@ microbenchmark results are never treated as proof of complete-task speed.
 Local verification:
 
 ```text
-cd native/go && go test ./... && go vet ./...
+cd native/go && go test -v -timeout=3m ./... && go vet ./...
 cd native/zig && zig build test && zig build
+```
+
+On Windows, use `go test -json -timeout=3m ./... > "$env:TEMP/remedy-go-tests.jsonl"`
+in PowerShell to keep a per-test progress log for a background run.
+
+From the repository root, run the 1080p Studio renderer probe in PowerShell.
+It uses a local fixture and reports event-to-frame timings for scrolling,
+streaming, Settings clicks, and the first frame of Markdown completion.
+The GPU run measures through submission on a hardware adapter.
+
+```powershell
+$env:REMEDY_DESKTOP_NO_SPAWN = '1'
+foreach ($renderer in 'cpu', 'gpu') {
+    $env:REMEDY_TRACE_RENDERER = $renderer
+    cargo test --locked --manifest-path desktop/remedyui/Cargo.toml --lib studio_interaction_probe_1080p -- --ignored --nocapture
+}
 ```

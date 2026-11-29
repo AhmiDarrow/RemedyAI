@@ -557,13 +557,13 @@ func (s *Server) handleProbeLifeTask(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "cleared": true, "resumed": true, "spoken": spoken, "task": sseLifeCard(card),
+			"ok": true, "cleared": true, "resumed": false, "spoken": spoken, "task": sseLifeCard(card),
 		})
 		return
 	}
-	spoken := "Open the Browser rail, then finish the sign-in or CAPTCHA. Remedy will continue after."
+	spoken := "Open the browser and finish the sign-in or CAPTCHA, then ask Remedy to continue."
 	if ready {
-		spoken = "The Browser rail is ready. Finish the sign-in or CAPTCHA, then Remedy will continue."
+		spoken = "Finish the sign-in or CAPTCHA in the browser, then ask Remedy to continue."
 	}
 	card = copyMap(card)
 	card["spoken"] = spoken

@@ -5,6 +5,7 @@ use crate::studio::{ChatMessage, Session, WorkMode};
 use remedy_ui::net::{Http, Request};
 use remedy_ui::reactive::Cancel;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[path = "sidecar.rs"]
@@ -768,7 +769,7 @@ pub fn list_messages(
         .ok();
 }
 
-fn parse_messages(v: &serde_json::Value) -> Vec<ChatMessage> {
+pub(crate) fn parse_messages(v: &serde_json::Value) -> Vec<ChatMessage> {
     let arr = v
         .get("messages")
         .and_then(|s| s.as_array())
@@ -809,17 +810,22 @@ fn parse_messages(v: &serde_json::Value) -> Vec<ChatMessage> {
                 .get("created_at")
                 .and_then(|t| t.as_str())
                 .map(|s| s.to_string());
-            let user_reaction = row
-                .get("user_reaction")
-                .or_else(|| row.get("reaction"))
-                .and_then(|t| t.as_str())
-                .unwrap_or("")
-                .to_string();
-            let agent_reaction = row
-                .get("agent_reaction")
-                .and_then(|t| t.as_str())
-                .unwrap_or("")
-                .to_string();
+            let (user_reaction, agent_reaction) = if let Some(reactions) =
+                row.get("reactions").and_then(|value| value.as_object())
+            {
+                (
+                    reactions.get("user").and_then(|value| value.as_str()),
+                    reactions.get("agent").and_then(|value| value.as_str()),
+                )
+            } else {
+                // Older runtimes used flat fields.
+                (
+                    row.get("user_reaction")
+                        .or_else(|| row.get("reaction"))
+                        .and_then(|value| value.as_str()),
+                    row.get("agent_reaction").and_then(|value| value.as_str()),
+                )
+            };
             let request_id = row
                 .get("request_id")
                 .and_then(|t| t.as_str())
@@ -829,8 +835,8 @@ fn parse_messages(v: &serde_json::Value) -> Vec<ChatMessage> {
                 created_at,
                 steps,
                 thinking,
-                user_reaction,
-                agent_reaction,
+                user_reaction: user_reaction.unwrap_or_default().to_owned(),
+                agent_reaction: agent_reaction.unwrap_or_default().to_owned(),
                 request_id,
                 ..ChatMessage::plain(id, role, content)
             })
@@ -1120,7 +1126,7 @@ pub fn drive_stream(
 /// default. A tool-heavy turn that is still streaming surfaces that cutoff
 /// as "the server did not answer in time". `None` keeps the stream open
 /// until the sidecar ends it or the owner cancels.
-fn stream_request(request: Request) -> Request {
+pub(crate) fn stream_request(request: Request) -> Request {
     request.timeout(None)
 }
 
@@ -1132,9 +1138,11 @@ fn drive_stream_inner(
 ) {
     let parser = Arc::new(Mutex::new(Parser::new()));
     let on_frame = Arc::new(on_frame);
+    let terminal = Arc::new(AtomicBool::new(false));
     let on_chunk = {
         let parser = parser.clone();
         let on_frame = on_frame.clone();
+        let terminal = terminal.clone();
         move |_res: &remedy_ui::net::Response, chunk: &[u8]| {
             let text = String::from_utf8_lossy(chunk);
             let frames = parser
@@ -1143,6 +1151,9 @@ fn drive_stream_inner(
                 .map(|mut p| p.push(&text))
                 .unwrap_or_default();
             for f in frames {
+                if matches!(f.kind.as_str(), "done" | "end" | "aborted" | "error") {
+                    terminal.store(true, Ordering::Relaxed);
+                }
                 on_frame(f.kind, f.data);
             }
         }
@@ -1150,6 +1161,7 @@ fn drive_stream_inner(
     let on_done = {
         let on_frame = on_frame.clone();
         move |out: Result<remedy_ui::net::Response, remedy_ui::net::NetError>| match out {
+            _ if terminal.load(Ordering::Relaxed) => {}
             Ok(res) if res.status == 409 => busy_frame(&on_frame, files),
             Err(e) if e.status() == Some(409) => busy_frame(&on_frame, files),
             Err(e) => {
@@ -1339,6 +1351,47 @@ mod tests {
         }));
         let ids: Vec<&str> = rows.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, ["u1", "a1"]);
+    }
+
+    #[test]
+    fn reaction_badges_stay_on_their_messages_after_reload() {
+        use remedy_ui::a11y::Role;
+        use remedy_ui::testing::TestApp;
+
+        let studio = crate::studio::Studio::preview();
+        let snapshot = json!({"messages": [
+            {"id": "prompt", "role": "user", "content": "Thanks", "reactions": {"agent": "👍"}},
+            {"id": "reply", "role": "assistant", "content": "First answer", "reactions": {"user": "❤️"}},
+            {"id": "other", "role": "assistant", "content": "Second answer", "reactions": {"user": "👎"}}
+        ]});
+        studio.messages.set(parse_messages(&snapshot));
+        let chat = studio.clone();
+        let mut app = TestApp::window(move |ui, _| {
+            ui.root().child(crate::chat::feed(ui, chat));
+        });
+        let heart = "You reacted Heart. Press to remove.";
+        let down = "You reacted Thumbs down. Press to remove.";
+        assert!(app.find(Role::Button, heart).is_some());
+        assert!(app.find(Role::Button, down).is_some());
+        assert!(app.find(Role::Label, "Remedy reacted Thumbs up").is_some());
+
+        let mut changed = snapshot;
+        changed["messages"][1].as_object_mut().unwrap().remove("reactions");
+        studio.messages.set(parse_messages(&changed));
+        app.frames(2);
+        assert!(app.find(Role::Button, heart).is_none());
+        assert!(app.find(Role::Button, down).is_some());
+        assert!(app.find(Role::Label, "Remedy reacted Thumbs up").is_some());
+    }
+
+    #[test]
+    fn parse_messages_accepts_flat_reactions_and_prefers_the_current_wire_format() {
+        let rows = parse_messages(&json!({"messages": [
+            {"id": "old", "role": "assistant", "reaction": "👍"},
+            {"id": "cleared", "role": "assistant", "user_reaction": "👍", "reactions": {}}
+        ]}));
+        assert_eq!(rows[0].user_reaction, "👍");
+        assert!(rows[1].user_reaction.is_empty());
     }
 }
 

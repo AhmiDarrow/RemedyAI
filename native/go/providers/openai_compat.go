@@ -50,6 +50,8 @@ type OpenAICompat struct {
 	// ToolNameMap maps advertised function names → real Tool ABI ids.
 	// DeepSeek/OpenAI require ^[a-zA-Z0-9_-]+$ so dotted ABI ids are sanitized.
 	ToolNameMap map[string]string
+	// NoTools marks a model client reserved for the local mind's helper roles.
+	NoTools bool
 	// NCtx is the physical context window for local models (0 = cloud / unknown).
 	NCtx int
 	// LocalFit forces FitLocalRequest even when BaseURL is not loopback.

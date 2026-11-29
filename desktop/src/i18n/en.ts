@@ -19,6 +19,7 @@ export const EN: Record<string, string> = {
   'bar.usage': 'Usage',
   'bar.grove': 'Grove',
   'bar.studio': 'Studio',
+  'bar.sessions': 'Sessions',
   'bar.provider': 'Provider',
   'bar.model': 'Model',
   'bar.providerTitle': 'Active provider',

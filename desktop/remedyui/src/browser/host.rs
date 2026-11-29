@@ -100,6 +100,7 @@ struct Inner {
     bookmarks: remedy_ui::reactive::Signal<Vec<super::bookmarks::Bookmark>>,
     editing: Cell<bool>,
     view: RefCell<Option<WebView>>,
+    view_generation: Cell<u64>,
     current_url: RefCell<String>,
     last_committed: RefCell<String>,
     pending: RefCell<Option<(String, String)>>,
@@ -146,6 +147,7 @@ impl Model {
                 bookmarks: remedy_ui::reactive::Signal::new(super::bookmarks::load_bookmarks()),
                 editing: Cell::new(false),
                 view: RefCell::new(None),
+                view_generation: Cell::new(0),
                 current_url: RefCell::new(String::new()),
                 last_committed: RefCell::new(String::new()),
                 pending: RefCell::new(None),
@@ -232,19 +234,28 @@ impl Model {
     }
 
     /// The element exists. Navigate anything that was waiting, and apply the UA.
-    pub fn attach_view(&self, view: WebView) {
+    pub fn attach_view(&self, view: WebView) -> u64 {
+        let generation = self.inner.view_generation.get().wrapping_add(1);
+        self.inner.view_generation.set(generation);
         *self.inner.view.borrow_mut() = Some(view.clone());
-        if !self.is_live() {
-            return;
+        if self.is_live() {
+            self.kick_ua();
+            let url = self.inner.wanted.borrow_mut().take()
+                .unwrap_or_else(|| self.inner.current_url.borrow().clone());
+            if !url.is_empty() && !url.starts_with("about:") {
+                self.drive(&view, &url);
+            }
         }
-        self.kick_ua();
-        if let Some(url) = self.inner.wanted.borrow_mut().take() {
-            self.drive(&view, &url);
-            return;
-        }
-        let cur = self.inner.current_url.borrow().clone();
-        if !cur.is_empty() && !cur.starts_with("about:") {
-            self.drive(&view, &cur);
+        generation
+    }
+
+    pub fn owns_view(&self, generation: u64) -> bool {
+        self.inner.view_generation.get() == generation && self.inner.view.borrow().is_some()
+    }
+
+    pub fn detach_view(&self, generation: u64) {
+        if self.owns_view(generation) {
+            self.inner.view.borrow_mut().take();
         }
     }
 
@@ -277,6 +288,16 @@ impl Model {
     pub fn open_browser_rail(&self) {
         self.remember_layout(false);
         crate::rails::request_open_browser();
+    }
+
+    fn open_job_surface(&self, session: &str, url: &str, action: &str) {
+        if crate::grove::present_browser_job(session, url, action)
+            || (session.is_empty() && crate::grove::alongside_visible())
+        {
+            return;
+        }
+        crate::grove::leave_alongside_for_browser_rail();
+        self.open_browser_rail();
     }
 
     /// OAuth and provider sign-in: keep the Settings form mounted.
@@ -316,8 +337,12 @@ impl Model {
 
     /// Grove's Alongside stage is already showing the page. Do not move the Studio rails.
     pub fn navigate_here(&self, raw: &str) {
+        self.navigate_on_surface(raw, None);
+    }
+
+    fn navigate_on_surface(&self, raw: &str, job_id: Option<String>) {
         let Some(url) = self.prepare_url(raw) else { return };
-        self.navigate_prepared(&url, None);
+        self.navigate_prepared(&url, job_id);
     }
 
     fn navigate(&self, raw: &str, job_id: Option<String>, keep_settings: bool) {
@@ -659,7 +684,9 @@ impl Model {
     }
 
     fn session_id(&self) -> String {
-        self.inner.studio.as_ref().and_then(|s| s.active.get()).unwrap_or_default()
+        crate::grove::browser_session()
+            .or_else(|| self.inner.studio.as_ref().and_then(|s| s.active.get()))
+            .unwrap_or_default()
     }
 
     /// Settings → `browser_home_url`. Seeds the address only while it is still the default.
@@ -1034,7 +1061,7 @@ fn handle_ui_command(cmd: &Value) {
     }
     let url = cmd.get("url").and_then(|u| u.as_str()).unwrap_or("").to_string();
     let job_id = cmd.get("job_id").and_then(|j| j.as_str()).unwrap_or("").to_string();
-    let _ = on_ui(Duration::from_secs(2), |m| m.open_browser_rail());
+    open_job_surface(cmd, &url, job_action);
     if url.is_empty() {
         if !job_id.is_empty() && job_action == "navigate" {
             complete_job(&job_id, false, json!({}), Some("navigate ui_command missing url".into()));
@@ -1043,7 +1070,7 @@ fn handle_ui_command(cmd: &Value) {
     }
     let _ = on_ui(Duration::from_secs(2), move |m| {
         let id = if job_id.is_empty() { None } else { Some(job_id) };
-        m.navigate_url(&url, id);
+        m.navigate_on_surface(&url, id);
     });
 }
 
@@ -1054,16 +1081,17 @@ fn handle_job(job: &Value) {
     if id.is_empty() {
         return;
     }
-    let _ = on_ui(Duration::from_secs(2), |m| m.open_browser_rail());
+    let url = payload.get("url").and_then(Value::as_str).unwrap_or("");
+    open_job_surface(job, url, &action);
 
     if action == "navigate" {
-        let url = payload.get("url").and_then(|u| u.as_str()).unwrap_or("").to_string();
+        let url = url.to_string();
         if url.is_empty() {
             complete_job(&id, false, json!({}), Some("url required".into()));
             return;
         }
         let id2 = id.clone();
-        let _ = on_ui(Duration::from_secs(2), move |m| m.navigate_url(&url, Some(id2)));
+        let _ = on_ui(Duration::from_secs(2), move |m| m.navigate_on_surface(&url, Some(id2)));
         ack_ui(&id);
         return;
     }
@@ -1234,6 +1262,18 @@ fn handle_job(job: &Value) {
     complete_job(&id, false, json!({}), Some(format!("unsupported browser job action: {action}")));
 }
 
+fn open_job_surface(job: &Value, url: &str, action: &str) {
+    let session = job
+        .get("session_id")
+        .and_then(Value::as_str)
+        .or_else(|| job.pointer("/payload/session_id").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_owned();
+    let url = url.to_owned();
+    let action = action.to_owned();
+    let _ = on_ui(Duration::from_secs(2), move |m| m.open_job_surface(&session, &url, &action));
+}
+
 fn wait_page_ready() -> bool {
     for i in 0..4 {
         match agent_action(&AgentRequest::new("ready")) {
@@ -1361,7 +1401,9 @@ fn peek_ui() -> bool {
     })
     .unwrap_or(false);
     if fresh {
-        let _ = on_ui(Duration::from_secs(1), |m| m.open_browser_rail());
+        let url = cmd.get("url").and_then(Value::as_str).unwrap_or("");
+        let action = cmd.get("job_action").and_then(Value::as_str).unwrap_or("open");
+        open_job_surface(cmd, url, action);
     }
     fresh
 }
@@ -1475,6 +1517,70 @@ fn below_normal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grove_job_moves_the_browser_from_the_open_rail_to_alongside() {
+        use crate::layout::{RailMode, Side, SlideId, WorkspaceLayout};
+        use remedy_ui::{a11y::Role, layout::Length, testing::TestApp, widgets as w};
+
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                crate::grove::unbind_live();
+                crate::rails::unbind_chrome();
+                INSTALLED.with(|slot| *slot.borrow_mut() = None);
+            }
+        }
+
+        let _reset = Reset;
+        let mut app = TestApp::new(remedy_ui::AppConfig::new("Alongside test"), |app| {
+            app.open(remedy_ui::WindowSpec::new("Alongside").size(1920.0, 1080.0), |ui, _| {
+            let studio = Studio::preview();
+            let grove = crate::grove::Grove::preview(studio.clone());
+            grove.session_id.set("grove-shopping".into());
+            crate::grove::bind_live(grove.clone());
+            let chrome = crate::rails::WorkspaceChrome::fixed(WorkspaceLayout {
+                right: SlideId::Browser,
+                right_rail: RailMode::Open,
+                ..WorkspaceLayout::default()
+            });
+            crate::rails::bind_chrome(chrome.clone());
+            let browser = Model::preview();
+            browser.navigate_on_surface("https://example.com/old", None);
+            INSTALLED.with(|slot| *slot.borrow_mut() = Some(browser));
+            let content = crate::rails::RailContent {
+                workspace: crate::slides::Workspace::for_studio(&studio),
+                studio,
+            };
+            crate::slides::set_browser_body(crate::browser::body);
+            ui.root().child(w::row(ui)
+                .fill_width()
+                .child(crate::grove::root(ui, grove, None, None).layout(|l| {
+                    l.min_width = Length::Px(0.0);
+                    l.grow = 1.0;
+                    l.basis = Length::Px(0.0);
+                }))
+                .child(crate::rails::side(ui, chrome, Side::Right, content)));
+            });
+        });
+        assert!(app.find(Role::Group, "Browser").is_some(), "initial Browser rail");
+        assert!(app.find(Role::Region, "Alongside browser").is_none());
+
+        let model = installed().expect("browser host");
+        assert_eq!(model.session_id(), "grove-shopping");
+        let url = "https://example.com/shop-nearby";
+        model.open_job_surface("grove-shopping", url, "navigate");
+        model.navigate_on_surface(url, None);
+        model.open_job_surface("grove-shopping", "", "snapshot");
+        app.frames(2);
+
+        assert!(app.find(Role::Region, "Alongside browser").is_some());
+        assert_eq!(app.reader_view().iter().filter(|n|
+            n.role == Role::Group && n.name.as_deref() == Some("Browser")).count(), 1);
+        assert_eq!(app.node(Role::TextInput, "Browser address — URL or search")
+            .and_then(|node| node.value).as_deref(), Some(url));
+        assert!(app.ui().expect("window").failures().is_empty());
+    }
 
     #[test]
     fn poll_backs_off_the_way_the_tauri_host_does() {

@@ -28,6 +28,7 @@ pub(crate) use markdown::{blocks, inline_rich};
 
 use crate::runtime;
 use crate::work::WorkStep;
+use remedy_ui::paint::Image;
 use remedy_ui::reactive::Signal;
 use remedy_ui::{App, Ui, Window};
 use std::cell::RefCell;
@@ -250,7 +251,7 @@ pub struct Depth {
     pub hide_ticker: Signal<bool>,
     pub todos: Signal<Vec<TodoItem>>,
     pub stuck: Signal<bool>,
-    pub lightbox: Signal<Option<String>>,
+    pub lightbox: Signal<Option<Image>>,
     pub lightbox_gen: Signal<u64>,
     pub markup: markup::Markup,
     pub panel: Signal<SidePanel>,
@@ -393,31 +394,23 @@ impl Depth {
     }
 
     pub fn running_count(&self) -> usize {
-        self.jobs
-            .get()
-            .iter()
-            .filter(|j| j.status == "running")
-            .count()
+        self.jobs.with(|jobs| jobs.iter().filter(|j| j.status == "running").count())
     }
 
     pub fn session_running(&self, sid: &str) -> bool {
-        self.jobs
-            .get()
-            .iter()
-            .any(|j| j.session_id == sid && j.status == "running")
+        self.jobs.with(|jobs| jobs.iter().any(|j| j.session_id == sid && j.status == "running"))
     }
 
     pub fn job(&self, sid: &str) -> Option<StreamJob> {
-        self.jobs.get().into_iter().find(|j| j.session_id == sid)
+        self.jobs.with(|jobs| jobs.iter().find(|j| j.session_id == sid).cloned())
     }
 
     pub fn map_job(&self, sid: &str, f: impl FnOnce(&mut StreamJob)) {
-        let sid = sid.to_string();
         self.jobs.update(|jobs| {
             if let Some(job) = jobs.iter_mut().find(|j| j.session_id == sid) {
                 f(job);
             } else {
-                let mut job = StreamJob::running(sid);
+                let mut job = StreamJob::running(sid.to_owned());
                 f(&mut job);
                 jobs.push(job);
             }
@@ -499,10 +492,10 @@ impl Depth {
         self.concurrent_gen.update(|n| *n += 1);
     }
 
-    pub fn show_image(&self, src: String) {
+    pub fn show_image(&self, src: String, image: Image) {
         self.markup.reset();
         self.markup.src_name.set(markup::src_name(&src));
-        self.lightbox.set(Some(src));
+        self.lightbox.set(Some(image));
         self.lightbox_gen.update(|n| *n += 1);
     }
 

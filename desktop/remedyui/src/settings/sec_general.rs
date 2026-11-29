@@ -68,12 +68,12 @@ fn you_agent(ui: &Ui, s: Settings) -> El {
             .child(bits::choice(
                 ui,
                 "While she works",
-                &[("steps", "Every step"), ("key", "Key moments"), ("end", "Only at the end")],
+                &[("steps", "Regular updates"), ("key", "Key moments"), ("end", "Mostly at the end")],
                 s.work_updates,
             ))
             .child(form::hint(
                 ui,
-                "How much she tells you in the chat while she works. Every step: a line before each batch of tools and after what she finds. Key moments: when she starts, when the plan changes, when something fails, and when she is done.",
+                "Regular updates share findings as work progresses. Key moments covers milestones and changes of plan. Mostly at the end keeps the chat quiet unless you ask or Remedy needs your input.",
             ))
     })
 }
@@ -191,47 +191,65 @@ fn workspace(ui: &Ui, s: Settings) -> El {
 
 fn theme(ui: &Ui, s: Settings) -> El {
     form::block(ui, s, "theme", move |ui, s| {
-        let mut rows = form::stack(ui);
-        for item in logic::theme_menu() {
-            let id = item.id.clone();
-            let id_mark = id.clone();
-            let bg = form::parse_hex(&item.bg).unwrap_or(remedy_ui::core::Color::BLACK);
-            let accent = form::parse_hex(&item.accent).unwrap_or(remedy_ui::core::Color::WHITE);
-            let split = item.split_bg.as_deref().and_then(form::parse_hex);
-            let mark = w::text(ui, move || if s.theme_id.get() == id_mark { "✓".into() } else { String::new() });
-            let row = w::row(ui)
-                .align(remedy_ui::layout::Align::Center)
-                .gap(form::gap(ui))
-                .fill_width()
-                .child(form::swatch(ui, bg, accent, split))
-                .child(w::text(ui, item.name).grow(1.0))
-                .child(mark)
-                .on_click(move || s.theme_id.set(id.clone()));
-            rows = rows.child(row);
-        }
-        let mut fonts = form::stack(ui);
-        for (role, title, hint, _) in logic::FONT_ROLES {
-            let pairs: Vec<(String, String)> = logic::faces_for_role(role)
-                .into_iter()
-                .map(|id| (id.to_string(), logic::face_label(id)))
-                .collect();
-            let value = match *role {
-                "heading" => s.font_heading,
-                "reading" => s.font_reading,
-                "accent" => s.font_accent,
-                "code" => s.font_code,
-                _ => s.font_ui,
-            };
-            fonts = fonts
-                .child(bits::picker(ui, title, &pairs, value))
-                .child(form::hint(ui, (*hint).to_string()));
-        }
+        let palettes = form::flow(ui, "Theme palettes", "Choose a color palette.", true, move |ui| {
+            let mut rows = form::stack(ui);
+            for item in logic::theme_menu() {
+                let id = item.id;
+                let id_mark = id.clone();
+                let id_accessible = id.clone();
+                let id_key = id.clone();
+                let title = item.name.clone();
+                let bg = form::parse_hex(&item.bg).unwrap_or(remedy_ui::core::Color::BLACK);
+                let accent = form::parse_hex(&item.accent).unwrap_or(remedy_ui::core::Color::WHITE);
+                let split = item.split_bg.as_deref().and_then(form::parse_hex);
+                let mark = w::text(ui, move || if s.theme_id.get() == id_mark { "✓".into() } else { String::new() });
+                let row = w::row(ui)
+                    .align(remedy_ui::layout::Align::Center)
+                    .gap(form::gap(ui))
+                    .fill_width()
+                    .child(form::swatch(ui, bg, accent, split))
+                    .child(w::text(ui, item.name).grow(1.0))
+                    .child(mark)
+                    .focusable(true)
+                    .semantics(move || {
+                        remedy_ui::a11y::Semantics::new(remedy_ui::a11y::Role::Button)
+                            .label(title.clone())
+                            .selected(s.theme_id.get() == id_accessible)
+                            .action(remedy_ui::a11y::Action::Click)
+                    })
+                    .on_key(move |event| {
+                        if event.pressed
+                            && matches!(event.key, remedy_ui::input::Key::Enter | remedy_ui::input::Key::Space)
+                        {
+                            s.theme_id.set_if_changed(id_key.clone());
+                            return true;
+                        }
+                        false
+                    })
+                    .on_click(move || s.theme_id.set(id.clone()));
+                rows = rows.child(row);
+            }
+            rows
+        });
+        let fonts = form::flow(ui, "Fonts and accent", "Choose fonts for reading, headings, and code.", true, move |ui| fonts(ui, s));
         form::stack(ui)
-            .child(form::label(ui, "Theme"))
+            .child(form::label(ui, "Color palette"))
             .child(form::hint(ui, "Forest is the Remedy default. Colorblind palettes keep their own accents."))
-            .child(rows)
+            .child(palettes)
+            .child(bits::choice(ui, "Workspace theme", &[
+                ("workbench", "Workbench"), ("open", "Open canvas"), ("notebook", "Notebook"),
+            ], s.workspace_style))
+            .child(form::hint(ui, move || match s.workspace_style.get().as_str() {
+                "open" => "Open canvas uses flush panes, slim dividers, and underlined controls.",
+                "notebook" => "Notebook uses inset pages, rounded panels, and soft menus.",
+                _ => "Workbench uses square controls, framed panes, and stronger dividers.",
+            }.to_owned()))
             .child(bits::choice(ui, "Density", &[("cozy", "Cozy"), ("compact", "Compact")], s.density))
-            .child(bits::choice(ui, "Corners", &[("square", "Square"), ("rounded", "Rounded")], s.corners))
+            .child(form::hint(ui, "Compact fits more messages and session rows in view. Cozy leaves more space around them."))
+            .child(bits::choice(ui, "Message style", &[
+                ("square", "Square cards"), ("rounded", "Rounded bubbles"), ("plain", "Plain text"),
+            ], s.message_style))
+            .child(form::hint(ui, "Square cards use filled panels with an edge. Plain text keeps just the speaker and message."))
             .child(bits::choice(ui, "Text edges", &[("system", "System"), ("smooth", "Smooth")], s.text_edges))
             .child(form::hint(ui, "System uses Windows' ClearType when it is on: the crispest text on most screens. Smooth draws one shade per pixel."))
             .child(drawing(ui))
@@ -242,9 +260,6 @@ fn theme(ui: &Ui, s: Settings) -> El {
                 s.font_scale,
             ))
             .child(form::hint(ui, "Ctrl+= and Ctrl+- change text size from anywhere."))
-            .child(fonts)
-            .child(bits::field(ui, "Custom accent", s.custom_accent, "#3D8F6E"))
-            .child(form::hint(ui, "Hex color. Blank uses the theme accent. Light accents get dark text."))
             .child(form::toggle(ui, "Reduce motion", "Keep movement short and still.", s.reduce_motion))
             .child(form::toggle(
                 ui,
@@ -253,22 +268,39 @@ fn theme(ui: &Ui, s: Settings) -> El {
                 s.show_presence,
             ))
             .child(form::toggle(ui, "High contrast", "Stronger text and borders, including when the system asks for it.", s.high_contrast))
-            .child(form::action(ui, "Reset fonts", "quiet", move || super::prefs::reset_fonts(s)))
+            .child(fonts)
             .child(theme_pack_editor(ui))
     })
+}
+
+fn fonts(ui: &Ui, s: Settings) -> El {
+    let mut body = form::stack(ui);
+    let installed = ui.font_families();
+    for (role, title, hint, _) in logic::FONT_ROLES {
+        let value = match *role {
+            "heading" => s.font_heading,
+            "reading" => s.font_reading,
+            "accent" => s.font_accent,
+            "code" => s.font_code,
+            _ => s.font_ui,
+        };
+        let pairs = logic::font_choices(role, &installed, &value.get());
+        body = body
+            .child(bits::picker(ui, title, &pairs, value))
+            .child(form::hint(ui, (*hint).to_string()));
+    }
+    body.child(bits::field(ui, "Custom accent", s.custom_accent, "#3D8F6E"))
+        .child(form::hint(ui, "Leave blank to use the palette’s accent."))
+        .child(form::action(ui, "Reset fonts", "quiet", move || super::prefs::reset_fonts(s)))
 }
 
 fn theme_pack_editor(ui: &Ui) -> El {
     let Some(custom) = crate::theme_custom::current() else {
         return form::stack(ui);
     };
-    form::stack(ui)
-        .child(form::label(ui, "Theme pack"))
-        .child(form::hint(
-            ui,
-            "Your own tokens, on top of the selected theme. Import a pack or edit the one saved on this PC.",
-        ))
-        .child(remedy_ui::customize::theme_editor(ui, &custom))
+    form::flow(ui, "Theme packs", "Import a pack or edit the one saved on this PC.", true, move |ui| {
+        remedy_ui::customize::theme_editor(ui, &custom)
+    })
 }
 
 

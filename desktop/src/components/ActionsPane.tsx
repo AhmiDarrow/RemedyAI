@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChatMessage } from '../types'
 import type { BuildTodo } from './BuildTodos'
 import { BuildTodos } from './BuildTodos'
@@ -25,6 +25,7 @@ export type ActionsPaneProps = {
   toolProcessMode?: ToolProcessMode
   sessionId?: string | null
   lastUserId?: string | null
+  stickNonce?: number
 }
 
 export const ActionsPane = forwardRef<ActionsPaneHandle, ActionsPaneProps>(
@@ -38,6 +39,7 @@ export const ActionsPane = forwardRef<ActionsPaneHandle, ActionsPaneProps>(
       toolProcessMode = 'off',
       sessionId = null,
       lastUserId = null,
+      stickNonce = 0,
     },
     ref,
   ) {
@@ -66,9 +68,8 @@ export const ActionsPane = forwardRef<ActionsPaneHandle, ActionsPaneProps>(
       jumpLatest,
     } = useStickToBottom({
       followActive: streaming,
-      startAtBottom: streaming,
-      alwaysOfferJump: turns.length > 2 || streaming,
-      reattachKey: `${lastUserId ?? ''}:${streaming ? 'live' : 'idle'}`,
+      alwaysOfferJump: turns.length > 0 || streaming,
+      reattachKey: `${sessionId ?? ''}:${stickNonce}`,
       deps: [
         turns.length,
         last?.thinking.length,
@@ -78,6 +79,18 @@ export const ActionsPane = forwardRef<ActionsPaneHandle, ActionsPaneProps>(
         streaming,
       ],
     })
+    const activity = useMemo(() => turns.reduce((sum, turn) => {
+      const todos = turn.todos ?? []
+      return sum + Number(Boolean(turn.thinking)) + turn.steps.length + todos.length
+        + turn.steps.filter((step) => step.status !== 'running').length
+        + todos.filter((todo) => todo.status === 'completed').length
+    }, 0), [turns])
+    const seen = useRef({ sessionId, activity })
+    const unread = showJump && seen.current.sessionId === sessionId
+      ? Math.max(0, activity - seen.current.activity) : 0
+    useLayoutEffect(() => {
+      if (!showJump || seen.current.sessionId !== sessionId) seen.current = { sessionId, activity }
+    }, [sessionId, activity, showJump])
 
     const rowRefs = useRef<Record<string, HTMLElement | null>>({})
     const [focusId, setFocusId] = useState<string | null>(null)
@@ -136,7 +149,7 @@ export const ActionsPane = forwardRef<ActionsPaneHandle, ActionsPaneProps>(
               onClick={jumpLatest}
               title="Jump to latest work"
             >
-              <span>Latest work</span>
+              <span>{unread > 0 ? `${unread} new ${unread === 1 ? 'update' : 'updates'}` : 'Latest work'}</span>
               <span aria-hidden>↓</span>
             </button>
           </div>

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AhmiDarrow/RemedyAI/native/go/providers"
 	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
@@ -106,6 +107,61 @@ func mergeRmbState(existing map[string]any) map[string]any {
 	return base
 }
 
+// sharedRmbMind reuses the selected RMB server for the local vision/helper
+// roles only if the live server actually advertises a loaded image projector.
+func sharedRmbMind(home string, cfg ConfigMap) *providers.OpenAICompat {
+	if !strings.EqualFold(cfgString(cfg, "llm_provider", ""), "rmb") ||
+		!anyBoolDef(visionSectionFromConfig(cfg)["enabled"], true) {
+		return nil
+	}
+	state := mergeRmbState(loadRmbJSON(home))
+	base := anyString(state["base_url"])
+	if !anyBoolDef(state["enabled"], false) || !fileExists(anyString(state["mmproj"])) || !nvLoopbackURL(base) {
+		return nil
+	}
+	client := &http.Client{
+		Timeout:       450 * time.Millisecond,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Get(base + "/models")
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var listing struct {
+		Models []struct {
+			Name         string
+			Capabilities []string
+		}
+		Data []struct {
+			ID   string
+			Meta struct {
+				NCtx int `json:"n_ctx"`
+			}
+		}
+	}
+	if resp.StatusCode != http.StatusOK ||
+		json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&listing) != nil {
+		return nil
+	}
+	for _, model := range listing.Models {
+		for _, capability := range model.Capabilities {
+			if capability != "multimodal" || model.Name == "" {
+				continue
+			}
+			oc := &providers.OpenAICompat{BaseURL: base, APIKey: "unused", Model: model.Name, NoTools: true}
+			for _, row := range listing.Data {
+				if row.ID == model.Name {
+					oc.NCtx = row.Meta.NCtx
+					break
+				}
+			}
+			return oc
+		}
+	}
+	return nil
+}
+
 func saveRmbJSON(homeDir string, state map[string]any) error {
 	if err := os.MkdirAll(rmbHome(homeDir), 0o700); err != nil {
 		return err
@@ -157,7 +213,7 @@ func resolveRmbModelPath(state map[string]any, homeDir string) string {
 			continue
 		}
 		name := e.Name()
-		if !strings.HasSuffix(strings.ToLower(name), ".gguf") {
+		if !strings.HasSuffix(strings.ToLower(name), ".gguf") || fileRole(name) == "mmproj" {
 			continue
 		}
 		full := filepath.Join(rmbModelsDir(homeDir), name)
@@ -183,38 +239,29 @@ func findLlamaBinary(state map[string]any, homeDir string) string {
 	}
 	// Common install locations under the remedy home.
 	home := ResolveHomeDir(homeDir)
-	names := []string{"llama-server.exe", "llama-server"}
+	if raw, err := os.ReadFile(rmbRuntimeSelectionPath(home)); err == nil {
+		var installed struct {
+			Binary string `json:"binary"`
+		}
+		if json.Unmarshal(raw, &installed) == nil && fileExists(installed.Binary) {
+			return installed.Binary
+		}
+	}
 	roots := []string{
 		filepath.Join(home, "rmb", "runtime"),
 		filepath.Join(home, "runtime"),
 		filepath.Join(home, "vision", "runtime"),
 	}
 	for _, root := range roots {
-		for _, name := range names {
-			p := filepath.Join(root, name)
-			if fileExists(p) {
-				return p
-			}
-		}
-		var found string
-		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-			if err != nil || d == nil || d.IsDir() {
-				return nil
-			}
-			base := strings.ToLower(d.Name())
-			if base == "llama-server" || base == "llama-server.exe" {
-				if fileExists(path) {
-					found = path
-					return filepath.SkipAll
-				}
-			}
-			return nil
-		})
-		if found != "" {
-			return found
+		if binary := llamaBinaryUnder(root); binary != "" {
+			return binary
 		}
 	}
 	return ""
+}
+
+func rmbRuntimeSelectionPath(home string) string {
+	return filepath.Join(rmbHome(home), "runtime", "active.json")
 }
 
 func discoverGGUFs(homeDir string) []map[string]any {
@@ -230,7 +277,7 @@ func discoverGGUFs(homeDir string) []map[string]any {
 			continue
 		}
 		name := e.Name()
-		if !strings.HasSuffix(strings.ToLower(name), ".gguf") {
+		if !strings.HasSuffix(strings.ToLower(name), ".gguf") || fileRole(name) == "mmproj" {
 			continue
 		}
 		full := filepath.Join(dir, name)
@@ -361,7 +408,7 @@ func (s *Server) rmbStatusPayload() map[string]any {
 		case modelPath == "":
 			hint = "Place any GGUF in ~/.remedy/rmb/models/ and click Start RMB"
 		case binary == "":
-			hint = "Install llama-server (Local vision runtime once) then Start RMB"
+			hint = "Install llama.cpp in Local models, then start RMB"
 		case loading:
 			hint = "Loading model…"
 		case starting:
@@ -407,8 +454,8 @@ func (s *Server) rmbStatusPayload() map[string]any {
 		"discovered_ggufs":   discoverGGUFs(home),
 		"not_ready_hint":     hint,
 		"local_agent_mode":   running,
-		"skips_vision_stack": running || anyBoolDef(state["vision_suspended"], false),
-		"vision_suspended":   running || anyBoolDef(state["vision_suspended"], false),
+		"skips_vision_stack": anyBoolDef(state["vision_suspended"], false),
+		"vision_suspended":   anyBoolDef(state["vision_suspended"], false),
 	}
 }
 
@@ -687,18 +734,26 @@ func (s *Server) handleRmbUse(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
 		return
 	}
-	s.bindChatToRmb(home, state)
 	var start map[string]any
 	if s.rmb != nil {
-		start, _ = s.rmb.Start(r.Context(), home)
+		var startErr error
+		start, startErr = s.rmb.Start(r.Context(), home)
+		if startErr != nil {
+			start = map[string]any{"ok": false, "error": startErr.Error()}
+		}
 	} else {
 		start = map[string]any{
 			"ok":    false,
 			"error": "This build of the runtime cannot start a local model host.",
 		}
 	}
+	if anyBoolDef(start["ok"], false) && !anyBoolDef(start["starting"], false) {
+		s.bindChatToRmb(home, state)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status": s.rmbStatusPayload(),
 		"start":  start,
+		"ok":     anyBoolDef(start["ok"], false),
+		"error":  start["error"],
 	})
 }

@@ -178,7 +178,8 @@ type Config struct {
 	// SilentNudgeAfter is how many tool rounds in a row may pass with no text for the
 	// person before a note asks her to say what she is doing (at most silentNudgeMax a
 	// turn). 0 turns it off. Set from the work_updates setting.
-	SilentNudgeAfter int
+	SilentNudgeAfter  int
+	SilentNudgeMinGap time.Duration
 	ModelRetries      int
 	RetryBackoff      time.Duration
 	// ContextTrimAt and ContextCompactAt are the shares of the model's window
@@ -356,6 +357,12 @@ type ToolStep struct {
 	OK   bool
 }
 
+// Guidance is mid-turn input from the live conversation.
+type Guidance struct {
+	Text     string
+	Internal bool
+}
+
 type Engine struct {
 	Model          Model
 	Tools          ToolExecutor
@@ -367,8 +374,11 @@ type Engine struct {
 	AfterToolBatch AfterToolBatch
 	// DrainGuidance supplies owner steering at round boundaries. It is
 	// appended to the authoritative transcript before compaction and retries.
-	DrainGuidance func() []string
-	Now           func() time.Time
+	DrainGuidance func() []Guidance
+	// SteerBeforeFinish reports explicit steering that arrived in the last
+	// model round. The live turn can then consume it at the next boundary.
+	SteerBeforeFinish func(canContinue bool) bool
+	Now               func() time.Time
 }
 
 // Run drives a turn from a plain goal string (one user message).
@@ -485,6 +495,7 @@ func (e *Engine) RunTurn(ctx context.Context, seed Turn) Outcome {
 	lengthContinues := 0
 	rearmCount := 0
 	silentRounds, silentNudges := 0, 0
+	lastSpoke := now()
 	toolCount := 0
 	productiveThisEpoch := 0
 	epoch := 0
@@ -494,8 +505,13 @@ func (e *Engine) RunTurn(ctx context.Context, seed Turn) Outcome {
 	for iteration := 1; iteration <= config.MaxIterations; iteration++ {
 		if e.DrainGuidance != nil {
 			for _, guidance := range e.DrainGuidance() {
-				if strings.TrimSpace(guidance) != "" {
-					transcript = append(transcript, UserText(steerPreamble+guidance))
+				if strings.TrimSpace(guidance.Text) == "" {
+					continue
+				}
+				if guidance.Internal {
+					transcript = append(transcript, contextNote(guidance.Text))
+				} else {
+					transcript = append(transcript, UserText(steerPreamble+guidance.Text))
 				}
 			}
 		}
@@ -580,6 +596,10 @@ func (e *Engine) RunTurn(ctx context.Context, seed Turn) Outcome {
 			return out
 		}
 		roundText := text.String()
+		saidSomething := strings.TrimSpace(roundText) != ""
+		if saidSomething {
+			lastSpoke = now()
+		}
 		out.Text += roundText
 		// Every tool_use block must carry an id its result can be paired to;
 		// providers that omit one get a stable synthetic id here.
@@ -621,6 +641,9 @@ func (e *Engine) RunTurn(ctx context.Context, seed Turn) Outcome {
 					trace(StateUpdate, iteration, fmt.Sprintf("unfinished re-arm %d", rearmCount))
 					continue
 				}
+			}
+			if e.SteerBeforeFinish != nil && e.SteerBeforeFinish(iteration < config.MaxIterations) {
+				continue
 			}
 			out.Messages = cloneMessages(transcript)
 			trace(StateComplete, iteration, "model completed without tools")
@@ -752,14 +775,16 @@ func (e *Engine) RunTurn(ctx context.Context, seed Turn) Outcome {
 		transcript = append(transcript, Message{Role: RoleUser, Blocks: blocks})
 		// Rounds of tools with nothing said to the person: after a few, a short note asks
 		// her to say what she is doing. Its own message, after the results, never inside one.
-		if strings.TrimSpace(roundText) == "" {
-			silentRounds++
-		} else {
+		if saidSomething {
 			silentRounds = 0
+		} else {
+			silentRounds++
 		}
-		if config.SilentNudgeAfter > 0 && silentRounds >= config.SilentNudgeAfter && silentNudges < silentNudgeMax {
+		if config.SilentNudgeAfter > 0 && silentRounds >= config.SilentNudgeAfter &&
+			silentNudges < silentNudgeMax && now().Sub(lastSpoke) >= config.SilentNudgeMinGap {
 			silentNudges++
 			silentRounds = 0
+			lastSpoke = now()
 			transcript = append(transcript, contextNote(silentNudge))
 			trace(StateUpdate, iteration, "silent-rounds nudge")
 		}
@@ -1214,12 +1239,13 @@ func canonicalInput(raw []byte) string {
 // steerPreamble heads a message the person sent while a turn was running. Without
 // the second sentence a question ("eta?") ended the work: she answered and stopped.
 const steerPreamble = "[The person wrote this while you work]\n" +
-	"Answer it in a line or two in your reply if it asks or tells you something, then keep going " +
-	"with the task. Stop or change course only if it says to.\n\n"
+	"If they asked a question, answer it briefly before your next tool call. " +
+	"Apply corrections right away and keep going with the work they still want. " +
+	"Say what changed in plain language when it matters. Stop if they ask you to stop.\n\n"
 
 // silentNudge is the note after several tool rounds with nothing said to the person.
 const silentNudge = "[Remedy] The person hasn't heard from you in a while: say in a few words " +
-	"what you are doing, then continue."
+	"what you learned or what you’re waiting on, then continue. Skip repeated status."
 
 // silentNudgeMax caps those notes in one turn: more of them reads as noise.
 const silentNudgeMax = 3

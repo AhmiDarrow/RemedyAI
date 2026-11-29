@@ -4,7 +4,146 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.1.16] - 2026-11-29
+
+### Fixed
+
+- Grove side-job cards keep the title and latest report readable when names are long. Controls update as jobs start or finish.
+
+## [2.1.15] - 2026-11-29
+
+### Changed
+
+- Removed Studio’s suggested next-action row and setting.
+- Studio and Grove keep your place when you scroll back and show how many new messages arrived. Studio’s Coding pane reports new activity the same way.
+- Opening Web UI from the desktop resumes the selected session, including an in-progress reply. The session remains selected after browser reload.
+
+### Fixed
+
+- Studio panes ignore small pointer movements during clicks. The Latest button floats over the conversation, so showing or hiding it keeps the chat viewport in place.
+- Long, flat numbered replies render in small batches so a completed list does not block the interface for one long frame.
+
+## [2.1.14] - 2026-11-29
+
+### Changed
+
+- Square cards use filled panels and side rules for both speakers. Plain text removes the panels and horizontal inset. Compact density fits noticeably more chat and session rows, while Cozy gives them more room.
+- Studio’s conversation history uses a slimmer strip and smaller previews. Selecting a marker brings its message into view.
+- The Web UI opens the shared Sessions list from the desktop. Grove also has a Sessions button, and the list explains how to recover if loading fails.
+
+## [2.1.13] - 2026-11-29
+
+### Changed
+
+- Workspace themes now set the shape, spacing, and navigation style across Studio and Grove. Workbench uses framed panes, Open canvas uses underlined controls and flush surfaces, and Notebook uses inset pages, rounded panels, and softer menus. The separate Corners setting has been retired.
+
+## [2.1.12] - 2026-11-29
+
+### Fixed
+
+- Reaction badges stay on their messages when Studio refreshes the conversation or finishes a live reply.
+- Studio’s history strip covers the full saved session. Selecting an old turn loads the chat around it, and previews use a card that follows the current theme.
+
+### Changed
+
+- Remedy groups related work into brief updates, answers direct questions first, and spaces reminders during long stretches of quiet work.
+
+## [2.1.11] - 2026-11-29
+
+### Added
+
+- Studio’s history strip previews earlier turns and jumps to the selected message. **Latest** returns to the live conversation.
+
+### Fixed
+
+- Models receive thumbs-up as yes, thumbs-down as no, a heart as love, and a broken heart as disappointment. Feedback stays attached to the reply it describes, including when Remedy’s response has several parts.
+
+## [2.1.10] - 2026-11-29
+
+### Fixed
+
+- Files, Terminal, Browser, Scratch, and Automations keep their controls when the desktop workspace rebuilds. Browser links keep opening in the current workspace.
+
+## [2.1.9] - 2026-11-28
+
+### Changed
+
+- Studio’s Tool activity follows new output until you scroll back. **Latest activity** jumps to the end and resumes following.
+- Both speakers can use the full chat width. Desktop Appearance offers Square cards, Rounded bubbles, and Plain text.
+- Shared header and surface colors separate controls, panels, and raised cards across Studio, Grove, and Settings.
+- Workspace layout offers the framed Workbench, border-light Open canvas, and softly rounded Notebook. Color palettes and message styles can be chosen independently.
+- Fonts and accent offers common installed fonts and system sans-serif, serif, and monospace defaults alongside Remedy’s bundled faces.
+- Studio can suggest a next action from the finished reply and current work. Selecting it fills the composer. The suggestion can be turned off in Project workspace settings.
+- Studio and Grove confirm when a message reaches the live turn. Remedy answers mid-work questions and can take a message while a background job continues running.
+- Remedy can request a brief helper status for the current conversation and gets clearer feedback when a helper cannot start.
+- Background commands can return as soon as their output is ready through `jobs` wait, with the exit code and a short log tail.
+
+### Fixed
+
+- Reactions update the visible message immediately with 👍, 👎, ❤️, or 💔 and can be replaced or removed.
+- Chat images open directly in the markup editor using the image already loaded in the conversation.
+- Theme palettes update text in the chat, headers, and popped-out panes. Palette-specific text colors retain reading contrast.
+- Helpers that stop, fail, or give only a status line still leave an outcome in the parent conversation for the next turn.
+
+## [2.1.8] - 2026-11-28
+
+### Changed
+
+- Settings keeps everyday controls in the panel and opens longer forms for theme palettes, fonts and accent, theme packs, provider visibility, model downloads, and local engine tuning. Dialogs scroll their controls while keeping Done in view.
+- The active skill limit lives with the Learning controls under System instead of the provider catalog.
+
+### Fixed
+
+- **Stop reply** describes what the Grove control does, and Enter in the Alongside address field opens the typed address or search.
+- Grove plays spoken replies. Settings opens from the Studio palette without leaving the palette above it, and palette shortcuts work from the composer.
+- The browser-only Web UI reloads its iframe and marks native-browser controls unavailable. Life-task responses say when continuation remains a manual step.
+
+## [2.1.7] - 2026-11-28
+
+### Fixed
+
+- The desktop browser host routes Grove jobs to Alongside and keeps only one browser view active. Studio turns continue to use the Browser rail.
+- The Alongside address follows the page loaded by the browser host, including after redirects.
+- Long Grove replies use the same streaming timeout policy as Studio, so a tool-heavy turn can continue past 30 seconds.
+
+## [2.1.6] - 2026-11-28
+
+### Changed
+
+- Grove’s left column puts Remedy’s face and current activity beside the conversation. **Ask Remedy**, **Keep watch**, and **Settings** sit with her profile. Shortcuts, build sessions, and routines have clearer sections.
+- For shopping together, Remedy can continue when you supply a location, open a relevant page in Alongside, and explain findings and approval choices in plain language for spoken or written chat.
+- The owner’s manual, in-app Help, and repository screenshots describe the native desktop and the current personal assistant workflow, including browsing together in Alongside.
+
+### Fixed
+
+- **Alongside opens when Remedy navigates for you.** Grove’s browser handoff was rejected because Go attached an internal home-directory field the navigation tool could not accept. Browser tools now get the session binding their schema expects, so a turn can open a map or store page in Alongside.
+
+## [2.1.5] - 2026-11-28
+
+### Fixed
+
+- Switching settings categories preserves the state of open controls, including the theme preview. Opening Models after Appearance could dispose the preview’s progress signal while the preview was still mounted and interrupt painting. The retained controls now share the panel’s lifetime.
+
+## [2.1.4] - 2026-11-28
+
+### Changed
+
+- Settings builds sections as you open them and retains their controls when you switch categories. Search filters across categories without mounting every matching section.
+- Finished replies reuse prepared Markdown where possible. This reduces layout work during streaming and when a reply finishes.
+- RemedyUI improves Windows presentation and accessibility scheduling. The desktop supports CPU and GPU rendering and exposes that choice in Appearance.
+- **RMB is the optional local model path.** Install llama.cpp and pick a GGUF from **Settings → Models → Local models**, with Hugging Face links and a small model option. Use a compatible vision model and its matching image projector for local image descriptions. A failed RMB start leaves the active provider in place.
+
+### Removed
+
+- Removed the built-in visual decoder setup and OCR path. Remedy uses source text, browser text, or accessibility text for exact reading where available. An image-capable provider can still describe a screenshot.
+
 ## [2.1.3] - 2026-11-28
+
+### The native migration is complete
+
+Remedy’s core now runs end to end on the native stack. **RemedyUI and Rust** draw Grove, Alongside, and Studio. **Go** runs the loopback API, conversations, tools, scheduling, and the `remedy` CLI. **Zig** enforces file and process capabilities at the OS boundary. **Rust helpers** provide speech and paired-device connectivity. Desktop installers and headless binaries carry the native runtime.
+
+Retiring FastAPI, the Python tool worker, and the pip distribution removes a second privileged execution path, its interpreter startup, and its dependency chain from the core product. The same Go policy and approval checks now apply to desktop chat and local tool API calls, with capability checks at the OS boundary. Python is available for development and owner workflows. The optional ClaimIDX integration uses a separate, locally managed Python environment when enabled.
 
 ### Added
 - Connectors: Remedy can use MCP servers you add (GitHub and other services), by URL or as a command on this computer. Settings → Connections → Connectors adds, removes and reconnects them and shows each one's state and tools; `/connectors` lists them. A connector's tools wait for you in Auto unless you set that connector to run without asking, and a message from outside can never use one. Tokens are kept in the secret store. Built on the official MCP Go SDK.

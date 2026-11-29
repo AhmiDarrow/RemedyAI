@@ -42,6 +42,8 @@ const (
 	jobReadDefault   = 2000
 	jobListTailLines = 20
 	jobIDRandomBytes = 6
+	jobWaitDefaultMS = 60_000
+	jobWaitMaxMS     = 120_000
 )
 
 // sessionIDPattern is what may become a directory name under <home>/sessions.
@@ -67,7 +69,7 @@ func RegisterShellTools(registry *Registry) error {
 				"command":{"type":"string","minLength":1,"description":"The command line to run, exactly as you would type it in a terminal. Pipes, redirection and && are the host shell's."},
 				"cwd":{"type":"string","description":"Absolute working directory. Defaults to the bound project folder; a directory outside the allowed scope is clamped back to it."},
 				"timeout_ms":{"type":"integer","minimum":1,"maximum":600000,"description":"Kill the command after this long (default 600000, ten minutes). On timeout exit_code is 1 and timed_out is true."},
-				"background":{"type":"boolean","description":"Start the command and return a job_id immediately instead of waiting. Use the jobs tool to tail or kill it."},
+				"background":{"type":"boolean","description":"Return a job_id immediately so other work can continue. Use jobs wait for the result."},
 				"shell":{"type":"string","enum":["bash","powershell"],"description":"Windows only: run this one command in Git Bash or in PowerShell instead of the default shell. Ignored elsewhere."},
 				"wsl":{"type":"boolean","description":"Run the command in WSL bash instead of the host shell. Windows drive-letter paths (C:\\...) in the command and cwd are converted to /mnt/c/.... Only available on Windows."},
 				"env":{"type":"object","additionalProperties":{"type":"string"},"description":"Extra environment variables merged into the child's environment. Module-search paths (PYTHONPATH, NODE_PATH, …) are refused."},
@@ -112,8 +114,9 @@ func RegisterShellTools(registry *Registry) error {
 			"type":"object",
 			"required":["action"],
 			"properties":{
-				"action":{"type":"string","enum":["list","tail","read","kill"],"description":"list every job of this session, tail the end of one job's log, read a page of one job's log from a line offset, or kill one job."},
-				"job_id":{"type":"string","description":"Job to tail, read or kill, as returned by bash with background:true. Required for tail, read and kill."},
+				"action":{"type":"string","enum":["list","tail","read","wait","kill"],"description":"List this session's jobs, tail or read a log, wait for the job to exit, or kill a job."},
+				"job_id":{"type":"string","description":"Job ID from bash with background:true. Required for all actions except list."},
+				"wait_ms":{"type":"integer","minimum":1,"maximum":120000,"description":"Maximum time to wait with action=wait (default 60000). Returns early if the job finishes."},
 				"lines":{"type":"integer","minimum":1,"maximum":2000,"description":"How many lines tail or read returns (default 500 for tail, 2000 for read, maximum 2000)."},
 				"offset":{"type":"integer","minimum":1,"description":"1-based line to start from for action=read. Pass next_offset from a previous read to continue. Ignored for tail."},
 				` + propHomeDir + `,
@@ -538,12 +541,13 @@ func readJobRecord(dir, id string) (jobRecord, error) {
 // jobs
 // ---------------------------------------------------------------------------
 
-func executeJobs(_ context.Context, request Request) (Result, error) {
+func executeJobs(ctx context.Context, request Request) (Result, error) {
 	var body struct {
 		Action    string `json:"action"`
 		JobID     string `json:"job_id"`
 		Lines     int    `json:"lines"`
 		Offset    int    `json:"offset"`
+		WaitMS    int    `json:"wait_ms"`
 		HomeDir   string `json:"home_dir"`
 		SessionID string `json:"session_id"`
 	}
@@ -562,10 +566,12 @@ func executeJobs(_ context.Context, request Request) (Result, error) {
 		return tailJob(dir, body.JobID, body.Lines)
 	case "read":
 		return readJob(dir, body.JobID, body.Offset, body.Lines)
+	case "wait":
+		return waitJob(ctx, dir, body.JobID, body.WaitMS)
 	case "kill":
 		return killJob(dir, body.JobID)
 	default:
-		return Result{}, fmt.Errorf("%w: action must be list, tail, read or kill (got %q)", ErrInvalidInput, action)
+		return Result{}, fmt.Errorf("%w: action must be list, tail, read, wait or kill (got %q)", ErrInvalidInput, action)
 	}
 }
 
@@ -657,6 +663,52 @@ func readJob(dir, id string, offset, lines int) (Result, error) {
 	}
 	if page.note != "" {
 		result["note"] = page.note
+	}
+	out, err := json.Marshal(result)
+	return Result{Output: out}, err
+}
+
+type steerWakeKey struct{}
+
+// WithSteerWake lets a user message end a job wait while the job keeps running.
+func WithSteerWake(ctx context.Context, wake <-chan struct{}) context.Context {
+	return context.WithValue(ctx, steerWakeKey{}, wake)
+}
+
+func waitJob(ctx context.Context, dir, id string, waitMS int) (Result, error) {
+	record, err := requireJob(dir, id)
+	if err != nil {
+		return Result{}, err
+	}
+	if waitMS <= 0 {
+		waitMS = jobWaitDefaultMS
+	}
+	waitEndedForSteer := false
+	if done, supervising := jobDone.Load(record.ID); supervising {
+		steerWake, _ := ctx.Value(steerWakeKey{}).(<-chan struct{})
+		timer := time.NewTimer(time.Duration(min(waitMS, jobWaitMaxMS)) * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-done.(chan struct{}):
+		case <-timer.C:
+		case <-steerWake:
+			waitEndedForSteer = true
+		case <-ctx.Done():
+			return Result{}, ctx.Err()
+		}
+	}
+	// A completion can land between the first read and the supervisor lookup.
+	record, err = requireJob(dir, id)
+	if err != nil {
+		return Result{}, err
+	}
+	result := map[string]any{"action": "wait", "job": jobPublic(record)}
+	if waitEndedForSteer && record.Status == "running" {
+		result["note"] = "The job is still running. The person sent a message while you were waiting."
+	}
+	if tail, truncated, err := tailFile(record.LogPath, jobListTailLines); err == nil {
+		result["output"] = tail
+		result["truncated"] = truncated
 	}
 	out, err := json.Marshal(result)
 	return Result{Output: out}, err

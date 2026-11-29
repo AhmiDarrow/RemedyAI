@@ -194,11 +194,11 @@ pub static ARTICLES: &[Article] = &[
     },
     Article {
         id: "14-visual-decoder",
-        title: "Visual decoder",
+        title: "Exact text and image descriptions",
         category: "Configuration",
         order: 14.0f32,
-        tags: &["vision", "image", "ocr", "llama", "qwen", "screenshot"],
-        summary: "Local Qwen3.5-4B mind: text, vision, and image digests for muscle.",
+        tags: &["vision", "image", "text", "accessibility", "rmb", "screenshot"],
+        summary: "Read text from files, web pages, and app accessibility trees. Optional RMB describes images.",
         body: include_str!("../help/articles/14-visual-decoder.md"),
     },
     Article {
@@ -207,7 +207,7 @@ pub static ARTICLES: &[Article] = &[
         category: "Configuration",
         order: 14.5f32,
         tags: &["rmb", "local", "llama", "coding", "tools", "gguf", "agent", "offline"],
-        summary: "Built-in local agent host (llama.cpp) for coding and tool use.",
+        summary: "Install llama.cpp and a GGUF of your choice for local chat and tool use.",
         body: include_str!("../help/articles/20-rmb-local-agent.md"),
     },
     Article {
@@ -225,7 +225,7 @@ pub static ARTICLES: &[Article] = &[
         category: "Daily use",
         order: 4.5f32,
         tags: &["grove", "goals", "plots", "storyline", "alongside", "surface", "studio"],
-        summary: "The default surface: goals as plots, a needs-you strip, and each goal’s room with a live stage and a plain-words record.",
+        summary: "Remedy's home for conversation, goals, routines, and shared browsing in Alongside.",
         body: include_str!("../help/articles/22-grove.md"),
     },
     Article {

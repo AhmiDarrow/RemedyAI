@@ -204,11 +204,11 @@ const META: &[Meta] = &[
     },
     Meta {
         id: "14-visual-decoder",
-        title: "Visual decoder",
+        title: "Exact text and image descriptions",
         category: "Configuration",
         order: 14.0,
-        tags: &["vision", "image", "ocr", "llama", "qwen", "screenshot"],
-        summary: "Local Qwen3.5-4B mind: text, vision, and image digests for muscle.",
+        tags: &["vision", "image", "text", "accessibility", "rmb", "screenshot"],
+        summary: "Read text from files, web pages, and app accessibility trees. Optional RMB describes images.",
     },
     Meta {
         id: "20-rmb-local-agent",
@@ -216,7 +216,7 @@ const META: &[Meta] = &[
         category: "Configuration",
         order: 14.5,
         tags: &["rmb", "local", "llama", "coding", "tools", "gguf", "agent", "offline"],
-        summary: "Built-in local agent host (llama.cpp) for coding and tool use.",
+        summary: "Install llama.cpp and a GGUF of your choice for local chat and tool use.",
     },
     Meta {
         id: "15-free-providers",
@@ -232,7 +232,7 @@ const META: &[Meta] = &[
         category: "Daily use",
         order: 4.5,
         tags: &["grove", "goals", "plots", "storyline", "alongside", "surface", "studio"],
-        summary: "The default surface: goals as plots, a needs-you strip, and each goal’s room with a live stage and a plain-words record.",
+        summary: "Remedy's home for conversation, goals, routines, and shared browsing in Alongside.",
     },
     Meta {
         id: "23-vault",

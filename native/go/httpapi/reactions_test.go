@@ -187,8 +187,9 @@ func TestReactionReachesRunningTurnAsQuietSignal(t *testing.T) {
 		t.Fatalf("%d %v", code, out)
 	}
 	nudges := s.claims.DrainNudges(sid)
-	if len(nudges) != 1 || !strings.Contains(nudges[0], "not a new request") || !strings.Contains(nudges[0], "👎") {
-		t.Fatalf("nudges = %q", nudges)
+	if len(nudges) != 1 || !nudges[0].Internal ||
+		!strings.Contains(nudges[0].Text, "not a new request") || !strings.Contains(nudges[0].Text, "👎") {
+		t.Fatalf("nudges = %+v", nudges)
 	}
 }
 
@@ -247,6 +248,68 @@ func TestThumbsAnswerAPendingConfirmation(t *testing.T) {
 	}
 }
 
+func TestReactionMeaningsReachModelWithoutSteering(t *testing.T) {
+	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
+	defer shutdown()
+	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	release := startLiveTurn(t, s, sid, "req-feedback")
+	defer release()
+	cases := []struct{ emoji, meaning, reply string }{
+		{"👍", "yes / go ahead", "Run the tests?"},
+		{"👎", "no / reconsider", "Try the long build?"},
+		{"❤️", "I love it", "The compact layout is ready."},
+		{"💔", "I’m disappointed", "That was the detail you wanted."},
+		{"", "cleared their reaction", "The extra note."},
+	}
+	for _, tc := range cases {
+		reply, err := s.sessions.AddMessage(sid, "assistant", tc.reply, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Replace one unseen reaction on this reply.
+		_, _ = putReaction(t, base, token, sid, reply.ID, "❤")
+		code, out := putReaction(t, base, token, sid, reply.ID, tc.emoji)
+		if code != http.StatusOK {
+			t.Fatalf("reaction on %q: %d %v", tc.reply, code, out)
+		}
+	}
+	model := cognitionModelFunc(func(_ context.Context, turn cognition.Turn) (<-chan cognition.ModelEvent, error) {
+		var feedback []string
+		for _, msg := range turn.Messages {
+			if len(msg.Blocks) > 0 && strings.Contains(msg.Blocks[0].Text, "[Owner reaction") {
+				if !msg.Internal || strings.Contains(msg.Blocks[0].Text, "wrote this while you work") {
+					t.Fatalf("reaction was interpreted as new steering: %+v", msg)
+				}
+				feedback = append(feedback, msg.Blocks[0].Text)
+			}
+		}
+		if len(feedback) != len(cases) {
+			t.Fatalf("want one current reaction per reply, got %q", feedback)
+		}
+		for i, tc := range cases {
+			if !strings.Contains(feedback[i], tc.meaning) || !strings.Contains(feedback[i], tc.reply) {
+				t.Fatalf("wrong feedback for %q: %q", tc.reply, feedback[i])
+			}
+		}
+		ch := make(chan cognition.ModelEvent, 1)
+		ch <- cognition.ModelEvent{Text: "Still working.", Done: true}
+		close(ch)
+		return ch, nil
+	})
+	runner := NewCognitionTurnRunner(model)
+	out, err := CollectTokens(context.Background(), runner, TurnRequest{
+		SessionID: sid,
+		Prompt:    "Continue the task.",
+		ChatMode:  true,
+		DrainNudges: func() ([]cognition.Guidance, bool) {
+			return s.claims.drainSteering(sid, 0)
+		},
+	})
+	if err != nil || strings.Contains(out, "@@steered") {
+		t.Fatalf("reaction interrupted the chat stream: %q (%v)", out, err)
+	}
+}
+
 func TestReactionDoesNotAnswerOlderRepliesOrForeignAsks(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
@@ -278,16 +341,17 @@ func TestHistoryCarriesOwnerReactionsAsNotes(t *testing.T) {
 		{"role": "assistant", "content": "Plan A.", "owner_reaction": "👎"},
 		{"role": "user", "content": "Try again."},
 		{"role": "assistant", "content": "Plan B.", "owner_reaction": "👍"},
+		{"role": "assistant", "content": "Second part of the update."},
 	}
 	msgs, pending := historyMessagesWithReactions(history)
-	if len(msgs) != 4 {
+	if len(msgs) != 5 {
 		t.Fatalf("msgs = %d", len(msgs))
 	}
 	second := msgs[2].Blocks[0].Text
 	if !strings.HasPrefix(second, "(Owner reacted 👎") || !strings.HasSuffix(second, "Try again.") {
 		t.Fatalf("note on next user message = %q", second)
 	}
-	if !strings.Contains(pending, "👍") {
+	if !strings.Contains(pending, "👍") || !strings.Contains(pending, "yes / go ahead") || !strings.Contains(pending, "Plan B.") {
 		t.Fatalf("pending = %q", pending)
 	}
 	seed := seedTranscript(TurnRequest{History: history}, "Ship it", t.TempDir())

@@ -2,7 +2,7 @@
 
 ![Remedy wordmark](assets/hero_logo_color_on_dark.png)
 
-**Remedy** is a partner for **any ability level**. You say a goal in your own words — shop, fill a form, research a paper, ship a game, write code — and she drives **this computer** to finish it. One continuous voice. **Not** a multi-agent farm, **not** a thin chat wrapper, **not** a medical product.
+**Remedy** is a personal assistant for people of **any ability level**. Type or speak a goal in your own words. She can help you shop, handle paperwork, research, or work on a project by using tools on **this computer**. You can follow along as she works and make the decisions that need your approval.
 
 **Feel of the product:** easy, sleek, familiar, and powerful — **Grove** by default, **Studio** / Advanced when you want full rails.
 
@@ -22,7 +22,7 @@ project access scope).
 | **Home surface** | **Grove** (partner). **Studio** is one tap away (workbench). |
 | **Data home** | `~/.remedy` (config, memory, voice, Vault, skills; DPAPI on Windows) |
 | **Models** | *Your* provider keys or Ollama / RMB — continuity stays on disk |
-| **This build** | **v2.1.3** · [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases) |
+| **This build** | **v2.1.16** · [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases) |
 | **Install** | [Windows](01-install-windows.md) · [Linux](01-install-linux.md) · [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases/latest) · no desktop: `scripts/install.sh` / `scripts/install.ps1` |
 
 In-app: title-bar / tray → **About Remedy** · **Settings → About**.  
@@ -32,10 +32,16 @@ Creator note: *My name is Ahmi, I hope you enjoy my Remedy.*
 
 ## What’s new (start here)
 
-**v2.1.3** gives Remedy a face of her own, drawn for you and this install.
-Grove is one conversation. When a request needs Studio, she starts it in the
-background and leaves a card in Grove. The runtime, the voice and the `remedy`
-command line are all native; nothing Python is installed.
+Remedy's desktop uses RemedyUI in Rust. The Go runtime runs chat, tools, and
+the `remedy` CLI. The Zig core handles platform operations, and Rust helpers
+provide voice and device connectivity. The desktop and CLI installers no longer
+ship the Python application or tool worker. ClaimIDX is an optional companion
+with its own environment when enabled.
+
+On desktop, Grove keeps Remedy's face, status, and quick actions beside the
+conversation. Ask to browse together and **Alongside** opens the page so you
+can follow the work. A request that needs Studio can run in the background
+with a card in Grove.
 
 Full notes: **[What’s new](13-whats-new.md)** · engineering: repo `CHANGELOG.md`.
 
@@ -50,7 +56,7 @@ Full notes: **[What’s new](13-whats-new.md)** · engineering: repo `CHANGELOG.
 | [Life on this computer](#life-on-this-computer) | Goals, checkpoints, Vault |
 | [Grove and voice](#grove-and-voice) | Partner home |
 | [Workspace tools](#workspace-tools) | Files, Terminal, Browser, Scratch, Computer |
-| [Local brain](#local-brain) | Qwen3.5-4B mind + optional RMB |
+| [Local brain](#local-brain) | Optional local model and exact text sources |
 | [Partner metabolism](#partner-metabolism) | L0–L3 speed / accuracy / trust |
 | [Always ready](#always-ready-desktop) | Close → tray / taskbar |
 | [Quick start](#quick-start-60-seconds) | First hour |
@@ -67,13 +73,13 @@ Full notes: **[What’s new](13-whats-new.md)** · engineering: repo `CHANGELOG.
 |------|---------|
 | **Grove** | Default partner surface — speakable, one question at a time |
 | **Voice** | Speaks and hears on this PC. One voice; you can hold it. |
-| **Life tasks** | Shop, book, forms, pay — act → verify → retry. Success = the goal done. |
+| **Life tasks** | Shop nearby, compare offers, fill forms, and manage appointments with your approval where needed |
 | **Vault** | Cards and logins; typed only into verified fields |
 | **Hive** | Silent daughters; they report packets, never extra chats |
 | **Research** | Literature, citations that resolve, analysis ledger, field packs |
 | **Game studio** | Godot-first engine verify, playtest, export |
 | **Workspace** | **Files** · **Terminal** · **Browser** · **Scratch** · **Computer use** |
-| **Local brain** | **Qwen3.5-4B** local mind + optional **RMB** (Qwen3.5-9B) muscle |
+| **Local model** | Optional **RMB** with a GGUF you choose, or an existing local provider such as Ollama |
 | **Continuity** | Session Brief, partner memory, skills, context harness |
 | **Metabolism** | Turn tiers L0–L3, evidence ledger, governor, portable identity |
 | **Messengers** | Telegram (live) + Discord / Slack / Mattermost / Matrix / WhatsApp / Teams / Google Chat / Signal |
@@ -82,7 +88,7 @@ Full notes: **[What’s new](13-whats-new.md)** · engineering: repo `CHANGELOG.
 | **Safety** | Loopback API + Bearer, non-waivable money/send, write jail, SSRF |
 | **Web UI** | Same SPA at `http://127.0.0.1:7400/` |
 
-No Remedy cloud account for core use. Your **chat model** is yours (xAI, OpenAI, Anthropic, Google, DeepSeek, Groq, Mistral, OpenRouter, Ollama, Custom, RMB). Continuity, voice, Vault, and vision stay under `~/.remedy`.
+No Remedy cloud account is required for core use. Choose your own cloud or local chat model. Remedy stores its continuity, voice assets, Vault, and managed local model files under `~/.remedy`. See [Security & data](04-security-and-data.md) for what cloud providers and connected services receive.
 
 ---
 
@@ -92,7 +98,7 @@ No Remedy cloud account for core use. Your **chat model** is yours (xAI, OpenAI,
 GOAL  →  PLAN  →  DRIVE  →  HANDOFF (sometimes)  →  DONE
 ```
 
-Anyone can tell Remedy a goal. She proposes **one plan**, then drives this PC: see the screen, use local apps, browse, fill forms, buy things. Money, passwords, submit, send, and delete **stop for you** — no mode can waive them. 2FA, CAPTCHA, and the last payment click are **designed owner moments**: she pauses, says what’s needed, and resumes.
+Tell Remedy a goal and any constraints that matter. She can browse, use local apps, and prepare forms or an order. Ask to **take me along** if you want to follow in the embedded browser. Remedy pauses for payment, credentials, protected submissions, sends, and deletions. Sign-in checks and CAPTCHAs may also need your help.
 
 See [Personal assistant](21-personal-assistant) · [Vault](23-vault).
 
@@ -124,14 +130,13 @@ Sessions, Settings, and these tools live on the left/right rails. See [Chat & se
 
 ## Local brain
 
-When installed (Setup or **Settings → Advanced → Local model** — download not in the tiny installer):
+Open **Settings → Models → Local models** to install llama.cpp and choose a
+GGUF if you want to use RMB for chat on this computer. Model downloads are
+optional. An image-capable GGUF and its matching projector can describe
+pictures. For exact text, use the original file, browser page, or application
+accessibility text when available.
 
-- **Visual decoder** — screenshots become text briefs for any chat model
-- **Prefer-local** — can decode on-device first to save provider vision tokens
-- **RMB** — on-device llama.cpp chat; default **Qwen3.5-9B Q6_K**
-- Binds to **127.0.0.1** only; auto-starts with Remedy when installed
-
-Details: [Local mind (Qwen3.5-4B)](14-visual-decoder) · [RMB](20-rmb-local-agent) · Context: [Context harness](17-nanoswarm)
+See [Exact text and image descriptions](14-visual-decoder.md), [RMB setup](20-rmb-local-agent.md), and [Context harness](17-nanoswarm.md).
 
 ---
 
@@ -168,7 +173,7 @@ On Windows you cannot turn “close kills the app” back on for the title-bar �
 ## Quick start (60 seconds)
 
 1. Install from [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases/latest) (Windows NSIS or Linux `.deb` / AppImage).
-2. Setup wizard: provider + workspace; install local model / voice when prompted.
+2. Choose a provider and workspace in setup. You can explore Grove first and add a provider or install an optional model later.
 3. Chat from **Grove** — try **“what model am I using?”** or **“review this project”**.
 4. **F1** anytime for this wiki. Bottom bar: **Simple UI** / **Advanced UI**. Studio is one tap away.
 5. Windows: close with ✕ to tray. Linux: ✕ minimizes. **Quit** only when you want a full stop.
@@ -182,7 +187,7 @@ You → Grove / Studio (chat + Files / Terminal / Browser / Scratch)
          → API 127.0.0.1:7400
               → Continuity (brief, memory, skills, budget)
               → Voice · Vault · hive
-              → local 4B mind / RMB (when installed)
+              → optional on-device RMB
               → Your LLM provider (chat + tool results)
               → Tools, messengers, Google APIs (if connected)
          → ~/.remedy
@@ -202,7 +207,7 @@ You → Grove / Studio (chat + Files / Terminal / Browser / Scratch)
 | [Hive](28-hive) | Silent daughters |
 | [Research](27-research) | Papers, analysis, citations |
 | [Game dev](26-game-dev) | Godot, web, Bevy, Pygame, Love2D studio |
-| [Local mind (Qwen3.5-4B)](14-visual-decoder) | On-device efficiency |
+| [Exact text and image descriptions](14-visual-decoder.md) | Text from files, browser pages, and app accessibility trees |
 | [RMB](20-rmb-local-agent) | Local llama.cpp chat |
 | [Context harness](17-nanoswarm) | Context window and token counting (operators) |
 | [Install (Windows)](01-install-windows) | Installer & SmartScreen |

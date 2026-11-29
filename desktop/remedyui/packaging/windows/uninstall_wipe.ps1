@@ -48,26 +48,28 @@ function Remove-PathSafe([string]$p) {
 }
 
 function Stop-VisionDecoder {
-  # Stop local llama-server so vision/ files are not locked during wipe.
-  try {
-    Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue |
-      ForEach-Object {
-        Log "Stopping vision process pid=$($_.Id)"
-        Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-      }
-  } catch {
-    Log "WARN stop llama-server: $($_.Exception.Message)"
+  # Only stop binaries installed under this Remedy home. Other local hosts
+  # and unrelated programs using the former vision port belong to the owner.
+  $roots = @('vision', 'rmb', 'runtime', 'llama-server', 'llama.cpp') | ForEach-Object {
+    [IO.Path]::GetFullPath((Join-Path $homeRem $_)).TrimEnd('\') + '\'
   }
-  # Best-effort free vision port
   try {
-    $conns = Get-NetTCPConnection -LocalPort 8740 -ErrorAction SilentlyContinue
-    foreach ($c in $conns) {
-      if ($c.OwningProcess) {
-        Stop-Process -Id $c.OwningProcess -Force -ErrorAction SilentlyContinue
-        Log "Stopped pid on :8740 = $($c.OwningProcess)"
+    Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue | ForEach-Object {
+      $server = $_
+      $binary = $server.Path
+      if ($binary) {
+        foreach ($root in $roots) {
+          if ($binary.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
+            Log "Stopping Remedy llama-server pid=$($server.Id)"
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+            break
+          }
+        }
       }
     }
-  } catch {}
+  } catch {
+    Log "WARN stop Remedy llama-server: $($_.Exception.Message)"
+  }
 }
 
 function Remove-VisionTree {
@@ -164,7 +166,7 @@ if ($config -eq 1 -and (Test-Path -LiteralPath $homeRem)) {
     'comfyui.json'
   ) | ForEach-Object { Remove-PathSafe (Join-Path $homeRem $_) }
   Remove-PathSafe (Join-Path $homeRem 'auth')
-  # Local visual decoder: llama-server binary + SmolVLM2 GGUF/mmproj (~GBs)
+  # Remove the legacy vision tree. Optional RMB models stay installed.
   Remove-VisionTree
   Log 'Config wipe done (includes vision decoder / llama.cpp)'
 }

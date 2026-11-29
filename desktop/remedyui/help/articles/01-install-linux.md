@@ -5,7 +5,7 @@ Remedy Desktop now runs on Linux (including WSLg) as well as Windows. Same partn
 ## Requirements
 
 - 64-bit Linux with a desktop session (GNOME, KDE, XFCE, or **WSL2 + WSLg**)
-- Network for cloud providers, or a local model (Ollama / RMB / first-run vision)
+- A network connection for cloud chat or a local provider such as RMB or Ollama
 - Packaged desktop **includes** the Go `remedy-runtime` local API (same as Windows).
   You do **not** need Python for the `.deb` or AppImage. Voice runs in the
   native `remedy-voice` helper; its speech models download on first use.
@@ -41,14 +41,11 @@ sudo apt install grim xdotool wmctrl scrot
 The **AppImage** is more self-contained (media framework included);
 you still need FUSE to run it (`libfuse2` / `libfuse2t64` on Ubuntu).
 
-The **local vision / nano** stack is **not** in the installer (same as Windows):
-first use downloads pinned **Qwen3.5-4B** mind weights plus **llama.cpp** `llama-server`
-for this OS (`ubuntu-x64` CPU or `ubuntu-vulkan-x64` when a GPU is present) into
-`~/.remedy/vision/`.
+Choose **Settings → Models → Local models** if you want to install llama.cpp
+and a GGUF for chat on this computer. Setup does not download a model.
 
-Claimidx is also downloaded and installed on first run rather than bundled. It
-runs as a private loopback helper from `~/.remedy/claimidx/`; a failed or
-offline download never prevents Remedy from starting.
+If you enable ClaimIDX, Remedy verifies and installs it separately as a
+private loopback helper. Setup is independent of ClaimIDX.
 
 ## WSLg (Windows host, Linux UI)
 
@@ -59,8 +56,8 @@ Do **not** launch a Windows `remedy.exe` via `/mnt/c` as the sidecar. The Linux 
 ## First launch
 
 1. Start the app (or `remedy serve` + open the WebUI).
-2. On a fresh desktop install, **Getting Remedy’s mind ready** downloads and verifies the local mind, then Remedy starts a short setup conversation. **Traditional setup** is always available. See [SETUP.md](../SETUP.md) and [First run](02-first-run.md).
-3. Add a provider key during that conversation (or later in Settings). Google OAuth uses **this** sign-in, not a leftover linked account. Skip uses the defaults.
+2. On a fresh desktop install without an active local model, complete **Traditional setup** or skip to Grove. See [First run](02-first-run.md).
+3. Add a provider key during setup or later in **Settings → Models**. You can also connect an existing local provider or install a model for RMB.
 
 Data stays in `~/.remedy` on the Linux filesystem. If you share a home with Windows (`/mnt/c/Users/…/.remedy`), Linux will **not** overwrite the Windows DPAPI token; it writes `local_api_token.posix` beside it.
 

@@ -9,6 +9,11 @@ tools — is one tap away, and whichever you pick is remembered.
 
 ## The home screen
 
+The left side has Remedy's face, current status, and quick actions. Use **Ask
+Remedy** to focus the conversation, **Keep watch** to control background checks,
+or **Settings** to open her local controls. Goals, open work, and routines sit
+in the same column.
+
 Your goals appear as **plots**. Each is something you told Remedy you want,
 either by typing it or by saying "I want to…" in the talkbar. The talkbar does
 double duty: it plants a new goal, or it just talks.
@@ -17,6 +22,21 @@ A **needs you** pill sits above them. Anything waiting on your decision —
 an approval before a payment, a checkpoint before something irreversible —
 comes up as a plain-language card that says what is about to happen, not
 which tool is about to run (see *Decisions, one at a time*).
+
+## Browse together in Alongside
+
+From the desktop, ask for a goal such as “Find stores near my ZIP code that
+carry this item. Take me along so I can compare the options.” Remedy can use
+the location and preferences you give her, search for options, and open a
+result in **Alongside**. The embedded browser and conversation stay together.
+You can select **Alongside** yourself and type a URL or search in the address
+field.
+
+Ask Remedy to compare store pickup, prices, or availability, and to read out
+the choices if that is easier. Stock counts and opening hours depend on what
+the retailer publishes. Remedy can prepare a cart or form where the website
+allows it, then pauses when credentials, checkout, or another approval is
+needed.
 
 ## Remedy and her side jobs
 
@@ -89,9 +109,9 @@ steps get their own look and only ever offer a one-time yes.
 
 Opening a plot gives you that goal's **room**, with two tabs.
 
-**Alongside** is the live stage. If Remedy is driving a browser you see it
-embedded, with the latest exchange as captions underneath and a pause button
-while she works. It is meant to be watched, not read.
+**Alongside** is the live stage, with the page and conversation together.
+You can follow the work through the conversation and ask Remedy to describe
+the page or read available text aloud.
 
 **Storyline** is the goal's co-written record. Three kinds of moment, in plain
 words:
@@ -115,9 +135,8 @@ The logo (top-left) menu **Settings…** and **Ctrl+,** open Settings as a sheet
 on Grove. They do **not** switch you to Studio. Speak/quiet is the 🔊/🔇
 control in the Grove top bar — there is no extra Voice button.
 
-Voice, vision, and local helpers download when Remedy first starts. Progress
-shows in the empty strip of the title bar (next to the logo). If the voice
-pack did not arrive, Settings → Voice has **Download Remedy's voice**.
+Speech assets download when voice needs them. To run chat on this computer,
+choose an optional model under **Settings → Models → Local models**.
 
 ## Switching to Studio
 

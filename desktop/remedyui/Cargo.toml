@@ -1,6 +1,6 @@
 [package]
 name = "remedy-desktop"
-version = "2.1.3"
+version = "2.1.16"
 edition = "2024"
 publish = false
 

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -35,9 +36,9 @@ var (
 )
 
 type hfProgress struct {
-	mu   sync.Mutex
-	data map[string]any
-	cancel chan struct{}
+	mu      sync.Mutex
+	data    map[string]any
+	cancel  context.CancelFunc
 	pulling bool
 }
 
@@ -574,7 +575,7 @@ func (s *Server) startHFPull(home string, body map[string]any) map[string]any {
 		s.hf.mu.Unlock()
 		return map[string]any{"ok": true, "started": false, "progress": s.hf.snapshot()}
 	}
-	cancel := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
 	s.hf.cancel = cancel
 	s.hf.pulling = true
 	s.hf.mu.Unlock()
@@ -584,17 +585,27 @@ func (s *Server) startHFPull(home string, body map[string]any) map[string]any {
 		"message": "Downloading " + filepath.Base(filename),
 	})
 	dest := hfDestPath(home, repo, filename)
-	go s.runHFDownload(rawURL, dest, expected, cancel)
+	go func() {
+		defer cancel()
+		s.runHFDownload(ctx, rawURL, dest, expected)
+	}()
 	return map[string]any{"ok": true, "started": true, "progress": s.hf.snapshot()}
 }
 
-func (s *Server) runHFDownload(rawURL, dest string, expected int, cancel <-chan struct{}) {
+func (s *Server) runHFDownload(ctx context.Context, rawURL, dest string, expected int) {
 	defer func() {
 		s.hf.mu.Lock()
 		s.hf.pulling = false
 		s.hf.cancel = nil
 		s.hf.mu.Unlock()
 	}()
+	fail := func(err error) {
+		if ctx.Err() != nil {
+			s.hf.set(map[string]any{"phase": "cancelled", "error": "Cancelled", "message": "Cancelled"})
+		} else {
+			s.hf.set(map[string]any{"phase": "error", "error": err.Error(), "message": err.Error()})
+		}
+	}
 	_ = os.MkdirAll(filepath.Dir(dest), 0o700)
 	if expected > 0 && expected > maxHFDownloadBytes {
 		s.hf.set(map[string]any{"phase": "error", "error": "File exceeds pull cap", "message": "File exceeds pull cap"})
@@ -614,10 +625,10 @@ func (s *Server) runHFDownload(rawURL, dest string, expected int, cancel <-chan 
 	if st, err := os.Stat(partial); err == nil {
 		existing = int(st.Size())
 	}
-	client := &http.Client{Timeout: 0}
-	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	client := &http.Client{}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		s.hf.set(map[string]any{"phase": "error", "error": err.Error(), "message": err.Error()})
+		fail(err)
 		return
 	}
 	req.Header = hfAuthHeaders()
@@ -628,26 +639,38 @@ func (s *Server) runHFDownload(rawURL, dest string, expected int, cancel <-chan 
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		s.hf.set(map[string]any{"phase": "error", "error": err.Error(), "message": err.Error()})
+		fail(err)
 		return
 	}
 	defer resp.Body.Close()
 	if existing > 0 && resp.StatusCode == 200 {
-		_ = os.Remove(partial)
 		existing = 0
 		mode = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
 	}
 	if resp.StatusCode >= 400 {
 		s.hf.set(map[string]any{
-			"phase": "error",
-			"error": fmt.Sprintf("Download failed (HTTP %d)", resp.StatusCode),
+			"phase":   "error",
+			"error":   fmt.Sprintf("Download failed (HTTP %d)", resp.StatusCode),
 			"message": fmt.Sprintf("Download failed (HTTP %d)", resp.StatusCode),
 		})
 		return
 	}
 	cl := anyInt(resp.Header.Get("Content-Length"), 0)
 	total := existing + cl
-	if expected > total {
+	if resp.StatusCode == http.StatusPartialContent {
+		var start, end, length int
+		if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &start, &end, &length); err != nil ||
+			start != existing || end < start || end >= length || (cl > 0 && cl != end-start+1) {
+			fail(fmt.Errorf("Hugging Face returned an inconsistent download range"))
+			return
+		}
+		total = length
+	}
+	if expected > 0 {
+		if total > 0 && total != expected {
+			fail(fmt.Errorf("Hugging Face reported %d bytes, expected %d", total, expected))
+			return
+		}
 		total = expected
 	}
 	s.hf.set(map[string]any{"bytes_total": total, "bytes_done": existing})
@@ -660,7 +683,7 @@ func (s *Server) runHFDownload(rawURL, dest string, expected int, cancel <-chan 
 	buf := make([]byte, 256*1024)
 	for {
 		select {
-		case <-cancel:
+		case <-ctx.Done():
 			_ = f.Close()
 			s.hf.set(map[string]any{"phase": "cancelled", "error": "Cancelled", "message": "Cancelled"})
 			return
@@ -686,13 +709,16 @@ func (s *Server) runHFDownload(rawURL, dest string, expected int, cancel <-chan 
 		}
 		if readErr != nil {
 			_ = f.Close()
-			s.hf.set(map[string]any{"phase": "error", "error": readErr.Error(), "message": readErr.Error()})
+			fail(readErr)
 			return
 		}
 	}
-	_ = f.Close()
+	if err := f.Close(); err != nil {
+		fail(err)
+		return
+	}
 	select {
-	case <-cancel:
+	case <-ctx.Done():
 		s.hf.set(map[string]any{"phase": "cancelled", "error": "Cancelled", "message": "Cancelled"})
 		return
 	default:
@@ -700,6 +726,10 @@ func (s *Server) runHFDownload(rawURL, dest string, expected int, cancel <-chan 
 	if wrote < 64 {
 		_ = os.Remove(partial)
 		s.hf.set(map[string]any{"phase": "error", "error": "Download too small", "message": "Download too small"})
+		return
+	}
+	if total > 0 && wrote != total {
+		fail(fmt.Errorf("Downloaded %d bytes, expected %d; retry to resume", wrote, total))
 		return
 	}
 	if err := os.Rename(partial, dest); err != nil {
@@ -774,11 +804,7 @@ func (s *Server) handleRmbHfCancel(w http.ResponseWriter, _ *http.Request) {
 	}
 	s.hf.mu.Lock()
 	if s.hf.cancel != nil {
-		select {
-		case <-s.hf.cancel:
-		default:
-			close(s.hf.cancel)
-		}
+		s.hf.cancel()
 	}
 	s.hf.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "progress": s.hf.snapshot()})

@@ -138,9 +138,8 @@ func isVisionHelperCompat(oc *providers.OpenAICompat) bool {
 	if oc == nil {
 		return false
 	}
-	// Only the legacy VLM placeholder is tool-less. The always-on Qwen3.5-4B
-	// mind also listens on the unified :8740 host and must keep the Tool ABI.
-	return strings.EqualFold(strings.TrimSpace(oc.Model), "vision-decoder")
+	// Keep the legacy vision-only adapter and explicit local helpers tool-less.
+	return oc.NoTools || strings.EqualFold(strings.TrimSpace(oc.Model), "vision-decoder")
 }
 
 func (r *CognitionTurnRunner) modelForTurn(req TurnRequest) cognition.Model {
@@ -172,7 +171,7 @@ func (r *CognitionTurnRunner) modelForTurn(req TurnRequest) cognition.Model {
 			}
 		}
 		live = applyMuscleRoute(home, req, live)
-		r.advertiseToolSurface(live, false)
+		r.configureToolSurface(live, false, req.ChatMode)
 		return wrapGPUSchedule(home, live)
 	}
 	return r.Model
@@ -584,7 +583,7 @@ func (r *CognitionTurnRunner) fallbackModel(req TurnRequest, live cognition.Mode
 	if alt == nil || sameChatEndpoint(live, alt) {
 		return nil
 	}
-	r.advertiseToolSurface(alt, false)
+	r.configureToolSurface(alt, false, req.ChatMode)
 	return wrapGPUSchedule(r.HomeDir, alt)
 }
 
@@ -648,9 +647,12 @@ func historyMessagesWithReactions(history []map[string]any) ([]cognition.Message
 				Role:   cognition.RoleAssistant,
 				Blocks: []cognition.Block{cognition.TextBlock(content)},
 			})
-			pending = ""
 			if emoji, _ := row["owner_reaction"].(string); emoji != "" {
-				pending = reactionHistoryNote(emoji)
+				note := reactionHistoryNote(emoji, content)
+				if pending != "" && note != "" {
+					pending += "\n"
+				}
+				pending += note
 			}
 		}
 	}
@@ -703,10 +705,13 @@ func attachmentBlocks(atts []map[string]any, homeDir, sessionID string) []cognit
 			continue
 		}
 		data, err := os.ReadFile(path)
-		if err != nil || !utf8.Valid(data) {
+		if err != nil {
 			continue
 		}
-		text := string(data)
+		text, ok := decodeAttachmentText(data)
+		if !ok {
+			continue
+		}
 		if len(text) > textBudget {
 			text = text[:runeFloorStr(text, textBudget)] + "\n…[truncated]"
 		}
@@ -818,8 +823,10 @@ func (r *CognitionTurnRunner) turnConfig(req TurnRequest) cognition.Config {
 	switch prompt.NormalizeWorkUpdates(cfgString(loadHomeConfig(r.HomeDir), "work_updates", "")) {
 	case "steps":
 		cfg.SilentNudgeAfter = 3
+		cfg.SilentNudgeMinGap = 20 * time.Second
 	case "key":
 		cfg.SilentNudgeAfter = 6
+		cfg.SilentNudgeMinGap = 45 * time.Second
 	default:
 		cfg.SilentNudgeAfter = 0
 	}
@@ -940,17 +947,18 @@ func (r *CognitionTurnRunner) runEngine(
 	// once does not do it again.
 	gate := &prompt.ContinueState{}
 	engine := cognition.Engine{
-		Model:        model,
-		Tools:        &emittingTools{inner: r.boundTools(req), emit: safeEmit},
-		Policy:       r.turnPolicy(req),
-		Config:       r.turnConfig(req),
-		ApprovalGate: r.approvalGate(req, safeEmit),
-		DrainGuidance: func() []string {
+		Model:             model,
+		Tools:             &emittingTools{inner: r.boundTools(req), emit: safeEmit, steerWake: req.SteerWake},
+		Policy:            r.turnPolicy(req),
+		Config:            r.turnConfig(req),
+		ApprovalGate:      r.approvalGate(req, safeEmit),
+		SteerBeforeFinish: req.SteerBeforeFinish,
+		DrainGuidance: func() []cognition.Guidance {
 			if req.DrainNudges == nil {
 				return nil
 			}
-			nudges := req.DrainNudges()
-			if len(nudges) > 0 {
+			nudges, explicit := req.DrainNudges()
+			if explicit {
 				safeEmit("@@steered\n")
 			}
 			return nudges
@@ -968,7 +976,7 @@ func (r *CognitionTurnRunner) runEngine(
 			// prefix, and tools come first: changing them mid-turn makes it
 			// re-read the whole transcript at full price, which costs far more
 			// than the smaller tool list saves.
-			if oc, isCompat := live.(*providers.OpenAICompat); !coding && isCompat && providers.IsLocalBaseURL(oc.BaseURL) {
+			if oc, isCompat := live.(*providers.OpenAICompat); !req.ChatMode && !coding && isCompat && providers.IsLocalBaseURL(oc.BaseURL) {
 				coding = true
 				r.advertiseToolSurface(live, true)
 				safeEmit("@@status:Switched to coding tool pack for a leaner mid-build context…\n")
@@ -1269,8 +1277,9 @@ func (m *emittingModel) Stream(ctx context.Context, turn cognition.Turn) (<-chan
 }
 
 type emittingTools struct {
-	inner cognition.ToolExecutor
-	emit  func(string)
+	inner     cognition.ToolExecutor
+	emit      func(string)
+	steerWake func() <-chan struct{}
 }
 
 // Execute runs one tool call and mirrors it onto the token stream. The same
@@ -1280,6 +1289,9 @@ type emittingTools struct {
 // concurrently and a tool reports from its own goroutines; safeEmit is the
 // serialization point for both.
 func (t *emittingTools) Execute(ctx context.Context, call cognition.ToolCall) cognition.ToolResult {
+	if call.Name == "jobs" && t.steerWake != nil {
+		ctx = tools.WithSteerWake(ctx, t.steerWake())
+	}
 	ctx = tools.WithProgress(ctx, func(ev tools.ProgressEvent) {
 		if tok := formatProgressToken(ev); tok != "" {
 			t.emit(tok)

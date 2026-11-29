@@ -13,7 +13,6 @@ You (goals, taste, judgment)
    · Memory (facts that last)
    · Skills (procedures that improve)
    · Context budget & quality
-   · The local 4B mind (when installed) — vision briefs, nano assist
         │
         ▼
    Provider model (Grok / Claude / GPT / Ollama / …)
@@ -26,14 +25,15 @@ You (goals, taste, judgment)
 
 You should feel **Remedy**, not a network of agents. The runtime measures, trims and compacts the conversation in the background ([Context harness](17-nanoswarm)); nothing else competes for the microphone.
 
-**The local 4B mind** (when installed) is part of that efficiency story: image→text for any chat model, and background assist that would otherwise cost another paid call. See [Local mind (Qwen3.5-4B)](14-visual-decoder).
+Continuity works with your selected provider. You can run an optional
+[RMB model](20-rmb-local-agent.md) locally.
 
 ## What you get
 
 | Feeling | What is actually happening |
 |---------|----------------------------|
 | **Fast** | Hot path stays cheap: no mini-model debate on every keystroke |
-| **Cheaper** | Less tool sludge re-sent; the local 4B mind for vision/briefs when it helps |
+| **Cheaper** | The context harness trims repeated tool output before the next model request |
 | **Accurate over long work** | Session Brief keeps intent, files, decisions, next steps |
 | **Same partner on any model** | Continuity lives on your PC, not in the vendor’s chat product |
 
@@ -62,9 +62,12 @@ If something was dropped, Remedy should re-read a file rather than invent it.
 
 Skills are **how you and Remedy agree to do a class of work**. They graduate from one-off success to multi-session proof. Hard-won multi-attempt solutions are protected — that is deliberate, not accidental.
 
-## Local vision
+## Exact text and images
 
-Screenshots and OCR use an optional **local** model on this PC (first-run download). That is infrastructure for seeing images when the chat model cannot — not a second personality.
+Remedy prefers exact text from the original file, browser document, or system
+accessibility tree. A compatible local RMB model can describe images when you
+install its matching projector. A screenshot description cannot verify text
+that needs to be copied exactly.
 
 ## Work alone
 
@@ -86,6 +89,6 @@ You should return to progress, not a queue of clarifying questions.
 - [Memory & Memory Harness](06-memory-and-harness)  
 - [Partner Metabolism](19-metabolism) — turn tiers, evidence, governor, identity  
 - [Skills](07-skills)  
-- [Local mind](14-visual-decoder)  
+- [Exact text and image descriptions](14-visual-decoder.md)
 - [Context harness and token counting](17-nanoswarm) — operator detail  
 - [Security & data](04-security-and-data)  

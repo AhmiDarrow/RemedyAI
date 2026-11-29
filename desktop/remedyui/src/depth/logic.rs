@@ -149,7 +149,7 @@ pub fn sanitize_assistant_text(text: &str) -> String {
     let mut t = String::new();
     for line in text.split('\n') {
         let trimmed = line.trim_start();
-        if trimmed.len() >= 9 && trimmed[..9].eq_ignore_ascii_case("@@status:") {
+        if trimmed.get(..9).is_some_and(|prefix| prefix.eq_ignore_ascii_case("@@status:")) {
             continue;
         }
         if !t.is_empty() {

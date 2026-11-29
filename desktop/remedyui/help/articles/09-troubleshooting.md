@@ -91,11 +91,12 @@ Telegram allows **only one** `getUpdates` long-poll per bot token. Two Remedy wi
 
 ## Status bar flips Connected ↔ Disconnected
 
-Usually the local API event loop was blocked (historically: visual decoder health checks against a dead `llama-server` port). Fixed builds use a cheap `/api/ping` probe and non-blocking vision status.
+The status bar reports whether the desktop can reach the local runtime. Use
+the health probe to separate a runtime connection issue from a model problem.
 
 If it still flaps:
 
-1. Open Settings → note whether Visual decoder is installed but not running.  
+1. If your provider is RMB, open **Settings → Models → Local models** and check whether the model is running.
 2. Check `%USERPROFILE%\.remedy\logs\debug.log` for `SLOW GET` lines (requests ≥500ms).  
 3. Quit fully and relaunch so the sidecar reloads with file logging.
 
@@ -103,6 +104,14 @@ Current desktop builds also supervise their managed local server. An unexpected
 server exit is written to `%LOCALAPPDATA%\com.remedy.desktop\logs\desktop.log`
 with its OS exit status, followed by up to three recovery attempts. Disconnecting
 or unpairing RemedyConnect should close only the phone session, never this server.
+
+## Grove did the search but did not open the page
+
+Ask Remedy to open a specific result in **Alongside**. Search can return links
+without opening the embedded browser. If the page still does not open, select
+**Grove → Alongside** and enter the public URL in the address bar. If a site asks
+you to sign in or complete a CAPTCHA, do that in the browser and tell Remedy
+when you are ready to continue.
 
 ## Where logs live
 

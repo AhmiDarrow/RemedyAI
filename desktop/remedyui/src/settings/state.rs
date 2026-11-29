@@ -197,7 +197,8 @@ pub struct Settings {
 
     pub theme_id: Signal<String>,
     pub density: Signal<String>,
-    pub corners: Signal<String>,
+    pub message_style: Signal<String>,
+    pub workspace_style: Signal<String>,
     pub text_edges: Signal<String>,
     pub font_scale: Signal<String>,
     pub reduce_motion: Signal<bool>,
@@ -335,7 +336,8 @@ impl Settings {
             model_settings: Signal::new(json!({})),
             theme_id: Signal::new("forest".into()),
             density: Signal::new("cozy".into()),
-            corners: Signal::new("square".into()),
+            message_style: Signal::new("square".into()),
+            workspace_style: Signal::new("workbench".into()),
             text_edges: Signal::new("system".into()),
             font_scale: Signal::new("md".into()),
             reduce_motion: Signal::new(false),
@@ -750,9 +752,6 @@ impl Settings {
     pub fn note_opened(self, id: &str) {
         self.force.set(Some(id.to_string()));
         self.last_section.set(id.to_string());
-        if !self.preview {
-            prefs::persist(self);
-        }
         let mut open = self.open_ids.get();
         if !open.iter().any(|x| x == id) {
             open.push(id.to_string());

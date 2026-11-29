@@ -146,6 +146,9 @@ pub fn panel(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
         c.palette_query.set(qf.value());
         c.palette_idx.set(0);
     });
+    let key_studio = studio.clone();
+    let key_ui = ui.clone();
+    field.intercept_keys(move |e| chrome.palette_key(&key_ui, &key_studio, e));
 
     let list = ui.el("palette-list").column();
     let host = list.clone();
@@ -227,8 +230,15 @@ pub fn panel(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
                 .child(w::text(ui, "⌘").style(StylePatch::new().foreground(colors.accent)))
                 .child({
                     let input = field.el();
-                    input.focus();
-                    input.layout(|l| l.grow = 1.0)
+                    let focus = input.clone();
+                    let first_placement = std::cell::Cell::new(true);
+                    input
+                        .on_placed(move |placement| {
+                            if placement.is_some() && first_placement.replace(false) {
+                                focus.focus();
+                            }
+                        })
+                        .layout(|l| l.grow = 1.0)
                 })
                 .child(
                     w::text(ui, "Esc")

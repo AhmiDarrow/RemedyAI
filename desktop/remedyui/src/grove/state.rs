@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use remedy_ui::playback::{Microphone, MicrophoneOptions, MicrophoneState};
+use remedy_ui::playback::{MediaSource, Microphone, MicrophoneOptions, MicrophoneState, Player, PlayerOptions};
 use remedy_ui::reactive::{waker, Signal};
 use serde_json::{json, Value};
 
@@ -185,6 +185,7 @@ pub(crate) struct Grove {
     /// Her thinking in the turn that is running.
     pub thinking: Signal<String>,
     pub streaming: Signal<bool>,
+    queued_steer: Signal<Option<SendJob>>,
     pub loading: Signal<bool>,
     pub attachments: Signal<Vec<Attachment>>,
     pub uploading: Signal<bool>,
@@ -194,6 +195,7 @@ pub(crate) struct Grove {
     pub mic_on: Signal<bool>,
     pub composer_value: Signal<String>,
     pub session_id: Signal<String>,
+    pub follow_chat: Signal<u64>,
     /// A session opened to carry on (its id and title), while it is on screen.
     pub visiting: Signal<Option<(String, String)>>,
     pub child_messages: Signal<Vec<StoryMessage>>,
@@ -297,6 +299,7 @@ impl Grove {
             partial: Signal::new(String::new()),
             thinking: Signal::new(String::new()),
             streaming: Signal::new(false),
+            queued_steer: Signal::new(None),
             loading: Signal::new(false),
             attachments: Signal::new(Vec::new()),
             uploading: Signal::new(false),
@@ -306,6 +309,7 @@ impl Grove {
             mic_on: Signal::new(false),
             composer_value: Signal::new(String::new()),
             session_id: Signal::new(String::new()),
+            follow_chat: Signal::new(0),
             visiting: Signal::new(None),
             child_messages: Signal::new(Vec::new()),
             child_loading: Signal::new(false),
@@ -776,6 +780,7 @@ impl Grove {
                 return true;
             }
         }
+        self.follow_chat.update(|nonce| *nonce = nonce.wrapping_add(1));
         if self.local_only {
             self.push_message("user", &trimmed, Vec::new());
             self.push_message("assistant", "Got it — I'll take that from here.", Vec::new());
@@ -895,7 +900,10 @@ impl Grove {
                 crate::runtime::abort_session(&client, &sid, |_| {});
             }
         }
-        self.finish_turn();
+        if !self.phone {
+            crate::depth::stop_player();
+        }
+        self.finish_turn(false);
     }
 
     pub(crate) fn plant(&self, title: &str) -> bool {
@@ -1776,20 +1784,27 @@ impl Grove {
                         let home = job.home;
                         let _ = wake.post(move || {
                             grove.remember_session(home, sid);
+                            if grove.streaming.get() {
+                                grove.set_flash("Message received. I’ll work it in as I go.".into(), false);
+                            }
                             grove.release_busy();
                         });
                         return;
                     }
                     Ok(false) => {
-                        let g = grove.clone();
+                        let mut next = job;
+                        next.steer = false;
+                        next.direct = sid;
                         let _ = wake.post(move || {
-                            g.partial.set(String::new());
-                            g.thinking.set(String::new());
-                            g.process.set(Vec::new());
-                            g.live_tools.set(Vec::new());
-                            g.todos.set(Vec::new());
-                            g.streaming.set(true);
+                            if grove.streaming.get() {
+                                grove.queued_steer.set(Some(next));
+                                grove.set_flash("I’ll take your message next.".into(), false);
+                            } else {
+                                grove.streaming.set(true);
+                                grove.launch(next);
+                            }
                         });
+                        return;
                     }
                     Err(e) => {
                         let _ = wake.post(move || {
@@ -1810,6 +1825,12 @@ impl Grove {
             }
             let g2 = grove.clone();
             let wake_frames = frames.clone();
+            let home = job.home;
+            let started_sid = sid.clone();
+            let _ = wake.post(move || {
+                grove.remember_session(home, started_sid);
+                grove.release_busy();
+            });
             api::stream_turn(
                 &client,
                 &sid,
@@ -1823,12 +1844,6 @@ impl Grove {
                     let _ = wake_frames.post(move || g.on_frame(&kind, &data));
                 },
             );
-            let home = job.home;
-            let _ = wake.post(move || {
-                grove.streaming.set(true);
-                grove.remember_session(home, sid);
-                grove.release_busy();
-            });
         });
     }
 
@@ -1871,38 +1886,57 @@ impl Grove {
             }
             "thinking" => self.thinking.update(|buf| crate::work::on_thinking(buf, data)),
             "todos" => self.todos.set(logic::parse_todos(data)),
-            "error" => {
-                self.attach_error.set(api::error_text(data));
-                self.finish_turn();
-            }
-            "done" => self.finish_turn(),
+            "error" => self.attach_error.set(api::error_text(data)),
+            "done" => self.finish_turn(data == "ok"),
             _ => {}
         }
     }
 
-    fn finish_turn(&self) {
+    fn finish_turn(&self, completed: bool) {
         let partial = self.partial.get();
         let tools = self.live_tools.get();
         if !partial.is_empty() || !tools.is_empty() {
             self.push_message("assistant", &partial, tools);
         }
-        let spoken = self
-            .messages
-            .get()
-            .iter()
-            .rev()
-            .find(|m| m.role == "assistant" && !m.content.trim().is_empty() && !m.reverted)
-            .map(|m| m.content.clone());
         self.partial.set(String::new());
         self.thinking.set(String::new());
         self.streaming.set(false);
         self.process.set(Vec::new());
         self.live_tools.set(Vec::new());
+        if let Some(next) = self.queued_steer.get() {
+            self.queued_steer.set(None);
+            self.todos.set(Vec::new());
+            self.streaming.set(true);
+            self.launch(next);
+            return;
+        }
         self.release_busy();
-        if self.speak_replies.get() {
-            if let Some(text) = spoken {
-                self.spawn(move |c| api::speak(&c, &text), |_, _| {});
+        if completed && !self.phone && !self.on_studio() && self.speak_replies.get() {
+            let text = crate::depth::logic::strip_markdown_for_speech(&partial);
+            let text: String = text.trim().chars().take(4_000).collect();
+            if text.is_empty() {
+                return;
             }
+            let session = self.session_id.get();
+            let message_count = self.next_msg.get();
+            self.spawn(move |c| api::speak(c, &text), move |grove, result| {
+                if grove.on_studio() || !grove.speak_replies.get()
+                    || grove.session_id.get() != session || grove.next_msg.get() != message_count
+                {
+                    return;
+                }
+                match result {
+                    Ok(wav) => crate::depth::with_ui(|ui| {
+                        let player = Player::open_platform(
+                            ui,
+                            MediaSource::bytes("remedy-reply.wav", wav),
+                            PlayerOptions::default().autoplay(true),
+                        );
+                        crate::depth::put_player(player);
+                    }),
+                    Err(error) => grove.set_flash(format!("Could not speak the reply. {error}"), true),
+                }
+            });
         }
     }
 
@@ -2038,9 +2072,6 @@ impl Grove {
         if let Some(command) = snap.command {
             self.apply_command(&command);
         }
-        if let Some(command) = snap.browser {
-            self.apply_browser(&command);
-        }
         self.refresh_query();
     }
 
@@ -2135,44 +2166,38 @@ impl Grove {
         }
     }
 
-    fn apply_browser(&self, command: &Value) {
-        let action = command
-            .get("action")
-            .and_then(|a| a.as_str())
-            .unwrap_or("");
-        if action != "open_browser" {
-            return;
+    pub(super) fn alongside_visible(&self) -> bool {
+        !self.phone
+            && !self.on_studio()
+            && match self.place.get() {
+                Place::Home => self.home_tab.get() == HomeTab::Alongside,
+                Place::Goal(_) => self.room_tab.get() == RoomTab::Alongside,
+                Place::Child(_) => false,
+            }
+    }
+
+    pub(super) fn present_browser_job(&self, session: &str, url: &str, action: &str) -> bool {
+        if self.phone || session.is_empty() || self.session_id.get() != session {
+            return false;
         }
-        self.show_grove();
+        if self.on_studio() {
+            self.show_grove();
+        }
         match self.place.get() {
-            Place::Home => self.home_tab.set(HomeTab::Alongside),
-            Place::Goal(_) => self.room_tab.set(RoomTab::Alongside),
+            Place::Home => self.home_tab.set_if_changed(HomeTab::Alongside),
+            Place::Goal(_) => self.room_tab.set_if_changed(RoomTab::Alongside),
             Place::Child(_) => {
                 self.place.set(Place::Home);
-                self.home_tab.set(HomeTab::Alongside);
+                self.home_tab.set_if_changed(HomeTab::Alongside);
             }
         }
-        if let Some(url) = command.get("url").and_then(|u| u.as_str()) {
-            if !url.is_empty() {
-                self.stage_url.set(url.into());
-                self.stage_draft.set(url.into());
-            }
+        if !url.is_empty() {
+            self.stage_url.set_if_changed(url.into());
+            self.stage_draft.set_if_changed(url.into());
         }
-        let job_action = command
-            .get("job_action")
-            .and_then(|a| a.as_str())
-            .unwrap_or("open");
         self.stage_status
-            .set(format!("Alongside — the browser host is on “{job_action}”."));
-        let sid = command
-            .get("session_id")
-            .and_then(|s| s.as_str())
-            .unwrap_or("")
-            .to_string();
-        self.spawn(
-            move |c| api::browser_hello(&c, if sid.is_empty() { None } else { Some(&sid) }),
-            |_, _| {},
-        );
+            .set_if_changed(format!("Browser activity: {action}"));
+        true
     }
 }
 
@@ -2253,7 +2278,6 @@ struct PollSnap {
     messages: Option<(String, Result<Vec<StoryMessage>, String>)>,
     speak: Option<bool>,
     command: Option<Value>,
-    browser: Option<Value>,
 }
 
 fn poll_loop(client: Client, grove: Grove, waker: remedy_ui::reactive::Waker) {
@@ -2307,7 +2331,6 @@ fn poll_loop(client: Client, grove: Grove, waker: remedy_ui::reactive::Waker) {
             // (the gateway would refuse).
             speak: if grove.phone { None } else { api::speak_replies(&client).ok() },
             command: if grove.phone { None } else { api::take_app_command(&client).ok().flatten() },
-            browser: if grove.phone { None } else { api::peek_browser_command(&client).ok().flatten() },
         };
         tick = tick.wrapping_add(1);
         let g = grove.clone();
@@ -2393,6 +2416,21 @@ fn local_hour() -> u32 {
 mod tests {
     use super::*;
     use crate::studio::Studio;
+
+    #[test]
+    fn browser_handoff_opens_alongside_without_leaving_the_conversation() {
+        let g = Grove::preview(Studio::preview());
+        g.session_id.set("grove-chat".into());
+        let url = "https://example.com/local-options";
+        assert!(!g.present_browser_job("studio-chat", url, "navigate"));
+        assert_ne!(g.home_tab.get(), HomeTab::Alongside);
+        assert!(g.present_browser_job("grove-chat", url, "navigate"));
+
+        assert_eq!(g.home_tab.get(), HomeTab::Alongside);
+        assert_eq!(g.session_id.get(), "grove-chat");
+        assert_eq!(g.stage_url.get(), url);
+        assert_eq!(g.stage_draft.get(), url);
+    }
 
     #[test]
     fn grove_mic_does_not_stub() {

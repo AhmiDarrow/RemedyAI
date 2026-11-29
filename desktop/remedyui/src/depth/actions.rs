@@ -85,6 +85,7 @@ pub fn submit(
         });
         return;
     }
+    studio.depth.stuck.set_if_changed(true);
     begin_turn(studio, &sid, text, attachments);
 }
 
@@ -176,15 +177,16 @@ fn steer(studio: &Studio, sid: &str, text: &str) {
     // Not into the list yet: it would sit above the reply she is still
     // writing. It shows under that reply and joins the list where she takes
     // it in (the "steered" frame) or when the turn ends.
-    studio.depth.steers.update(|v| v.push((sid.to_string(), text.to_string())));
-    // She reads it when her current step returns (a long build finishes first).
-    studio.depth.notice.set("Sent. She reads it as soon as her current step is done.".into());
     let Some(client) = studio.runtime() else {
+        studio.depth.notice.set("I’m offline. Your message is still in the composer.".into());
+        set_composer_draft(studio, text);
         return;
     };
     let Ok(wake) = waker() else {
         return;
     };
+    studio.depth.steers.update(|v| v.push((sid.to_string(), text.to_string())));
+    studio.depth.notice.set("Sending your message…".into());
     let path = format!("sessions/{sid}/steer");
     let body = json!({ "message": text });
     let (st, sid, text) = (studio.clone(), sid.to_string(), text.to_string());
@@ -204,6 +206,11 @@ fn steer_answered(studio: &Studio, sid: &str, text: String, out: Result<Value, S
         }
     };
     if reply.get("steered").and_then(Value::as_bool) == Some(true) {
+        if studio.active.get().as_deref() == Some(sid)
+            && studio.depth.steers.get().iter().any(|(s, t)| s == sid && t == &text)
+        {
+            studio.depth.notice.set("Message received. I’ll work it in as I go.".into());
+        }
         return;
     }
     let mut found = false;
@@ -215,7 +222,7 @@ fn steer_answered(studio: &Studio, sid: &str, text: String, out: Result<Value, S
     });
     if studio.streaming.get() {
         studio.depth.push_queued(text, "after", Vec::new());
-        studio.depth.notice.set("Her turn was ending. Your message goes next.".into());
+        studio.depth.notice.set("I’ll take your message next.".into());
     } else {
         // Not found: the turn's end already put it in the conversation. Send it without
         // showing it twice.
@@ -616,9 +623,28 @@ pub fn apply_frame(studio: &Studio, sid: &str, kind: &str, data: &str) {
     if studio.is_dropping(sid) {
         return;
     }
-    let active = studio.active.get().as_deref() == Some(sid);
+    let active = studio.active.with(|active| active.as_deref() == Some(sid));
+    if matches!(kind, "token" | "text") {
+        let bit = sse::token_text(data);
+        studio.depth.map_job(sid, |job| {
+            job.last_event_ms = now_ms();
+            if job.status != "running" {
+                job.status = "running".into();
+            }
+            job.partial.push_str(&bit);
+        });
+        if active && !bit.is_empty() {
+            studio.partial.update(|partial| partial.push_str(&bit));
+            studio.streaming.set_if_changed(true);
+        }
+        return;
+    }
     // This window started the turn and is following it (not one reattached to).
-    let here = studio.depth.job(sid).is_some_and(|j| j.status == "running" && (!j.outgoing.is_empty() || j.outgoing_files));
+    let here = studio.depth.jobs.with(|jobs| {
+        jobs.iter().find(|j| j.session_id == sid).is_some_and(|j| {
+            j.status == "running" && (!j.outgoing.is_empty() || j.outgoing_files)
+        })
+    });
     studio.depth.map_job(sid, |job| {
         job.last_event_ms = now_ms();
         if job.status != "running" && !matches!(kind, "done" | "end" | "aborted" | "error") {
@@ -626,17 +652,6 @@ pub fn apply_frame(studio: &Studio, sid: &str, kind: &str, data: &str) {
         }
     });
     match kind {
-        "token" | "text" => {
-            let bit = sse::token_text(data);
-            if bit.is_empty() {
-                return;
-            }
-            studio.depth.map_job(sid, |job| job.partial.push_str(&bit));
-            if active {
-                studio.partial.update(|p| p.push_str(&bit));
-                studio.streaming.set(true);
-            }
-        }
         "thinking" => {
             studio
                 .depth
@@ -1800,11 +1815,7 @@ pub fn react(studio: &Studio, message_id: &str, emoji: &str) {
         return;
     }
     let current = studio
-        .messages
-        .get()
-        .iter()
-        .find(|m| m.id == message_id)
-        .map(|m| m.user_reaction.clone())
+        .saved_reaction(message_id, false)
         .unwrap_or_else(|| {
             if studio.live_message_id.get().as_deref() == Some(message_id) {
                 studio.live_user_reaction.get()
@@ -1814,14 +1825,7 @@ pub fn react(studio: &Studio, message_id: &str, emoji: &str) {
         });
     let next = logic::next_reaction(&current, emoji);
     let message_id = message_id.to_string();
-    if studio.live_message_id.get().as_deref() == Some(message_id.as_str()) {
-        studio.live_user_reaction.set(next.clone());
-    }
-    studio.messages.update(|list| {
-        if let Some(m) = list.iter_mut().find(|m| m.id == message_id) {
-            m.user_reaction = next.clone();
-        }
-    });
+    set_visible_reaction(studio, &message_id, &next);
     let Some(client) = studio.runtime() else {
         return;
     };
@@ -1839,18 +1843,30 @@ pub fn react(studio: &Studio, message_id: &str, emoji: &str) {
                 return;
             };
             let _ = wake.post(move || {
-                if st.live_message_id.get().as_deref() == Some(message_id.as_str()) {
-                    st.live_user_reaction.set(current.clone());
-                }
-                st.messages.update(|list| {
-                    if let Some(m) = list.iter_mut().find(|m| m.id == message_id) {
-                        m.user_reaction = current;
-                    }
-                });
+                set_visible_reaction(&st, &message_id, &current);
                 st.depth.notice.set("That reaction did not save.".into());
             });
         },
     );
+}
+
+fn set_visible_reaction(studio: &Studio, message_id: &str, emoji: &str) {
+    if studio.live_message_id.get().as_deref() == Some(message_id) {
+        studio.live_user_reaction.set(emoji.to_owned());
+    }
+    let update = |rows: &mut [ChatMessage]| {
+        if let Some(row) = rows.iter_mut().find(|row| row.id == message_id) {
+            row.user_reaction = emoji.to_owned();
+        }
+    };
+    studio.messages.update(|rows| update(rows));
+    if studio.history_window.with(Option::is_some) {
+        studio.history_window.update(|window| {
+            if let Some(rows) = window {
+                update(rows);
+            }
+        });
+    }
 }
 
 fn set_composer_draft(studio: &Studio, text: &str) {
@@ -3331,19 +3347,19 @@ pub fn ask_delete_skill(studio: &Studio, name: &str) {
 }
 
 pub fn background_title(studio: &Studio) -> Option<String> {
-    let active = studio.active.get();
-    let jobs = studio.depth.jobs.get();
-    let other = jobs
-        .iter()
-        .find(|j| j.status == "running" && active.as_deref() != Some(j.session_id.as_str()))?;
-    let title = studio
-        .sessions
-        .get()
-        .iter()
-        .find(|s| s.id == other.session_id)
-        .map(|s| s.title.clone())
-        .unwrap_or_else(|| other.session_id.clone());
-    Some(title)
+    studio.active.with(|active| {
+        studio.depth.jobs.with(|jobs| {
+            let other = jobs
+                .iter()
+                .find(|j| j.status == "running" && active.as_deref() != Some(j.session_id.as_str()))?;
+            Some(studio.sessions.with(|sessions| {
+                sessions
+                    .iter()
+                    .find(|s| s.id == other.session_id)
+                    .map_or_else(|| other.session_id.clone(), |s| s.title.clone())
+            }))
+        })
+    })
 }
 
 #[cfg(test)]
@@ -3514,12 +3530,21 @@ mod tests {
         });
         studio.streaming.set(true);
         apply_frame(&studio, "s1", "token", r#"{"text":"First part."}"#);
-        // Sent while she works: it waits under the live reply, not in the list.
+        // An offline send keeps the draft available to retry.
         steer(&studio, "s1", "also check the tests");
+        assert_eq!(studio.depth.draft_text.get(), "also check the tests");
+        assert!(studio.depth.steers.get().is_empty());
+        // Sent while she works: it waits under the live reply, not in the list.
+        studio.depth.steers.update(|v| v.push(("s1".into(), "also check the tests".into())));
+        steer_answered(&studio, "s1", "also check the tests".into(), Ok(json!({ "steered": true })));
         assert_eq!(studio.depth.steers.get().len(), 1);
+        assert!(studio.depth.notice.get().contains("Message received"));
         assert!(studio.messages.get().iter().all(|m| m.role != "user"));
         // She takes it in: her reply so far closes, the message goes under it.
         apply_frame(&studio, "s1", "steered", "{}");
+        assert!(studio.depth.notice.get().is_empty());
+        steer_answered(&studio, "s1", "also check the tests".into(), Ok(json!({ "steered": true })));
+        assert!(studio.depth.notice.get().is_empty(), "a late ack must not obscure the reply");
         assert!(studio.streaming.get(), "the turn is still running");
         apply_frame(&studio, "s1", "token", r#"{"text":"Second part."}"#);
         apply_frame(&studio, "s1", "done", "{}");

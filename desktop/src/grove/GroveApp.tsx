@@ -140,6 +140,7 @@ export interface GroveAppProps {
   userName: string
   partnerName: string
   onSwitchToStudio: () => void
+  onShowSessions?: () => void
   /** Mirror of this surface's playback state for the shared status bar. */
   onSpeakingChange?: (speaking: boolean) => void
   /** Goal room Remedy asked to open herself (app_control open_goal). */
@@ -181,6 +182,7 @@ export function GroveApp({
   userName,
   partnerName,
   onSwitchToStudio,
+  onShowSessions,
   onSpeakingChange,
   openGoalId,
   onGoalOpened,
@@ -398,54 +400,40 @@ export function GroveApp({
     onPlaceOpened?.()
   }, [openPlace, onPlaceOpened])
 
-  /** Session for attachment uploads from Grove home: reuse active, else create. */
+  /** The runtime owns Grove's shared home session across clients. */
   const homeSessionPendingRef = useRef<Promise<string | null> | null>(null)
   const homeSessionRef = useRef<string>(loadHomeSession())
+  const homeMounted = useRef(false)
+  useEffect(() => {
+    homeMounted.current = true
+    return () => { homeMounted.current = false }
+  }, [])
   const ensureHomeSession = useCallback((): Promise<string | null> => {
-    // Base Grove is her HOME — the whole PC, no project folder. Reuse the
-    // home session only if it exists AND carries no project_path; never
-    // inherit a Studio project session (project folders are Studio-only).
-    // Remedy's head conversation (kept by the runtime) wins: it is where her
-    // children report and her routines speak.
     const headId = head?.head.session_id
     const headSess = headId ? sessions.find((s) => s.id === headId) : undefined
-    if (headSess && !headSess.project_path) {
-      homeSessionRef.current = headSess.id
-      saveHomeSession(headSess.id)
-      if (activeId !== headSess.id) setActiveId(headSess.id)
-      return Promise.resolve(headSess.id)
-    }
-    const stored = homeSessionRef.current
-    const storedSess = stored ? sessions.find((s) => s.id === stored) : undefined
-    if (storedSess && !storedSess.project_path) {
-      if (activeId !== storedSess.id) setActiveId(storedSess.id)
-      if (head && !head.head.session_id) void ensureHeadSession(storedSess.id).then(refreshHead).catch(() => {})
-      return Promise.resolve(storedSess.id)
-    }
-    // The active session may already be a project-free one (not the stored
-    // home) — only reuse it when it has no project folder.
-    const cur = activeId ? sessions.find((s) => s.id === activeId) : undefined
-    if (cur && !cur.project_path) {
-      homeSessionRef.current = cur.id
-      saveHomeSession(cur.id)
-      return Promise.resolve(cur.id)
+    if (headId && (headId === homeSessionRef.current || (headSess && !headSess.project_path))) {
+      homeSessionRef.current = headId
+      saveHomeSession(headId)
+      if (activeId !== headId) setActiveId(headId)
+      return Promise.resolve(headId)
     }
     if (homeSessionPendingRef.current) return homeSessionPendingRef.current
-    const p = (async () => {
-      const s = await createSession(undefined, undefined, { focus: true, origin: 'grove' })
-      if (s?.id) {
-        homeSessionRef.current = s.id
-        saveHomeSession(s.id)
-        void ensureHeadSession(s.id).then(refreshHead).catch(() => {})
-        return s.id
-      }
-      return null
-    })().finally(() => {
-      homeSessionPendingRef.current = null
-    })
+    const remembered = sessions.find((s) => s.id === homeSessionRef.current && !s.project_path)
+    const p = ensureHeadSession(remembered?.id)
+      .then((sid) => {
+        homeSessionRef.current = sid
+        saveHomeSession(sid)
+        if (homeMounted.current) {
+          setActiveId(sid)
+          refreshHead()
+        }
+        return sid
+      })
+      .catch(() => null)
+      .finally(() => { homeSessionPendingRef.current = null })
     homeSessionPendingRef.current = p
     return p
-  }, [activeId, sessions, setActiveId, createSession, head, refreshHead])
+  }, [activeId, sessions, setActiveId, head?.head.session_id, refreshHead])
 
   const openChild = useCallback((c: HeadChild) => {
     setView({ kind: 'child', childId: c.child_id })
@@ -509,12 +497,7 @@ export function GroveApp({
   // the relationship across it, so it never feels like it has limits.
   useEffect(() => {
     if ((view.kind !== 'home' && view.kind !== 'child') || !serverReady) return
-    // Delegate to ensureHomeSession: it reuses a stored/active project-free
-    // session, and — crucially — PROVISIONS a fresh project-free home when the
-    // only session around is a Studio project chat. Without provisioning, home
-    // would render that Studio conversation until the first send (it never
-    // should — Grove home has no project folder). The pending-ref guard inside
-    // makes repeated calls (on every sessions/activeId change) idempotent.
+    // Let the runtime resolve the shared home before the session list finishes loading.
     void ensureHomeSession()
   }, [view.kind, serverReady, ensureHomeSession])
 
@@ -641,6 +624,19 @@ export function GroveApp({
     />
   )
 
+  const workspaceLinks = (
+    <div className="grove-workspace-links">
+      {onShowSessions && (
+        <button type="button" className="grove-switch" onClick={onShowSessions}>
+          {t('bar.sessions')}
+        </button>
+      )}
+      <button type="button" className="grove-switch" onClick={onSwitchToStudio}>
+        {t('bar.studio')}
+      </button>
+    </div>
+  )
+
   // ---------------- home ----------------
   if (view.kind === 'home') {
     return (
@@ -679,14 +675,7 @@ export function GroveApp({
               {t('grove.storyline')}
             </button>
           </div>
-          <button
-            type="button"
-            className="grove-switch"
-            onClick={onSwitchToStudio}
-            title="Full workbench: files, terminal, raw tools"
-          >
-            {t('bar.studio')}
-          </button>
+          {workspaceLinks}
         </div>
 
         {homeTab === 'plots' && (
@@ -1066,9 +1055,7 @@ export function GroveApp({
             <span className="seg here">🌱 {child?.label || 'Side job'}</span>
           </div>
           {modeChips(ensureHomeSession, true)}
-          <button type="button" className="grove-switch" onClick={onSwitchToStudio}>
-            {t('bar.studio')}
-          </button>
+          {workspaceLinks}
         </div>
         {child ? (
           <ChildRoom
@@ -1121,9 +1108,7 @@ export function GroveApp({
           </button>
         </div>
         {modeChips(() => ensureGoalSession(goal), true)}
-        <button type="button" className="grove-switch" onClick={onSwitchToStudio}>
-          {t('bar.studio')}
-        </button>
+        {workspaceLinks}
       </div>
 
       <div className="grove-approvals">

@@ -40,6 +40,24 @@ pub(crate) fn unbind_live() {
     LIVE.with(|slot| *slot.borrow_mut() = None);
 }
 
+pub(crate) fn browser_session() -> Option<String> {
+    live().filter(|grove| !grove.phone && !grove.on_studio()).map(|grove| grove.session_id.get())
+}
+
+pub(crate) fn alongside_visible() -> bool {
+    live().is_some_and(|grove| grove.alongside_visible())
+}
+
+pub(crate) fn leave_alongside_for_browser_rail() {
+    if let Some(grove) = live().filter(|grove| grove.alongside_visible()) {
+        grove.show_studio();
+    }
+}
+
+pub(crate) fn present_browser_job(session: &str, url: &str, action: &str) -> bool {
+    live().is_some_and(|grove| grove.present_browser_job(session, url, action))
+}
+
 /// A star in the browser rail changed `url`. Grove prefs are a second store.
 /// A live Grove is updated in memory so its next save does not put the old list back.
 pub(crate) fn sync_browser_bookmark(url: &str, on: bool) {

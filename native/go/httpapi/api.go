@@ -32,7 +32,7 @@ import (
 
 // Version is the shipped product version the Web UI and update check report.
 // It follows the desktop (desktop/remedyui/Cargo.toml), not the Python package.
-const Version = "2.1.3"
+const Version = "2.1.16"
 
 // Config controls the minimal local API server.
 type Config struct {
@@ -224,7 +224,6 @@ func New(cfg Config) (*Server, error) {
 	s.approvals.SetObserver(s.turns.RecordApproval)
 	// Partner trust loop: Auto/Full must unlock coding mutations; Ask must
 	// enqueue into the same queue the Desktop banner polls.
-	bindVisionUse(s.vision)
 	if cr, ok := s.runner.(*CognitionTurnRunner); ok && cr != nil {
 		cr.Approvals = s.approvals
 		if cr.HomeDir == "" {
@@ -318,6 +317,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("POST /api/sessions/{id}/attachments", s.handleUploadAttachment)
 	s.mux.HandleFunc("GET /api/sessions/{id}/attachments/{filename}", s.handleGetAttachment)
 	s.mux.HandleFunc("GET /api/sessions/{id}/messages", s.handleListMessages)
+	s.mux.HandleFunc("GET /api/sessions/{id}/history", s.handleSessionHistory)
+	s.mux.HandleFunc("GET /api/sessions/{id}/history/{msg_id}", s.handleSessionHistory)
 	s.mux.HandleFunc("POST /api/sessions/{id}/messages", s.handleSendMessage)
 	s.mux.HandleFunc("POST /api/sessions/{id}/messages/stream", s.handleStreamMessage)
 	s.mux.HandleFunc("GET /api/sessions/{id}/stream/attach", s.handleStreamAttach)

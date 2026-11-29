@@ -1,6 +1,6 @@
 [package]
 name = "remedy-connect"
-version = "2.1.3"
+version = "2.1.16"
 edition = "2021"
 publish = false
 description = "RemedyConnect: Grove on a paired phone"

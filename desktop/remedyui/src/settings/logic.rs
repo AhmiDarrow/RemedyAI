@@ -46,12 +46,12 @@ pub struct Section {
 pub const SECTIONS: &[Section] = &[
     Section { id: "you-agent", title: "You & Agent", summary: "Names, language & persona", keywords: "user name agent persona identity whoami soul language locale i18n updates narrate talk while working chatty quiet", category: "general", advanced_only: false, display_title: None, display_summary: None },
     Section { id: "voice", title: "Voice", summary: "Speak and hear", keywords: "voice speak hear mic kokoro whisper tts stt aloud quiet grove speech hq high-quality clone human robot", category: "general", advanced_only: false, display_title: None, display_summary: None },
-    Section { id: "workspace", title: "Project workspace", summary: "Folder for tools", keywords: "project path folder directory cwd browser home homepage github url", category: "general", advanced_only: false, display_title: None, display_summary: None },
-    Section { id: "theme", title: "Appearance", summary: "Theme, text size, corners, motion", keywords: "theme corners rounded square radius text edges cleartype crisp blurry sharp drawing gpu cpu renderer density accent dark light color appearance font size text large accessibility contrast motion reduce a11y presence face grove", category: "general", advanced_only: false, display_title: None, display_summary: None },
+    Section { id: "workspace", title: "Project workspace", summary: "Project folder and browser homepage", keywords: "project path folder directory cwd browser home homepage github url studio", category: "general", advanced_only: false, display_title: None, display_summary: None },
+    Section { id: "theme", title: "Appearance", summary: "Theme, workspace layout, text and motion", keywords: "theme workspace layout workbench open canvas notebook corners rounded square radius message style bubbles plain text edges cleartype crisp blurry sharp drawing gpu cpu renderer density accent dark light color appearance font size text large accessibility contrast motion reduce a11y presence face grove", category: "general", advanced_only: false, display_title: None, display_summary: None },
     Section { id: "provider", title: "Provider", summary: "Model & API key", keywords: "llm openai anthropic xai ollama key model sleev gateway compression tokens", category: "models", advanced_only: false, display_title: None, display_summary: None },
-    Section { id: "provider-catalog", title: "Provider catalog", summary: "Which providers appear", keywords: "enable disable models budget skills catalog", category: "models", advanced_only: true, display_title: None, display_summary: None },
+    Section { id: "provider-catalog", title: "Provider catalog", summary: "Which providers appear", keywords: "enable disable models provider visibility catalog", category: "models", advanced_only: true, display_title: None, display_summary: None },
     Section { id: "rmb", title: "RMB", summary: "Local agent · coding + tools", keywords: "rmb remedy muscle bridge local agent llama coding tools gguf qwen coder offline private huggingface hugging face pull download", category: "models", advanced_only: false, display_title: Some("Local models"), display_summary: Some("Run a model on this computer") },
-    Section { id: "vision", title: "Local vision", summary: "SmolVLM2 · image decode", keywords: "vision local model smolvlm llama screenshot ocr image dependency", category: "models", advanced_only: true, display_title: None, display_summary: None },
+    Section { id: "vision", title: "Local image descriptions", summary: "Optional RMB image projector", keywords: "vision local model rmb llama screenshot image projector", category: "models", advanced_only: true, display_title: None, display_summary: None },
     Section { id: "memory-harness", title: "Memory harness", summary: "Chat compression", keywords: "harness compact prune context percent budget", category: "models", advanced_only: true, display_title: None, display_summary: None },
     Section { id: "phone", title: "Phone", summary: "A voice on the line", keywords: "phone call sip telephony baresip line dial talk hq chatterbox", category: "connections", advanced_only: false, display_title: None, display_summary: None },
     Section { id: "connect", title: "Connect", summary: "Use this PC from a phone on the same network", keywords: "connect grove phone remote pair qr lan wifi live ui approvals sessions rails pause relay", category: "connections", advanced_only: false, display_title: None, display_summary: None },
@@ -64,7 +64,7 @@ pub const SECTIONS: &[Section] = &[
     Section { id: "privacy", title: "Privacy", summary: "What leaves this PC to your model", keywords: "privacy mode pii email phone scrub redact tool results llm egress cloud mail calendar page wipe memory forget persona soul claimidx", category: "privacy", advanced_only: false, display_title: None, display_summary: None },
     Section { id: "always-ready", title: "Always ready", summary: "Startup & tray", keywords: "login tray startup quit windows", category: "system", advanced_only: false, display_title: None, display_summary: None },
     Section { id: "tool-process", title: "Tool process", summary: "Visibility of tool steps", keywords: "process trail full medium off diagnostics", category: "system", advanced_only: true, display_title: None, display_summary: None },
-    Section { id: "advanced", title: "Advanced", summary: "Learning, tone", keywords: "skill creation log level sarcasm threshold learning", category: "system", advanced_only: true, display_title: None, display_summary: None },
+    Section { id: "advanced", title: "Advanced", summary: "Learning, tone", keywords: "skills active budget catalog creation log level sarcasm threshold learning", category: "system", advanced_only: true, display_title: None, display_summary: None },
     Section { id: "help", title: "Help & shortcuts", summary: "Manual & keys", keywords: "f1 wiki hotkeys keyboard", category: "system", advanced_only: false, display_title: None, display_summary: None },
     Section { id: "about", title: "About", summary: "Version & WebUI", keywords: "version update webui about", category: "system", advanced_only: false, display_title: None, display_summary: None },
     Section { id: "license", title: "License", summary: "Free tier & commercial", keywords: "license commercial free indie enterprise copyright", category: "system", advanced_only: false, display_title: None, display_summary: None },
@@ -542,7 +542,18 @@ pub const FACES: &[(&str, &str, bool)] = &[
     ("jetbrains-mono", "JetBrains Mono", true),
     ("fira-code", "Fira Code", true),
     ("system", "system-ui", false),
+    ("system-serif", "serif", false),
     ("system-mono", "ui-monospace", true),
+];
+
+/// Familiar system faces, shown only when this window can draw them.
+const COMMON_FACES: &[(&str, bool)] = &[
+    ("Aptos", false), ("Arial", false), ("Calibri", false), ("Cambria", false),
+    ("DejaVu Sans", false), ("Georgia", false), ("Helvetica Neue", false),
+    ("Noto Sans", false), ("Noto Serif", false), ("Roboto", false),
+    ("Segoe UI", false), ("Tahoma", false), ("Times New Roman", false), ("Verdana", false),
+    ("Consolas", true), ("Courier New", true), ("DejaVu Sans Mono", true),
+    ("Menlo", true), ("Noto Sans Mono", true),
 ];
 
 pub const FONT_ROLES: &[(&str, &str, &str, &str)] = &[
@@ -566,6 +577,12 @@ pub fn face_for_family(family: &str) -> String {
 }
 
 pub fn face_label(id: &str) -> String {
+    match id {
+        "system" => return "System sans-serif".into(),
+        "system-serif" => return "System serif".into(),
+        "system-mono" => return "System monospace".into(),
+        _ => {}
+    }
     FACES.iter().find(|(k, _, _)| *k == id).map(|(_, fam, _)| (*fam).to_string()).unwrap_or_else(|| id.to_string())
 }
 
@@ -588,6 +605,34 @@ pub fn faces_for_role(role: &str) -> Vec<&'static str> {
     let mut out = text;
     out.extend(mono);
     out
+}
+
+pub(crate) fn font_choices(role: &str, installed: &[String], current: &str) -> Vec<(String, String)> {
+    let mut choices: Vec<_> = faces_for_role(role).into_iter()
+        .map(|id| (id.to_string(), face_label(id)))
+        .collect();
+    choices.extend(COMMON_FACES.iter().filter(|(family, mono)| {
+        (role != "code" || *mono) && installed.iter().any(|name| name.eq_ignore_ascii_case(family))
+    }).map(|(family, _)| (family.to_string(), family.to_string())));
+    if !current.is_empty() && !choices.iter().any(|(id, _)| id == current) {
+        // An imported or manually configured family stays selected even on a PC missing it.
+        choices.push((current.to_string(), face_label(current)));
+    }
+    choices
+}
+
+#[cfg(test)]
+#[test]
+fn font_menu_lists_common_installed_faces_and_preserves_saved_choices() {
+    let available = vec!["arial".into(), "Consolas".into()];
+    let text = font_choices("ui", &available, "Saved Custom Face");
+    assert!(text.iter().any(|(id, _)| id == "Arial"));
+    assert!(text.iter().any(|(id, _)| id == "system-serif"));
+    assert!(text.iter().any(|(id, _)| id == "Saved Custom Face"));
+    assert!(!text.iter().any(|(id, _)| id == "Georgia"));
+    let code = font_choices("code", &available, "");
+    assert!(code.iter().any(|(id, _)| id == "Consolas"));
+    assert!(!code.iter().any(|(id, _)| id == "Arial"));
 }
 
 pub fn font_scale_factor(id: &str) -> f32 {
@@ -1141,7 +1186,6 @@ pub fn rmb_catalog_patch(model_id: &str) -> Value {
         "model_id": model_id,
         "model_path": "",
         "enabled": true,
-        "use_as_chat_provider": true,
     })
 }
 
@@ -1217,7 +1261,7 @@ mod tests {
         let vision = section("vision").unwrap();
         assert!(!section_visible(vision, "models", "simple", ""));
         assert!(section_visible(vision, "models", "advanced", ""));
-        assert!(section_visible(vision, "general", "simple", "smolvlm"));
+        assert!(section_visible(vision, "general", "simple", "projector"));
         let you = section("you-agent").unwrap();
         assert!(section_visible(you, "general", "simple", ""));
         assert!(!section_visible(you, "models", "advanced", ""));
@@ -1477,7 +1521,7 @@ mod tests {
         assert_eq!(patch["model_id"], "qwen35-9b");
         assert_eq!(patch["model_path"], "");
         assert_eq!(patch["enabled"], true);
-        assert_eq!(patch["use_as_chat_provider"], true);
+        assert!(patch.get("use_as_chat_provider").is_none());
 
         assert_eq!(hf_repo_label(&json!({"id": "Qwen/Qwen"})), "Qwen/Qwen");
         assert_eq!(hf_repo_label(&json!({"id": "Qwen/Qwen", "downloads": 2500})), "Qwen/Qwen · 2.5k dl");

@@ -522,6 +522,7 @@ impl Chrome {
     /// Ctrl+, and the title-bar Settings item. The settings rail owns this when it is mounted.
     pub fn open_settings(self) {
         self.menu_open.set(false);
+        self.close_overlay();
         let ev = KeyEvent::press(Key::char(',')).with_modifiers(Modifiers::CTRL);
         if !crate::settings::shell_chord_current(&ev) {
             self.open(Overlay::Settings);
@@ -623,7 +624,11 @@ impl Chrome {
 
     pub fn open_web(self, ui: &Ui) {
         let origin = runtime::origin();
-        let fallback = format!("{origin}/");
+        let session = self.grove.get().filter(|grove| !grove.on_studio())
+            .map(|grove| grove.session_id.get())
+            .or_else(|| self.studio.get().and_then(|studio| studio.active.get()));
+        let route = web_sessions_route(session.as_deref());
+        let fallback = format!("{origin}/?{route}");
         // Desktop sidecar leaves browser bootstrap off by default. A minted
         // one-time link is explicit owner consent and is what actually signs
         // the Web UI in. Opening bare "/" shows a signed-out or missing-asset page.
@@ -649,6 +654,7 @@ impl Chrome {
                             .map(|s| s.to_string())
                     })
                     .filter(|s| is_minted_web_link(s, &origin))
+                    .map(|s| format!("{s}&{route}"))
                     .unwrap_or(fallback);
                 c.open_url(&url);
             });
@@ -919,7 +925,17 @@ impl Chrome {
         self.global_key(ui, studio, e)
     }
 
-    fn palette_key(self, ui: &Ui, studio: &Studio, e: &KeyEvent) -> bool {
+    pub(crate) fn palette_key(self, ui: &Ui, studio: &Studio, e: &KeyEvent) -> bool {
+        if !e.pressed || e.composing || e.modifiers.meta || e.modifiers.alt {
+            return false;
+        }
+        if e.key == Key::Escape {
+            self.close_overlay();
+            return true;
+        }
+        if !matches!(e.key, Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End | Key::Enter) {
+            return false;
+        }
         let items = palette::filter(&palette::commands(studio, &self), &self.palette_query.get());
         let len = items.len();
         match &e.key {
@@ -954,7 +970,7 @@ impl Chrome {
         }
     }
 
-    fn global_key(self, _ui: &Ui, studio: &Studio, e: &KeyEvent) -> bool {
+    fn global_key(self, ui: &Ui, studio: &Studio, e: &KeyEvent) -> bool {
         let ctrl = e.modifiers.ctrl;
         match &e.key {
             Key::Character(c) if ctrl && c == "n" => {
@@ -970,6 +986,10 @@ impl Chrome {
                 true
             }
             Key::Character(c) if ctrl && (c == "p" || c == "k") => {
+                let tree = ui.tree();
+                if tree.focused().and_then(|id| tree.name(id)).as_deref() == Some("terminal") {
+                    return false;
+                }
                 self.toggle(Overlay::Palette);
                 true
             }
@@ -984,10 +1004,6 @@ impl Chrome {
                 } else {
                     false
                 }
-            }
-            Key::Tab if e.modifiers.shift && !ctrl => {
-                studio.cycle_mode();
-                true
             }
             Key::Character(c) if ctrl && c == "," => {
                 self.open_settings();
@@ -1056,11 +1072,8 @@ fn allow_in_input(e: &KeyEvent) -> bool {
     if is_font(e) || e.key == Key::Escape || e.key == Key::F(1) {
         return true;
     }
-    if e.key == Key::Tab && e.modifiers.shift && !e.modifiers.ctrl {
-        return true;
-    }
     match &e.key {
-        Key::Character(c) if e.modifiers.ctrl && (c == "b" || c == "/" || c == "1" || c == "2") => true,
+        Key::Character(c) if e.modifiers.ctrl && matches!(c.as_str(), "b" | "k" | "p" | "/" | "1" | "2") => true,
         Key::Character(c) if e.modifiers.ctrl && e.modifiers.shift && (c == "[" || c == "{") => {
             true
         }
@@ -1716,6 +1729,13 @@ fn toast_layer(ui: &Ui, chrome: Chrome) -> El {
 
 /// Only the exact shape Remedy mints (`{origin}/?bootstrap=<base64url>`):
 /// a prefix test alone would also pass `http://127.0.0.1.example.com/`.
+fn web_sessions_route(session: Option<&str>) -> String {
+    match session.filter(|id| !id.is_empty()) {
+        Some(id) => format!("view=sessions&session={}", runtime::encode_path_seg(id)),
+        None => "view=sessions".into(),
+    }
+}
+
 fn is_minted_web_link(url: &str, origin: &str) -> bool {
     url.strip_prefix(origin)
         .and_then(|rest| rest.strip_prefix("/?bootstrap="))
@@ -1761,7 +1781,10 @@ mod tests {
             &[("version", VERSION.into())],
         );
         let about = about.replace(['\u{2068}', '\u{2069}'], "");
-        assert_eq!(about, "About Remedy (v2.1.3)");
+        assert_eq!(
+            about,
+            concat!("About Remedy (v", env!("CARGO_PKG_VERSION"), ")")
+        );
     }
 
     #[test]

@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -13,8 +12,7 @@ import (
 )
 
 // ResolveListenModel picks an OpenAI-compatible live model when settings+secret
-// (including xAI OAuth) are ready; otherwise prefers the local vision helper
-// when it is up; otherwise returns an actionable model-unavailable error.
+// (including xAI OAuth) are ready, or an opted-in local RMB host.
 func ResolveListenModel(home string) cognition.Model {
 	return ResolveChatModel(home, "", "", "")
 }
@@ -24,7 +22,7 @@ func ResolveListenModel(home string) cognition.Model {
 // Order:
 //  1. Explicit provider/model/baseURL (session bind) when credentials are ready
 //  2. Global config provider when the bind is missing credentials (or unset)
-//  3. Local vision helper (SmolVLM) when installed and listening
+//  3. Optional RMB host when enabled and listening
 //  4. Explicit setup error; synthetic replies are reserved for fixtures
 func ResolveChatModel(home, provider, model, baseURL string) cognition.Model {
 	return resolveChatModel(home, provider, model, baseURL, "")
@@ -66,9 +64,10 @@ func resolveChatModel(home, provider, model, baseURL, excludeProvider string) co
 		}
 	}
 
-	if m := resolveVisionHelperModel(home, cfg); m != nil {
-		noteVisionUse()
-		return m
+	if !providerExcluded("rmb", exclude) && anyBoolDef(loadRmbJSON(home)["enabled"], false) {
+		if m := rmbChatModel(home, cfg); m != nil {
+			return m
+		}
 	}
 
 	return unavailableModel{}
@@ -127,6 +126,21 @@ func tryLiveModel(home string, cfg ConfigMap, provider, model, baseURL string) c
 	rawModel := strings.TrimSpace(model)
 	rawURL := strings.TrimSpace(baseURL)
 	prov, modelID, urlOut := normalizeLLMSettings(rawProvider, rawModel, rawURL)
+	var rmbWindow int
+	if prov == "rmb" {
+		disk := loadRmbJSON(home)
+		if len(disk) > 0 {
+			state := mergeRmbState(disk)
+			managedURL := anyString(state["base_url"])
+			if rawURL == "" {
+				rawURL = managedURL
+			}
+			if strings.TrimRight(rawURL, "/") == strings.TrimRight(managedURL, "/") {
+				rmbWindow = max(2048, anyInt(state["ctx_size"], rmbDefaultCtx)) /
+					max(1, anyInt(state["parallel"], 1))
+			}
+		}
+	}
 
 	meta, ok := mergedProviderCatalog(cfg)[prov]
 	if !ok {
@@ -189,6 +203,7 @@ func tryLiveModel(home string, cfg ConfigMap, provider, model, baseURL string) c
 		BaseURL: urlOut,
 		APIKey:  firstNonEmpty(key, "unused"),
 		Model:   modelID,
+		NCtx:    rmbWindow,
 		Family:  providers.FamilyFor(prov),
 		Gen:     generationOptionsFor(cfg, prov, modelID),
 		Headers: routeHeaders,
@@ -214,47 +229,4 @@ func openaiEndpointReachable(rawURL string) bool {
 		return false
 	}
 	return visionPortOpen(host, n)
-}
-
-// resolveVisionHelperModel returns an OpenAI-compat client for the local
-// SmolVLM helper when vision is enabled and its llama-server port is open.
-// Tools are left empty — this path is for basic chat when no cloud provider
-// is ready, not full ReAct.
-func resolveVisionHelperModel(home string, cfg ConfigMap) cognition.Model {
-	if cfg == nil {
-		cfg = LoadConfig(home)
-	}
-	vcfg := visionSectionFromConfig(cfg)
-	if !anyBoolDef(vcfg["enabled"], true) {
-		return nil
-	}
-	mid := strings.TrimSpace(anyString(vcfg["model_id"]))
-	if mid == "" {
-		mid = visionDefaultModelID
-	}
-	if !visionInstalled(home, mid) {
-		return nil
-	}
-	host := strings.TrimSpace(anyString(vcfg["host"]))
-	if host == "" {
-		host = visionDefaultHost
-	}
-	port := anyInt(vcfg["port"], visionDefaultPort)
-	if port <= 0 {
-		port = visionDefaultPort
-	}
-	if !visionPortOpen(host, port) {
-		return nil
-	}
-	base := strings.TrimSpace(anyString(vcfg["base_url"]))
-	if base == "" {
-		base = fmt.Sprintf("http://%s:%d/v1", host, port)
-	}
-	// llama-server ignores the model id when one GGUF is loaded; keep a stable
-	// placeholder matching the Python vision decoder.
-	return &providers.OpenAICompat{
-		BaseURL: base,
-		APIKey:  "unused",
-		Model:   "vision-decoder",
-	}
 }
