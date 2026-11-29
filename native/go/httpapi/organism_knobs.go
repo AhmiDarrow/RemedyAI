@@ -94,7 +94,7 @@ var advancedKnobList = []advancedKnob{
 	{"muscle_kv_cache", "auto", "str", 0, 0, "", "Local muscle", "KV cache type for RMB: auto (q8_0), q8_0, f16, bf16, or f8_e4m3.", ""},
 	{"muscle_flash_attn", true, "bool", 0, 0, "", "Local muscle", "Enable flash attention on the RMB llama-server host.", ""},
 	{"muscle_spec", "auto", "str", 0, 0, "", "Local muscle", "Speculative decoding for RMB: auto (MTP if the GGUF has a head, else ngram-mod), draft-mtp, ngram-mod, or off.", ""},
-	{"messenger_join_desktop", true, "bool", 0, 0, "", "Messengers", "A message from an allowed messenger sender joins the conversation open on the desktop, and that conversation's replies are sent to their chat from then on. Turn off if you allow anyone but yourself: each sender then gets a conversation of their own.", ""},
+	{"messenger_join_desktop", false, "bool", 0, 0, "", "Messengers", "Keep each sender in a separate conversation. Turn this on only for a private messenger you use yourself: the sender can continue the open desktop conversation and receive its replies.", ""},
 	{"interop_inbound", false, "bool", 0, 0, "", "Agent interop", "Accept inbound A2A and MCP from other bots. Off by default. Localhost-only unless interop_bind is changed.", "REMEDY_INTEROP_INBOUND"},
 	{"interop_bind", "127.0.0.1", "str", 0, 0, "", "Agent interop", "Where inbound A2A/MCP is accepted: 127.0.0.1 (default), lan, or 0.0.0.0. lan and 0.0.0.0 still require a token.", ""},
 	{"interop_a2a", true, "bool", 0, 0, "", "Agent interop", "Serve the A2A Agent Card and JSON-RPC, and allow outbound A2A to peers.", ""},

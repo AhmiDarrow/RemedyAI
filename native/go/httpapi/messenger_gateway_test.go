@@ -8,6 +8,9 @@ import (
 
 func TestResolveMessengerSessionJoinsFocused(t *testing.T) {
 	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[advanced]\nmessenger_join_desktop = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	dbPath := filepath.Join(home, "memory.db")
 	store, err := openSessionStore(dbPath)
 	if err != nil {
@@ -63,13 +66,8 @@ func TestResolveMessengerSessionCreatesWhenUnfocused(t *testing.T) {
 	}
 }
 
-// With messenger_join_desktop off, a sender gets a conversation of their own
-// and the open desktop conversation is not bound to their chat.
-func TestResolveMessengerSessionKeepsToItselfWhenJoiningIsOff(t *testing.T) {
+func TestResolveMessengerSessionKeepsToItselfByDefault(t *testing.T) {
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[advanced]\nmessenger_join_desktop = false\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	store, err := openSessionStore(filepath.Join(home, "memory.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -91,5 +89,16 @@ func TestResolveMessengerSessionKeepsToItselfWhenJoiningIsOff(t *testing.T) {
 	}
 	if fresh, _, _ := store.Get(desk.ID); fresh.OriginChannel != nil || fresh.ExternalChatID != nil {
 		t.Fatalf("desktop conversation was bound to the chat: %#v", fresh)
+	}
+	// A desktop conversation linked by an older version must stay private, too.
+	if _, err := store.SetMessengerOrigin(desk.ID, "telegram", "43", nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.resolveMessengerSession("telegram", "43", "alex", "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "msg:telegram:43" {
+		t.Fatalf("sender rejoined an old desktop conversation: id=%s", got.ID)
 	}
 }

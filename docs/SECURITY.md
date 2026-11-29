@@ -76,7 +76,7 @@ It starts at `safe` so that nothing of yours is readable from a chat until you d
 
 ### Whether a messenger chat joins the conversation on your PC: `messenger_join_desktop`
 
-On (the default), a message from someone on an allow list joins the conversation you have open on the desktop: they continue it, Remedy answers with its history in mind, and from then on that conversation's replies are also sent to their chat. That is what you want when the only person on the allow list is you. It is not a limit on what Remedy will repeat from that history, so turn it off (Settings, Advanced, Messengers) if anyone else is on an allow list: each sender then gets a conversation of their own and the one on your PC stays where it is.
+Off by default. Each allowed sender gets a separate conversation. An existing link to a desktop conversation stops receiving replies from that conversation when joining is off. Turn joining on in Settings → Advanced → Messengers only for a private messenger you use yourself. While it is on, an allowed sender can join your open desktop conversation, and its replies can be sent to that chat.
 
 ### What other agents may read: `peer_tools`
 
@@ -116,6 +116,7 @@ Default `128`. A request that says it is larger is refused with HTTP 413; one th
 ## Protections with no off switch
 
 - **Remedy's own secrets** (`.remedy/auth`): file tools never open them and searches never walk into them, including when your project folder is your home folder, in full access scope, and through Windows short names and alternate spellings.
+- **Other assistant profiles**: Remedy's built-in file tools skip account-level Codex and Claude profiles, including custom locations configured with `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. To share a chat, choose a text or Markdown export with **Import Session**. Shell commands and external programs still run with their own operating-system permissions.
 - **The local API** listens on `127.0.0.1` only, needs a token, and refuses token requests from other web sites. The RemedyUI desktop checks it is talking to Remedy's own runtime before sending the token; the Tauri desktop does not make that check yet, so a program that takes the API port before Remedy starts could receive the token from it.
 - **Phone**: a new phone can be paired only from this PC or the home network. Removing a phone cuts it off on every path. A phone cannot change the model address, approval mode, access scope, project folder or the safeguards.
 - **Downloads Remedy makes herself** (voice and listening models) are checked against pinned checksums.
@@ -127,7 +128,7 @@ We would rather you read these here than find them out.
 - **No operating-system sandbox.** Remedy's tools run as your user. The write jail and the shell safeguard decide by reading paths and command text. A program that Remedy starts is not confined once it runs.
 - **Full mode trusts the model completely.** A hidden instruction that gets past the model's own judgement can do anything your account can, except the always-approve actions listed above.
 - **Reading is not asked about for you.** In your own turns, read-only tools run without approval in every mode. If Remedy reads a page with a hidden instruction and then reads a private file, the remaining barrier to that file leaving the PC is the fetch safeguard and the approval on sending mail and messages.
-- **Other programs running as you** can read Remedy's files, including her memory database. Memory encryption at rest is a separate setting (`memory_encrypt`).
+- **Other programs running as you** can read Remedy's profile with your account's file permissions. The native runtime stores saved chats and memory in unencrypted SQLite. The legacy `memory_encrypt` option does not encrypt them.
 - **A messenger sender, once you set `messenger_tools` to `all`,** can read whatever Remedy can.
 
 ## Reporting a problem

@@ -17,7 +17,7 @@ import (
 // for file tools. The runtime sets this when the owner chose full, and also
 // when no project folder is selected (a warning plus free reign). Relative
 // paths still resolve against the bound root; absolute paths may land
-// anywhere except auth secrets.
+// anywhere except auth secrets and private assistant profiles.
 func isFullAccessScope(scope string) bool {
 	switch strings.ToLower(strings.TrimSpace(scope)) {
 	case "full", "machine", "all", "unrestricted":
@@ -31,14 +31,61 @@ func isFullAccessScope(scope string) bool {
 // spelling, by sitting under the configured home's auth folder (REMEDY_HOME
 // need not be named .remedy), or by doing either once symlinks are resolved.
 func isSecretAuthPath(abs string) bool {
+	return toolPathProtection(abs, nil) != ""
+}
+
+func toolPathProtection(abs string, profiles []string) string {
 	if isSecretAuthSpelling(abs) || underAuthHome(abs, false) {
-		return true
+		return "an auth secret path"
+	}
+	for _, root := range profiles {
+		if pathWithin(abs, root) {
+			return "a private assistant profile path"
+		}
 	}
 	if !filepath.IsAbs(abs) {
-		return false
+		return ""
 	}
 	target := resolveExistingPrefix(abs)
-	return target != "" && (isSecretAuthSpelling(target) || underAuthHome(target, true))
+	if target == "" {
+		return ""
+	}
+	if isSecretAuthSpelling(target) || underAuthHome(target, true) {
+		return "an auth secret path"
+	}
+	for _, root := range profiles {
+		if pathWithin(target, root) {
+			return "a private assistant profile path"
+		}
+	}
+	return ""
+}
+
+// Only protect account-level profiles. Project-local .claude and .codex
+// directories may hold instructions the owner wants workspace tools to edit.
+func assistantProfileRoots() []string {
+	paths := []string{os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("CODEX_HOME")}
+	if home := userHomeDir(); home != "" {
+		paths = append(paths, filepath.Join(home, ".claude"), filepath.Join(home, ".codex"))
+	}
+	if dir, err := os.UserConfigDir(); err == nil {
+		paths = append(paths, filepath.Join(dir, "Claude"))
+	}
+	var roots []string
+	for _, raw := range paths {
+		if !filepath.IsAbs(raw) {
+			continue
+		}
+		root := filepath.Clean(raw)
+		if filepath.Dir(root) == root {
+			continue
+		}
+		roots = append(roots, root)
+		if real, err := sysres.RealPath(root); err == nil && real != root && filepath.Dir(real) != real {
+			roots = append(roots, real)
+		}
+	}
+	return roots
 }
 
 // underAuthHome reports whether p is inside the tool home's auth folder, as
@@ -133,9 +180,10 @@ func (l located) usesHost() bool { return l.hostAbs != "" }
 
 // boundFS is the session's file jail plus the access scope that can lift it.
 type boundFS struct {
-	root    *os.Root
-	rootAbs string
-	scope   string
+	root     *os.Root
+	rootAbs  string
+	scope    string
+	profiles []string
 }
 
 func openBoundFS(workspaceRoot, scope string) (*boundFS, error) {
@@ -143,7 +191,7 @@ func openBoundFS(workspaceRoot, scope string) (*boundFS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &boundFS{root: root, rootAbs: rootAbs, scope: scope}, nil
+	return &boundFS{root: root, rootAbs: rootAbs, scope: scope, profiles: assistantProfileRoots()}, nil
 }
 
 func (b *boundFS) Close() {
@@ -164,8 +212,8 @@ func (b *boundFS) locateOS(p, home string, osName PathOS) (located, error) {
 	if err == nil {
 		// Inside the bound folder is not enough when that folder is the home
 		// folder (or .remedy itself): the secrets are inside it too.
-		if isSecretAuthPath(filepath.Join(b.rootAbs, rel)) {
-			return located{}, fmt.Errorf("%w: %q is an auth secret path and cannot be opened", ErrInvalidInput, p)
+		if protection := toolPathProtection(filepath.Join(b.rootAbs, rel), b.profiles); protection != "" {
+			return located{}, fmt.Errorf("%w: %q is %s and cannot be opened", ErrInvalidInput, p, protection)
 		}
 		shown := filepath.ToSlash(filepath.Join(b.rootAbs, rel))
 		return located{rel: rel, shown: shown}, nil
@@ -189,8 +237,8 @@ func (b *boundFS) locateOS(p, home string, osName PathOS) (located, error) {
 		}
 		abs = filepath.Clean(abs)
 	}
-	if isSecretAuthPath(abs) {
-		return located{}, fmt.Errorf("%w: %q is an auth secret path and cannot be opened, even with full access", ErrInvalidInput, p)
+	if protection := toolPathProtection(abs, b.profiles); protection != "" {
+		return located{}, fmt.Errorf("%w: %q is %s and cannot be opened, even with full access", ErrInvalidInput, p, protection)
 	}
 	return located{
 		hostAbs: abs,
@@ -305,11 +353,12 @@ func atomicWriteHost(abs string, data []byte) error {
 // was outside the bound folder under access_scope=full (no project, or the
 // owner chose full access).
 func fullScopeNote() string {
-	return "No project folder is selected (or access_scope is full), so file tools have free reign on this machine except auth secrets. Choose a project folder to limit them."
+	return "File tools can reach outside the project with full access. Auth secrets and private assistant profiles stay blocked. Choose a project folder to limit file access."
 }
 
 // walkHost walks a host directory the same way walkBound walks a jailed tree.
 func walkHost(ctx interface{ Err() error }, base, pattern string, visit func(rel, abs string, d fs.DirEntry) error) error {
+	profiles := assistantProfileRoots()
 	err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() {
@@ -326,8 +375,7 @@ func walkHost(ctx interface{ Err() error }, base, pattern string, visit func(rel
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			// A search never looks inside the secrets folder, wherever it started.
-			if isSecretAuthPath(p) {
+			if toolPathProtection(p, profiles) != "" {
 				return fs.SkipDir
 			}
 			if p != base && skipWalkDir(d.Name(), pattern) {

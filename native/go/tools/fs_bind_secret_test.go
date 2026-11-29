@@ -5,8 +5,71 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestFileToolsKeepAssistantProfilesOutOfWorkspaceAndFullAccess(t *testing.T) {
+	base := t.TempDir()
+	profile := filepath.Join(base, "private")
+	project := filepath.Join(base, "project")
+	projectClaude := filepath.Join(project, ".claude")
+	for _, dir := range []string{profile, projectClaude} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const transcript = "test-transcript.jsonl"
+	if err := os.WriteFile(filepath.Join(profile, transcript), []byte("private fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", profile)
+	shared, err := openBoundFS(base, "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shared.Close()
+	full, err := openBoundFS(project, "full")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer full.Close()
+
+	for fs, path := range map[*boundFS]string{
+		shared: filepath.Join("private", transcript),
+		full:   filepath.Join(profile, transcript),
+	} {
+		if _, err := fs.locate(path); err == nil || !strings.Contains(err.Error(), "private assistant profile") {
+			t.Fatalf("file tool allowed assistant data for %s: %v", path, err)
+		}
+	}
+	if _, err := full.locate(".claude/CLAUDE.md"); err != nil {
+		t.Fatalf("project-local Claude instructions must remain available: %v", err)
+	}
+
+	check := func(path string) error {
+		if filepath.Base(path) == transcript {
+			t.Errorf("search found a private transcript: %s", path)
+		}
+		return nil
+	}
+	if err := walkBound(context.Background(), shared.root, ".", "**", func(path string, _ fs.DirEntry) error {
+		return check(path)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := walkHost(context.Background(), base, "**", func(path, _ string, _ fs.DirEntry) error {
+		return check(path)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(profile, filepath.Join(project, "profile-link")); err == nil {
+		if _, err := full.locate("profile-link/" + transcript); err == nil {
+			t.Fatal("a symlink exposed the assistant profile")
+		}
+	}
+}
 
 func TestSecretAuthPathInEverySpellingThatOpensIt(t *testing.T) {
 	for _, p := range []string{

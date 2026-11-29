@@ -58,7 +58,7 @@ func Root() *Command {
 			str("args", "{}", "JSON arguments"), floatf("timeout", "30.0", ""), intf("retries", "0", ""),
 		}, arg("name", "Tool name")),
 	)
-	execCmd := leaf("exec", "Execute a command in the sandbox", cmdExec, []Flag{
+	execCmd := leaf("exec", "Run a local command with safety checks", cmdExec, []Flag{
 		floatf("timeout", "30.0", ""), str("workdir", "", ""), str("shell", "", "Shell to use (pwsh, cmd, bash)"),
 	}, Arg{Name: "cmdline", Rest: true, Help: "Command and arguments to run"})
 	learn := group("learn", "Learning loop operations", true,

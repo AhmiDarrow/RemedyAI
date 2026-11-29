@@ -938,6 +938,7 @@ func relativeTo(base, rel string) string {
 // caller's pattern names one. visit receives slash paths relative to the root.
 func walkBound(ctx context.Context, root *os.Root, base, pattern string, visit func(string, fs.DirEntry) error) error {
 	fsys := root.FS()
+	profiles := assistantProfileRoots()
 	err := fs.WalkDir(fsys, base, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// An unreadable subtree is not a reason to fail the whole search.
@@ -950,8 +951,7 @@ func walkBound(ctx context.Context, root *os.Root, base, pattern string, visit f
 			return ctx.Err()
 		}
 		if d.IsDir() {
-			// A search never looks inside the secrets folder, wherever it started.
-			if isSecretAuthPath(filepath.Join(root.Name(), filepath.FromSlash(p))) {
+			if toolPathProtection(filepath.Join(root.Name(), filepath.FromSlash(p)), profiles) != "" {
 				return fs.SkipDir
 			}
 			if p != base && skipWalkDir(d.Name(), pattern) {

@@ -582,7 +582,7 @@ func TestFileToolsHonorFullAccessScopeOutsideTheRoot(t *testing.T) {
 	if !strings.Contains(content, "hello from outside") {
 		t.Fatalf("full-scope read missed the file: %#v", out)
 	}
-	if !strings.Contains(note, "free reign") {
+	if !strings.Contains(note, "outside the project") {
 		t.Fatalf("full-scope read should warn: %#v", out)
 	}
 	out = mustCall(t, registry, "grep", map[string]any{
@@ -643,6 +643,7 @@ func TestEditForgivesLineEndSpacesAndShowsTheClosestText(t *testing.T) {
 		t.Fatal("an ambiguous loose match must not be applied")
 	}
 }
+
 // A loose (line-end spaces) match is applied where it matched, not at an
 // earlier place where the same bytes sit mid-line.
 func TestEditLooseMatchChangesTheMatchedPlace(t *testing.T) {
