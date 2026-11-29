@@ -10,12 +10,12 @@ $fixtureSession = 'fixture-session'
 $attachment = "attachments/$fixtureSession/fixture.txt"
 $turn = "sessions/$fixtureSession/turns/fixture-turn.jsonl"
 
-function Invoke-FixtureRuntime($runtime, $home, [scriptblock]$check) {
-    $env:REMEDY_HOME = $home
+function Invoke-FixtureRuntime($runtime, $profilePath, [scriptblock]$check) {
+    $env:REMEDY_HOME = $profilePath
     $env:REMEDY_API_AUTH = '1'
     $env:REMEDY_API_KEY = [guid]::NewGuid().ToString('N')
-    $stderr = Join-Path $home 'fixture-runtime.stderr.log'
-    $stdout = Join-Path $home 'fixture-runtime.stdout.log'
+    $stderr = Join-Path $profilePath 'fixture-runtime.stderr.log'
+    $stdout = Join-Path $profilePath 'fixture-runtime.stdout.log'
     $process = Start-Process -FilePath $runtime -ArgumentList @('-serve', '-smoke-fixture', '-listen', '127.0.0.1:0') `
         -RedirectStandardError $stderr -RedirectStandardOutput $stdout -WindowStyle Hidden -PassThru
     try {
