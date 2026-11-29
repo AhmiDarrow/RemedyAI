@@ -473,16 +473,6 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ./packaging/package-windows.ps1 -Jobs 4
 
-      - name: Verify Windows upgrade from v0.70.5
-        shell: pwsh
-        env:
-          REMEDY_RELEASE_VERSION: ${{ needs.verify.outputs.version }}
-        run: |
-          $installers = @(Get-ChildItem 'desktop/remedyui/target/packaging/Remedy.Desktop_*_x64-setup.exe')
-          if ($installers.Count -ne 1) { throw 'Expected one staged Windows installer' }
-          python scripts/smoke_windows_legacy_upgrade.py --installer $installers[0].FullName --expected-version $env:REMEDY_RELEASE_VERSION
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: A signing key must give a signature
         shell: bash
         env:
@@ -510,6 +500,18 @@ jobs:
           path: desktop/remedyui/target/packaging/Remedy.Desktop_*_x64-setup.exe.sig
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Verify Windows upgrade from v0.70.5
+        shell: pwsh
+        env:
+          REMEDY_RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          $installers = @(Get-ChildItem 'desktop/remedyui/target/packaging/Remedy.Desktop_*_x64-setup.exe')
+          if ($installers.Count -ne 1) { throw 'Expected one staged Windows installer' }
+          $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'desktop/remedyui/target' }
+          $desktopHash = (Get-FileHash -LiteralPath (Join-Path $target 'release/remedy-desktop.exe') -Algorithm SHA256).Hash
+          python scripts/smoke_windows_legacy_upgrade.py --installer $installers[0].FullName --expected-version $env:REMEDY_RELEASE_VERSION --expected-desktop-sha256 $desktopHash
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   build-runtime-linux:
     needs: verify

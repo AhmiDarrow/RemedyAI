@@ -228,6 +228,7 @@ Section Install
 
   ; Running copies are closed first, so nothing below is locked.
   !insertmacro NSIS_HOOK_PREINSTALL
+  SetOutPath "$INSTDIR"
   Call RemoveStaleFiles
 
   ; Installed name stays "Remedy Desktop.exe" even when the cargo bin is remedy-desktop.exe.

@@ -63,13 +63,16 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(content, "sha256").hexdigest()
 
 
-def extract_desktop_hash(archive: Path, dest: Path) -> str:
+def extract_legacy_desktop_hash(archive: Path, dest: Path) -> str:
     subprocess.run(
         ["7z", "x", "-y", f"-o{dest}", str(archive), DESKTOP],
         check=True, capture_output=True, timeout=60,
         creationflags=CREATE_NO_WINDOW,
     )
-    return sha256(dest / DESKTOP)
+    desktop = dest / DESKTOP
+    if not desktop.is_file():
+        raise RuntimeError(f"The published legacy installer is missing {DESKTOP}.")
+    return sha256(desktop)
 
 
 def nsis(executable: Path, flags: list[str], final_argument: str) -> None:
@@ -129,7 +132,7 @@ def api_object(
     return result
 
 
-def smoke(installer: Path, version: str, root: Path) -> None:
+def smoke(installer: Path, version: str, expected_desktop: str, root: Path) -> None:
     legacy = root / LEGACY_NAME
     with urllib.request.urlopen(LEGACY_DOWNLOAD, timeout=60) as source, legacy.open("wb") as dest:
         shutil.copyfileobj(source, dest)
@@ -142,13 +145,13 @@ def smoke(installer: Path, version: str, root: Path) -> None:
     token = uuid.uuid4().hex
     title = "Legacy upgrade fixture session"
     message = "This fixture message should survive the Windows upgrade."
-    original_desktop = extract_desktop_hash(legacy, root / "old-extracted")
-    expected_desktop = extract_desktop_hash(installer, root / "new-extracted")
+    original_desktop = extract_legacy_desktop_hash(legacy, root / "old-extracted")
     if original_desktop == expected_desktop:
         raise RuntimeError("Staged desktop unexpectedly matches the old installer.")
 
     upgraded = False
     try:
+        print(f"Installing published v{LEGACY_VERSION} in a runner fixture.", flush=True)
         nsis(legacy, ["/S", "/NOAUTOLAUNCH"], f"/D={install}")
         if original_desktop != sha256(install / DESKTOP):
             raise RuntimeError("The legacy installed desktop differs from its published payload.")
@@ -162,6 +165,7 @@ def smoke(installer: Path, version: str, root: Path) -> None:
                 raise RuntimeError("The legacy runtime could not persist the fixture message.")
 
         # Exact flags, order and install-directory encoding used by v0.70.5.
+        print(f"Upgrading the fixture to v{version} using the legacy updater flags.", flush=True)
         nsis(installer, ["/S", "/NCRC", "/UPDATE", "/NOAUTOLAUNCH"], f"/D={install}")
         upgraded = True
         if expected_desktop != sha256(install / DESKTOP):
@@ -183,14 +187,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--installer", type=Path, required=True)
     parser.add_argument("--expected-version", required=True)
+    parser.add_argument("--expected-desktop-sha256", required=True)
     args = parser.parse_args()
     runner_temp = require_disposable_runner()
     version = args.expected_version.removeprefix("v")
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?", version):
         parser.error("expected a release version")
+    expected_desktop = args.expected_desktop_sha256.lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_desktop):
+        parser.error("expected the SHA-256 of the desktop binary passed to the packager")
     installer = args.installer.resolve(strict=True)
+    print(f"Expected desktop SHA-256 from packaging input is {expected_desktop}.", flush=True)
     with tempfile.TemporaryDirectory(prefix="remedy-legacy-upgrade-", dir=runner_temp) as temp:
-        smoke(installer, version, Path(temp))
+        smoke(installer, version, expected_desktop, Path(temp))
 
 
 if __name__ == "__main__":
