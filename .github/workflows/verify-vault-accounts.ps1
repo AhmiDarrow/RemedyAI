@@ -245,9 +245,9 @@ try {
     'fixture attachment' | Set-Content -LiteralPath (Join-Path $source $attachment)
     $turnRecord | Set-Content -LiteralPath (Join-Path $source $turn)
     & $runtime --home $source memory add 'Migration fixture' 'ultramarine cross-account fixture'
-    Invoke-FixtureRuntime $runtime $source {
+    $legacySession = Invoke-FixtureRuntime $runtime $source {
         param($url, $headers)
-        $null = Invoke-RestMethod "$url/api/sessions" -Headers $headers -Method Post -ContentType 'application/json' `
+        Invoke-RestMethod "$url/api/sessions" -Headers $headers -Method Post -ContentType 'application/json' `
             -Body '{"title":"Cross-account session fixture"}'
     }
     $phrase | & $runtime --home $source memory backup-profile $archive
@@ -316,7 +316,7 @@ try {
     Invoke-FixtureRuntime $runtime $recoveryRoot {
         param($url, $headers)
         $listing = Invoke-RestMethod "$url/api/sessions" -Headers $headers
-        $original = $listing.sessions | Where-Object { $_.title -eq 'Cross-account session fixture' } | Select-Object -First 1
+        $original = $listing.sessions | Where-Object { $_.id -eq $legacySession.id } | Select-Object -First 1
         if (!$original -or !($listing.sessions | Where-Object { $_.id -eq $protectedID })) {
             throw 'The exported backup did not preserve both the original and new session.'
         }
