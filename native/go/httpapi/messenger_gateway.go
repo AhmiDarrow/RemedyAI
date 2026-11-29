@@ -276,11 +276,13 @@ func (s *Server) resolveMessengerSession(channel, chatID, username, firstMessage
 	if s.sessions == nil {
 		return ChatSession{}, fmt.Errorf("no session store")
 	}
-	// Endless desktop session: join the focused tab instead of spawning msg:… parallel.
-	if attached, ok, err := s.attachMessengerToFocused(channel, chatID, username); err != nil {
-		return ChatSession{}, err
-	} else if ok {
-		return attached, nil
+	joinDesktop := s.messengerJoinsDesktop()
+	if joinDesktop {
+		if attached, ok, err := s.attachMessengerToFocused(channel, chatID, username); err != nil {
+			return ChatSession{}, err
+		} else if ok {
+			return attached, nil
+		}
 	}
 	sid := gateway.ExternalSessionID(channel, chatID, "")
 	if existing, ok, err := s.sessions.Get(sid); err != nil {
@@ -293,10 +295,12 @@ func (s *Server) resolveMessengerSession(channel, chatID, username, firstMessage
 		}
 		return existing, nil
 	}
-	if byExt, ok, err := s.sessions.FindByOrigin(channel, chatID); err != nil {
-		return ChatSession{}, err
-	} else if ok {
-		return byExt, nil
+	if joinDesktop {
+		if byExt, ok, err := s.sessions.FindByOrigin(channel, chatID); err != nil {
+			return ChatSession{}, err
+		} else if ok {
+			return byExt, nil
+		}
 	}
 	title := gateway.HeuristicSessionTitle(gateway.ChannelKind(channel), username, "", firstMessage)
 	oc := channel
@@ -326,13 +330,12 @@ func trimUser(username string) *string {
 	return &u
 }
 
-// attachMessengerToFocused mirrors Python session_bridge._attach_to_focused_session.
+func (s *Server) messengerJoinsDesktop() bool {
+	return coerceBool(resolveAdvanced(advancedByKey()["messenger_join_desktop"], LoadConfig(s.homeDir)), false)
+}
+
+// attachMessengerToFocused is called only when the owner opted into joining.
 func (s *Server) attachMessengerToFocused(channel, chatID, username string) (ChatSession, bool, error) {
-	// The owner's choice (messenger_join_desktop): joining shows the sender the
-	// open conversation's history and mirrors its replies to their chat.
-	if !coerceBool(resolveAdvanced(advancedByKey()["messenger_join_desktop"], LoadConfig(s.homeDir)), true) {
-		return ChatSession{}, false, nil
-	}
 	focused := strings.TrimSpace(s.FocusedSessionID())
 	if focused == "" || strings.HasPrefix(focused, "msg:") {
 		return ChatSession{}, false, nil
@@ -386,6 +389,10 @@ func (s *Server) mirrorDesktopReply(sess ChatSession, text string) {
 	ch := strings.TrimSpace(*sess.OriginChannel)
 	target := strings.TrimSpace(*sess.ExternalChatID)
 	if ch == "" || target == "" {
+		return
+	}
+	// Existing links to private desktop chats stop mirroring when joining is off.
+	if sess.ID != gateway.ExternalSessionID(ch, target, "") && !s.messengerJoinsDesktop() {
 		return
 	}
 	gateway.MirrorOutbound(context.Background(), s.messengerGW, ch, target, text)

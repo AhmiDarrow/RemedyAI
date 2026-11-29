@@ -193,6 +193,9 @@ func (s *Server) applySettingsUpdate(updates map[string]any) (map[string]any, er
 	if len(clean) == 0 {
 		return nil, settingsValueError{msg: "no recognized settings keys in patch"}
 	}
+	if value, ok := clean["memory_encrypt"]; ok && coerceBool(value, false) {
+		return nil, settingsValueError{msg: "this build cannot encrypt saved memory or chats"}
+	}
 
 	InvalidateConfigCache()
 	home := ResolveHomeDir(s.homeDir)
@@ -825,7 +828,8 @@ func (s *Server) settingsPayload() map[string]any {
 		"retention_computer_shot_days": cfgInt(cfg, "retention_computer_shot_days", 14),
 		"retention_undo_days":          cfgInt(cfg, "retention_undo_days", 30),
 		"retention_log_days":           cfgInt(cfg, "retention_log_days", 30),
-		"memory_encrypt":               cfgBool(cfg, "memory_encrypt", false),
+		"memory_encrypt":               false,
+		"memory_encrypt_available":     false,
 		"allow_skill_creation":         cfgBool(cfg, "allow_skill_creation", true),
 		"shell_in_auto":                loadToolGuards(cfg).Shell,
 		"web_fetch_guard":              loadToolGuards(cfg).WebFetch,
@@ -854,7 +858,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"vision_enabled":               visionEnabled,
 		"vision_model_id":              visionModelID,
 		"vision_force_decode":          visionForce,
-		"assistant": publicAssistant(cfg),
+		"assistant":                    publicAssistant(cfg),
 	}
 	out["advanced"] = advancedTable(cfg)
 	out["advanced_schema"] = advancedSchema()

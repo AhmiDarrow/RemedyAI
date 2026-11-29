@@ -26,6 +26,29 @@ func cliTestHome(t *testing.T) string {
 	return home
 }
 
+func TestMemoryEncryptionReportsEffectiveSupport(t *testing.T) {
+	home := cliTestHome(t)
+	path := DefaultConfigPath(home)
+	if err := os.WriteFile(path, []byte("memory_encrypt = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := CLISettingsSnapshot(home, "")
+	if snapshot["memory_encrypt"] != false || snapshot["memory_encrypt_available"] != false {
+		t.Fatalf("legacy request appeared as active encryption: %v / %v",
+			snapshot["memory_encrypt"], snapshot["memory_encrypt_available"])
+	}
+	_, err := CLIApplySettings(home, map[string]any{"memory_encrypt": true, "agent_gender": "neutral"})
+	if !errors.Is(err, ErrSettingsRejected) || !strings.Contains(err.Error(), "cannot encrypt") {
+		t.Fatalf("enabling unavailable encryption returned %v", err)
+	}
+	if strings.Contains(cliConfigText(t, home), "agent_gender") {
+		t.Fatal("a rejected encryption patch saved unrelated settings")
+	}
+	if _, err := CLIApplySettings(home, map[string]any{"memory_encrypt": false}); err != nil {
+		t.Fatalf("clearing the legacy setting failed: %v", err)
+	}
+}
+
 func cliConfigText(t *testing.T, home string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(home, "config.toml"))

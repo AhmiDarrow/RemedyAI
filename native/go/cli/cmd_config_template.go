@@ -116,7 +116,7 @@ claimidx_public_ledger = false
 # retention_computer_shot_days = 14
 # retention_undo_days = 30
 # retention_log_days = 30
-# memory_encrypt = false       # SQLCipher when a cipher-linked sqlite is installed
+# Saved memory and chats use unencrypted SQLite in this build.
 
 # Organism / token-budget knobs (Settings → Advanced; omit to keep defaults).
 # Also: REMEDY_NO_VOICE_EVOLUTION=1, REMEDY_REACT_MAX_RESULT_CHARS, and
