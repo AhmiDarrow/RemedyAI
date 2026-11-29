@@ -29,7 +29,7 @@ jobs:
           cache: false
       - name: Verify encrypted recovery
         working-directory: native/go
-        run: go test -race -count=1 ./httpapi ./cli -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive'
+        run: go test -count=1 ./httpapi ./cli ./servelock -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive|TestLock'
       - name: Restore as a separate Windows user
         shell: pwsh
         run: ./.github/workflows/verify-vault-accounts.ps1

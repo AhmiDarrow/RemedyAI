@@ -30,7 +30,9 @@ func profileArchivePath(name string) (string, bool) {
 	}
 	parts := strings.Split(name, "/")
 	switch {
-	case name == "memory.db":
+	case name == "memory.db" || name == "cas/eternal.db" || name == "facts.jsonl":
+		return local, true
+	case len(parts) == 2 && parts[0] == "partner_state" && strings.HasSuffix(parts[1], ".json"):
 		return local, true
 	case len(parts) == 3 && parts[0] == "attachments":
 		return local, true
@@ -65,29 +67,6 @@ func BackupProfileArchive(ctx context.Context, home, destination, passphrase str
 		return fmt.Errorf("cannot lock profile for backup: %s", detail)
 	}
 	defer lock.Release()
-	for _, name := range []string{"memory.db", "memory.db-wal", "memory.db-shm", "memory.db-journal"} {
-		info, err := root.Lstat(name)
-		if name != "memory.db" && errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("profile database entry %q must be a regular file", name)
-		}
-	}
-	db, err := sql.Open("sqlite", recoverySQLiteURL(filepath.Join(home, "memory.db"), false))
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	snapshot, err := (&CLIStore{db: db}).encryptedBackupSnapshot(ctx)
-	defer clear(snapshot)
-	if err != nil {
-		return err
-	}
-
 	file, err := createRecoveryFile(filepath.Dir(destination))
 	if err != nil {
 		return err
@@ -102,19 +81,42 @@ func BackupProfileArchive(ctx context.Context, home, destination, passphrase str
 	if err := writeProfileEntry(archive, profileArchiveFormat, 0, strings.NewReader("")); err != nil {
 		return err
 	}
-	if err := writeProfileEntry(archive, "memory.db", int64(len(snapshot)), bytes.NewReader(snapshot)); err != nil {
-		return err
+	bytesLeft, filesLeft := maxProfileArchiveBytes, maxProfileArchiveFiles
+	for _, name := range []string{"memory.db", "cas/eternal.db"} {
+		local := filepath.FromSlash(name)
+		if name != "memory.db" {
+			info, err := root.Lstat(filepath.Dir(local))
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("profile entry %q must be a directory", filepath.Dir(local))
+			}
+			if _, err := root.Lstat(local); errors.Is(err, os.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return err
+			}
+		}
+		size, err := writeProfileDatabase(ctx, archive, root, home, name)
+		if err != nil {
+			return err
+		}
+		bytesLeft -= size
+		filesLeft--
 	}
-	bytesLeft, filesLeft := maxProfileArchiveBytes-int64(len(snapshot)), maxProfileArchiveFiles-1
-	for _, top := range []string{"attachments", "sessions"} {
+	for _, top := range []string{"attachments", "sessions", "partner_state", "facts.jsonl"} {
 		info, err := root.Lstat(top)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
 			return err
 		}
-		if !info.IsDir() {
-			return fmt.Errorf("profile entry %q must be a directory", top)
+		if (top == "facts.jsonl" && !info.Mode().IsRegular()) || (top != "facts.jsonl" && !info.IsDir()) {
+			return fmt.Errorf("unsupported profile entry %q", top)
 		}
 		err = fs.WalkDir(root.FS(), top, func(name string, entry fs.DirEntry, err error) error {
 			if err != nil {
@@ -129,6 +131,14 @@ func BackupProfileArchive(ctx context.Context, home, destination, passphrase str
 					return fs.SkipDir
 				}
 				return nil
+			}
+			if top == "partner_state" && len(parts) >= 2 {
+				if entry.IsDir() {
+					return fs.SkipDir
+				}
+				if !strings.HasSuffix(parts[1], ".json") {
+					return nil
+				}
 			}
 			if entry.IsDir() {
 				return nil
@@ -168,6 +178,34 @@ func BackupProfileArchive(ctx context.Context, home, destination, passphrase str
 		return err
 	}
 	return publishRecoveryFile(file.Name(), destination)
+}
+
+func writeProfileDatabase(ctx context.Context, archive *tar.Writer, root *os.Root, home, name string) (int64, error) {
+	local := filepath.FromSlash(name)
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		info, err := root.Lstat(local + suffix)
+		if suffix != "" && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if !info.Mode().IsRegular() {
+			return 0, fmt.Errorf("profile database entry %q must be a regular file", name+suffix)
+		}
+	}
+	db, err := sql.Open("sqlite", recoverySQLiteURL(filepath.Join(home, local), false))
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	snapshot, err := (&CLIStore{db: db}).encryptedBackupSnapshot(ctx)
+	defer clear(snapshot)
+	if err != nil {
+		return 0, err
+	}
+	size := int64(len(snapshot))
+	return size, writeProfileEntry(archive, name, size, bytes.NewReader(snapshot))
 }
 
 func writeProfileEntry(archive *tar.Writer, name string, size int64, input io.Reader) error {
@@ -224,8 +262,14 @@ func RecoverProfileArchive(ctx context.Context, source, destination, passphrase 
 	if tail != 0 {
 		return errors.New("unexpected data after the profile archive")
 	}
-	if err := verifyRecoveredSQLite(filepath.Join(staging, "memory.db")); err != nil {
-		return err
+	for _, name := range []string{"memory.db", "cas/eternal.db"} {
+		path := filepath.Join(staging, filepath.FromSlash(name))
+		if _, err := os.Lstat(path); name != "memory.db" && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err := verifyRecoveredSQLite(path); err != nil {
+			return err
+		}
 	}
 	return publishRecoveryDirectory(staging, destination)
 }
@@ -258,12 +302,10 @@ func extractProfileArchive(ctx context.Context, archive *tar.Reader, staging str
 		}
 		bytesLeft -= header.Size
 		filesLeft--
-		if header.Name == "memory.db" {
-			if header.Size > maxEncryptedSnapshot {
-				return errors.New("profile database exceeds the snapshot limit")
-			}
-			foundDatabase = true
+		if (header.Name == "memory.db" || header.Name == "cas/eternal.db") && header.Size > maxEncryptedSnapshot {
+			return errors.New("profile database exceeds the snapshot limit")
 		}
+		foundDatabase = foundDatabase || header.Name == "memory.db"
 		if err := root.MkdirAll(filepath.Dir(local), 0o700); err != nil {
 			return err
 		}

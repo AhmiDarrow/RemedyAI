@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -72,6 +73,26 @@ func TestProfileArchiveRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	casPath := filepath.Join(home, "cas", "eternal.db")
+	if err := os.Mkdir(filepath.Dir(casPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cas, err := sql.Open("sqlite", casPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cas.Close()
+	if _, err := cas.Exec("PRAGMA journal_mode=WAL; CREATE TABLE objects (id TEXT PRIMARY KEY, content TEXT); INSERT INTO objects VALUES ('legacy', 'legacy fact')"); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join("partner_state", "chapter.json")
+	if err := os.Mkdir(filepath.Join(home, "partner_state"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, state), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	ctx := context.Background()
 	archive := filepath.Join(root, "backup.age")
 	const passphrase = "disposable profile fixture"
@@ -110,11 +131,20 @@ func TestProfileArchiveRoundTrip(t *testing.T) {
 	if err := recovered.db.QueryRow("SELECT content FROM chat_messages WHERE id = ? AND session_id = ?", message.ID, session.ID).Scan(&content); err != nil || content != messageText {
 		t.Fatalf("message was not restored: %q %v", content, err)
 	}
+	recoveredCAS, err := sql.Open("sqlite", recoverySQLiteURL(filepath.Join(restored, "cas", "eternal.db"), true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recoveredCAS.Close()
+	if err := recoveredCAS.QueryRow("SELECT content FROM objects WHERE id = 'legacy'").Scan(&content); err != nil || content != "legacy fact" {
+		t.Fatalf("legacy memory was not restored: %q %v", content, err)
+	}
 	gotAttachment, notFound, err := resolveAttachmentFile(session.ID, "note.txt", restored)
 	if err != nil || notFound {
 		t.Fatalf("restored attachment is unavailable: %v", err)
 	}
 	for source, output := range map[string]string{
+		filepath.Join(home, state):                                                filepath.Join(restored, state),
 		attachment["path"].(string):                                               gotAttachment,
 		turnLogPath(home, session.ID, requestID):                                  turnLogPath(restored, session.ID, requestID),
 		filepath.Join(turnsDir(home, session.ID), filepath.FromSlash(image.Path)): filepath.Join(turnsDir(restored, session.ID), filepath.FromSlash(image.Path)),
