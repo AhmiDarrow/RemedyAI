@@ -1,0 +1,182 @@
+// Command remedy-vault hosts the separately authenticated profile reader.
+// It is built separately from the desktop runtime.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/httpapi"
+	"github.com/AhmiDarrow/RemedyAI/native/go/livevault"
+)
+
+const verifierName = ".vault-unlock-verifier.json"
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) >= 4 && args[0] == "read" {
+		return readProfile(args[1], args[2], args[3:], os.Stdin, os.Stdout)
+	}
+	if len(args) < 2 || !filepath.IsAbs(args[1]) {
+		return usageError()
+	}
+	home := args[1]
+	verifierPath := filepath.Join(home, verifierName)
+	switch args[0] {
+	case "enroll":
+		if len(args) != 2 {
+			return usageError()
+		}
+		return enroll(verifierPath, os.Stdin)
+	case "serve":
+		if len(args) != 5 {
+			return usageError()
+		}
+		if err := httpapi.ValidateListenAddr(args[2]); err != nil {
+			return err
+		}
+		return serve(home, verifierPath, args[2], args[3], args[4])
+	default:
+		return usageError()
+	}
+}
+
+func usageError() error {
+	return errors.New("usage: remedy-vault enroll <private-profile> (passphrase on standard input) or remedy-vault serve <private-profile> <loopback-address> <tls-cert> <tls-key> or remedy-vault read <https-origin> <trusted-cert> <route>...")
+}
+
+func enroll(path string, input io.Reader) error {
+	secret, err := readSecret(input)
+	defer clear(secret)
+	if err != nil {
+		return err
+	}
+	v, err := livevault.NewVerifier(secret)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	writeErr := json.NewEncoder(f).Encode(v)
+	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
+}
+
+func readSecret(input io.Reader) ([]byte, error) {
+	line, err := bufio.NewReaderSize(input, 1027).ReadSlice('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		clear(line)
+		return nil, errors.New("read bounded vault passphrase from standard input")
+	}
+	return bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r")), nil
+}
+
+func readProfile(origin, certPath string, routes []string, input io.Reader, output io.Writer) error {
+	cert, err := os.ReadFile(certPath)
+	if err != nil {
+		return err
+	}
+	client, err := livevault.NewClient(origin, cert)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	secret, err := readSecret(input)
+	defer clear(secret)
+	if err != nil {
+		return err
+	}
+	token, err := client.Unlock(ctx, secret)
+	clear(secret)
+	if err != nil {
+		return err
+	}
+	readErr := readRoutes(ctx, client, token, routes, output)
+	lockCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	return errors.Join(readErr, client.Lock(lockCtx, token))
+}
+
+func readRoutes(ctx context.Context, client *livevault.Client, token string, routes []string, output io.Writer) error {
+	for _, route := range routes {
+		resp, err := client.Get(ctx, route, token)
+		if err != nil {
+			return err
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return fmt.Errorf("vault read returned HTTP %d", resp.StatusCode)
+		}
+		_, copyErr := io.Copy(output, resp.Body)
+		if err := errors.Join(copyErr, resp.Body.Close()); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintln(output); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func serve(home, verifierPath, addr, certPath, keyPath string) error {
+	credentials, err := os.Open(verifierPath)
+	if err != nil {
+		return err
+	}
+	var verifier livevault.Verifier
+	decodeErr := json.NewDecoder(io.LimitReader(credentials, 16<<10)).Decode(&verifier)
+	if err := errors.Join(decodeErr, credentials.Close()); err != nil {
+		return err
+	}
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		return err
+	}
+	data, closeData, err := httpapi.OpenVaultProfileReader(home)
+	if err != nil {
+		return err
+	}
+	defer closeData()
+	gate, err := livevault.NewGate(verifier, data)
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	server := &http.Server{
+		Handler:           gate,
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}},
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      45 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+	fmt.Fprintf(os.Stderr, "remedy-vault listening on https://%s\n", ln.Addr())
+	return server.ServeTLS(ln, "", "")
+}

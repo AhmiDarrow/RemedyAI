@@ -1,0 +1,173 @@
+// Package livevault authorizes local clients to a data-only profile broker.
+package livevault
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/argon2"
+)
+
+const (
+	maxPassphraseBytes = 1024
+	leaseDuration      = 15 * time.Minute
+	attemptInterval    = time.Second
+)
+
+// Verifier belongs in the broker's private directory. It never contains the
+// original unlock passphrase. Parameters are fixed for this schema version.
+type Verifier struct {
+	Version int      `json:"version"`
+	Salt    [16]byte `json:"salt"`
+	Hash    [32]byte `json:"hash"`
+}
+
+func NewVerifier(passphrase []byte) (Verifier, error) {
+	if !validPassphrase(passphrase) {
+		return Verifier{}, errors.New("vault passphrase must have at least 16 characters and no more than 1024 bytes")
+	}
+	v := Verifier{Version: 1}
+	rand.Read(v.Salt[:])
+	derived := derive(passphrase, v.Salt[:])
+	copy(v.Hash[:], derived)
+	clear(derived)
+	return v, nil
+}
+
+func validPassphrase(phrase []byte) bool {
+	return len(phrase) <= maxPassphraseBytes && utf8.Valid(phrase) && utf8.RuneCount(phrase) >= 16
+}
+
+func derive(phrase, salt []byte) []byte {
+	return argon2.IDKey(phrase, salt, 3, 64*1024, 4, 32)
+}
+
+type Gate struct {
+	data     http.Handler
+	verifier Verifier
+	now      func() time.Time
+
+	// Unlock attempts are global and limited before expensive derivation.
+	attemptMu   sync.Mutex
+	nextAttempt time.Time
+
+	// A lock or replacement of a lease takes effect after any authorized data
+	// operations that already acquired the lease finish.
+	leaseMu sync.RWMutex
+	lease   [32]byte
+	expires time.Time
+}
+
+func NewGate(verifier Verifier, data http.Handler) (*Gate, error) {
+	if verifier.Version != 1 || verifier.Salt == [16]byte{} || verifier.Hash == [32]byte{} || data == nil {
+		return nil, errors.New("invalid vault verifier or data handler")
+	}
+	return &Gate{data: data, verifier: verifier, now: time.Now}, nil
+}
+
+func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// No plain HTTP, CORS, or browser-origin requests reach the unlock or data
+	// handlers. The client must authenticate the TLS endpoint independently.
+	if r.TLS == nil || r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" {
+		http.Error(w, "vault requires a trusted local client over TLS", http.StatusForbidden)
+		return
+	}
+	switch r.URL.Path {
+	case "/v1/unlock":
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		g.unlock(w, r)
+	case "/v1/lock":
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		g.leaseMu.Lock()
+		defer g.leaseMu.Unlock()
+		if !g.authorized(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		g.lease = [32]byte{}
+		g.expires = time.Time{}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		g.leaseMu.RLock()
+		defer g.leaseMu.RUnlock()
+		if !g.authorized(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		g.data.ServeHTTP(w, r)
+	}
+}
+
+func (g *Gate) unlock(w http.ResponseWriter, r *http.Request) {
+	// A text payload avoids decoding a passphrase into multiple immutable
+	// strings. It is bounded even when a peer sends chunked input.
+	if r.Header.Get("Content-Type") != "application/octet-stream" {
+		w.WriteHeader(http.StatusUnsupportedMediaType)
+		return
+	}
+	if !g.attemptMu.TryLock() {
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	defer g.attemptMu.Unlock()
+	if g.now().Before(g.nextAttempt) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	g.nextAttempt = g.now().Add(attemptInterval)
+	phrase, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPassphraseBytes))
+	defer clear(phrase)
+	if err != nil || !validPassphrase(phrase) {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	actual := derive(phrase, g.verifier.Salt[:])
+	defer clear(actual)
+	if subtle.ConstantTimeCompare(actual, g.verifier.Hash[:]) != 1 {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if r.Context().Err() != nil {
+		return
+	}
+	var secret [32]byte
+	rand.Read(secret[:])
+	token := hex.EncodeToString(secret[:])
+	clear(secret[:])
+	g.leaseMu.Lock()
+	defer g.leaseMu.Unlock()
+	g.lease = sha256.Sum256([]byte(token))
+	g.expires = g.now().Add(leaseDuration)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Token     string    `json:"token"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}{Token: token, ExpiresAt: g.expires})
+}
+
+func (g *Gate) authorized(r *http.Request) bool {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || len(token) != 64 || !g.now().Before(g.expires) {
+		return false
+	}
+	sum := sha256.Sum256([]byte(token))
+	return subtle.ConstantTimeCompare(sum[:], g.lease[:]) == 1
+}

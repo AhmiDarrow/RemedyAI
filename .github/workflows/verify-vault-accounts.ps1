@@ -6,6 +6,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $phrase = 'disposable fixture archive passphrase'
+$unlockPhrase = 'distinct fixture vault unlock phrase'
+$turnRecord = '{"t":"status","seq":1,"text":"fixture turn evidence"}'
 $fixtureSession = 'fixture-session'
 $attachment = "attachments/$fixtureSession/fixture.txt"
 $turn = "sessions/$fixtureSession/turns/fixture-turn.jsonl"
@@ -44,10 +46,75 @@ function Invoke-FixtureRuntime($runtime, $profilePath, [scriptblock]$check) {
     }
 }
 
+function Start-FixtureVault($vault, $profilePath, $fixture, $unlockPhrase) {
+    $certPath = Join-Path $fixture 'output/vault-public.pem'
+    $keyPath = Join-Path $profilePath 'fixture-private.pem'
+    $rsa = [Security.Cryptography.RSA]::Create(2048)
+    try {
+        $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new(
+            'CN=Remedy fixture',
+            $rsa,
+            [Security.Cryptography.HashAlgorithmName]::SHA256,
+            [Security.Cryptography.RSASignaturePadding]::Pkcs1
+        )
+        $san = [Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
+        $san.AddIpAddress([Net.IPAddress]::Loopback)
+        $request.CertificateExtensions.Add($san.Build())
+        $now = [DateTimeOffset]::UtcNow
+        $cert = $request.CreateSelfSigned($now.AddMinutes(-5), $now.AddDays(1))
+        $cert.ExportCertificatePem() | Set-Content -LiteralPath $certPath
+        $rsa.ExportPkcs8PrivateKeyPem() | Set-Content -LiteralPath $keyPath
+    } finally {
+        $rsa.Dispose()
+    }
+    $unlockPhrase | & $vault enroll $profilePath
+    $stderr = Join-Path $profilePath 'vault.stderr.log'
+    $process = Start-Process -FilePath $vault `
+        -ArgumentList @('serve', $profilePath, '127.0.0.1:0', $certPath, $keyPath) `
+        -RedirectStandardError $stderr -WindowStyle Hidden -PassThru
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            $bound = Select-String -LiteralPath $stderr -Pattern 'remedy-vault listening on (https://127\.0\.0\.1:\d+)' | Select-Object -First 1
+            if ($bound) {
+                break
+            }
+            if ($process.HasExited) {
+                throw "Fixture vault exited before binding (exit $($process.ExitCode))."
+            }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (!$bound) {
+            throw 'Fixture vault did not bind within 30 seconds.'
+        }
+        $signal = Join-Path $fixture 'output/vault.address'
+        $pending = "$signal.partial"
+        $bound.Matches[0].Groups[1].Value | Set-Content -LiteralPath $pending
+        Move-Item -LiteralPath $pending -Destination $signal
+        $stop = Join-Path $fixture 'vault.stop'
+        $deadline = [DateTime]::UtcNow.AddMinutes(3)
+        while (!(Test-Path -LiteralPath $stop) -and [DateTime]::UtcNow -lt $deadline) {
+            if ($process.HasExited) {
+                throw "Fixture vault exited during verification (exit $($process.ExitCode))."
+            }
+            Start-Sleep -Milliseconds 250
+        }
+        if (!(Test-Path -LiteralPath $stop)) {
+            throw 'Timed out waiting for the cross-account vault probe.'
+        }
+    } finally {
+        if (!$process.HasExited) {
+            Stop-Process -InputObject $process
+            $process.WaitForExit()
+        }
+    }
+}
+
 if ($Mode -ne 'Run') {
     $fixture = $PSScriptRoot
     $runtime = Join-Path $fixture 'remedy-runtime.exe'
     $restored = Join-Path $fixture 'output/restored'
+    $vault = Join-Path $fixture 'remedy-vault.exe'
     $paths = @('memory.db', $attachment, $turn)
     if ($Mode -eq 'Restore') {
         $phrase | & $runtime --home (Join-Path $fixture 'output/cli') memory recover-profile (Join-Path $fixture 'backup.age') $restored
@@ -56,7 +123,7 @@ if ($Mode -ne 'Run') {
             throw 'Recovered memory is missing from search.'
         }
         if ((Get-Content -Raw -LiteralPath (Join-Path $restored $attachment)).Trim() -ne 'fixture attachment' -or
-            (Get-Content -Raw -LiteralPath (Join-Path $restored $turn)).Trim() -ne '{"t":"status"}') {
+            (Get-Content -Raw -LiteralPath (Join-Path $restored $turn)).Trim() -ne $turnRecord) {
             throw 'Recovered attachment or turn log differs from the source.'
         }
         Invoke-FixtureRuntime $runtime $restored {
@@ -67,6 +134,7 @@ if ($Mode -ne 'Run') {
                 throw 'Recovered session is missing from the live runtime.'
             }
         }
+        Start-FixtureVault $vault $restored $fixture $unlockPhrase
         exit 0
     }
 
@@ -86,6 +154,20 @@ if ($Mode -ne 'Run') {
             }
         }
     }
+    $address = (Get-Content -Raw -LiteralPath (Join-Path $fixture 'output/vault.address')).Trim()
+    $certPath = Join-Path $fixture 'output/vault-public.pem'
+    $routes = @(
+        '/api/sessions',
+        '/api/memory/search?query=ultramarine',
+        "/api/sessions/$fixtureSession/attachments/fixture.txt",
+        "/api/sessions/$fixtureSession/stream/attach?request_id=fixture-turn"
+    )
+    $response = $unlockPhrase | & $vault read $address $certPath @routes
+    foreach ($expected in @('Cross-account session fixture', 'ultramarine cross-account fixture', 'fixture attachment', 'fixture turn evidence')) {
+        if (($response -join "`n") -notlike "*$expected*") {
+            throw "Vault response did not contain $expected."
+        }
+    }
     exit 0
 }
 
@@ -101,16 +183,18 @@ $runtime = Join-Path $fixture 'remedy-runtime.exe'
 $archive = Join-Path $fixture 'backup.age'
 $probeScript = Join-Path $fixture 'verify.ps1'
 $users = @()
+$ownerProcess = $null
 try {
     $null = New-Item -ItemType Directory -Path $fixture, $source, $output
     go -C (Join-Path $PSScriptRoot '../../native/go') build -o $runtime ./cmd/remedy-runtime
+    go -C (Join-Path $PSScriptRoot '../../native/go') build -o (Join-Path $fixture 'remedy-vault.exe') ./cmd/remedy-vault
     Copy-Item -LiteralPath $PSCommandPath -Destination $probeScript
     'public fixture' | Set-Content -LiteralPath (Join-Path $fixture 'sentinel.txt')
     foreach ($relative in @($attachment, $turn)) {
         $null = New-Item -ItemType Directory -Path (Split-Path (Join-Path $source $relative))
     }
     'fixture attachment' | Set-Content -LiteralPath (Join-Path $source $attachment)
-    '{"t":"status"}' | Set-Content -LiteralPath (Join-Path $source $turn)
+    $turnRecord | Set-Content -LiteralPath (Join-Path $source $turn)
     & $runtime --home $source memory add 'Migration fixture' 'ultramarine cross-account fixture'
     Invoke-FixtureRuntime $runtime $source {
         param($url, $headers)
@@ -139,13 +223,37 @@ try {
         Start-Service seclogon
         $child = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credentials -LoadUserProfile `
             -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $probeScript, '-Mode', $workerMode) `
-            -WorkingDirectory $fixture -WindowStyle Hidden -Wait -PassThru
-        if ($child.ExitCode -ne 0) {
-            throw "Fixture $workerMode failed (exit $($child.ExitCode))."
+            -WorkingDirectory $fixture -WindowStyle Hidden -PassThru
+        if ($kind -eq 'owner') {
+            $ownerProcess = $child
+            $deadline = [DateTime]::UtcNow.AddSeconds(90)
+            do {
+                if ($child.HasExited) {
+                    throw "Fixture owner exited before serving the vault (exit $($child.ExitCode))."
+                }
+                if (Test-Path -LiteralPath (Join-Path $output 'vault.address')) {
+                    break
+                }
+                Start-Sleep -Milliseconds 200
+            } while ([DateTime]::UtcNow -lt $deadline)
+            if (!(Test-Path -LiteralPath (Join-Path $output 'vault.address'))) {
+                throw 'Fixture owner did not publish the vault address.'
+            }
+            Write-Output 'Restored profile is being served under a separate Windows identity.'
+        } else {
+            if (!$child.WaitForExit(60000) -or $child.ExitCode -ne 0) {
+                throw "Fixture probe failed or timed out."
+            }
+            Write-Output 'Probe denied direct reads and recovered profile data through a separate vault unlock.'
         }
-        Write-Output "$workerMode passed under a distinct standard Windows identity."
     }
 } finally {
+    if ($ownerProcess -and !$ownerProcess.HasExited) {
+        New-Item -ItemType File -Path (Join-Path $fixture 'vault.stop') | Out-Null
+        if (!$ownerProcess.WaitForExit(15000)) {
+            Stop-Process -InputObject $ownerProcess -ErrorAction SilentlyContinue
+        }
+    }
     foreach ($account in $users) {
         Remove-LocalUser -SID $account.SID
     }
