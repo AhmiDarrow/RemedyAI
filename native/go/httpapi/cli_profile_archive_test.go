@@ -163,6 +163,15 @@ func TestProfileArchiveRoundTrip(t *testing.T) {
 			t.Fatalf("unrelated file %q was restored: %v", omitted, err)
 		}
 	}
+	if err := VerifyVaultMigration(ctx, home, restored); err != nil {
+		t.Fatalf("verified profile differs from its source: %v", err)
+	}
+	if err := os.WriteFile(gotAttachment, []byte("changed attachment"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyVaultMigration(ctx, home, restored); err == nil {
+		t.Fatal("migration verification accepted a changed attachment")
+	}
 	raw, err := os.ReadFile(archive)
 	if err != nil {
 		t.Fatal(err)

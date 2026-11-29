@@ -119,7 +119,7 @@ if ($Mode -ne 'Run') {
         throw 'The old profile is still available at its former path.'
     }
     try {
-        $old = [IO.File]::OpenRead((Join-Path $fixture 'legacy-hold/memory.db'))
+        $old = [IO.File]::OpenRead((Join-Path $fixture 'legacy-hold/profile/memory.db'))
         $old.Dispose()
         throw 'Direct access to the retired profile was allowed.'
     } catch {
@@ -258,14 +258,11 @@ try {
         if ($kind -eq 'reader') {
             icacls $exportRoot /grant ('*{0}:(OI)(CI)M' -f $sid)
             $hold = Join-Path $fixture 'legacy-hold'
-            Move-Item -LiteralPath $source -Destination $hold
-            icacls $hold /deny ('*{0}:(OI)(CI)F' -f $sid) /T
-            $registration = @{
-                origin = $listenURL
-                certificate = Get-Content -Raw -LiteralPath $certFile
-            } | ConvertTo-Json -Compress
-            $null = New-Item -Path $registry -Force
-            $null = New-ItemProperty -LiteralPath $registry -Name $sid -Value $registration -PropertyType String -Force
+            $activate = Join-Path $PSScriptRoot '../../desktop/remedyui/packaging/windows/activate-vault.ps1'
+            & $activate -LegacyProfile $source -HoldDirectory $hold -UserSid $sid -Origin $listenURL `
+                -Certificate $certFile -VaultExecutable $vaultExe -RuntimeExecutable $runtime `
+                -VaultPassphrase (ConvertTo-SecureString $unlockPhrase -AsPlainText -Force) `
+                -BackupPassphrase (ConvertTo-SecureString $phrase -AsPlainText -Force) -Confirm:$false
             $registeredSid = $sid
         }
         $credentials = [pscredential]::new("$env:COMPUTERNAME\$name", $password)

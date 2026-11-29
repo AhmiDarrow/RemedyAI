@@ -43,6 +43,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, ready func(string)) error {
+	if len(args) == 3 && args[0] == "verify-migration" {
+		return httpapi.VerifyVaultMigration(ctx, args[1], args[2])
+	}
 	if len(args) >= 4 && args[0] == "read" {
 		return readProfile(args[1], args[2], args[3:], os.Stdin, os.Stdout)
 	}
@@ -77,7 +80,7 @@ func run(ctx context.Context, args []string, ready func(string)) error {
 }
 
 func usageError() error {
-	return errors.New("usage: remedy-vault enroll <private-profile> (passphrase on standard input) or remedy-vault serve <private-profile> <loopback-address> <tls-cert> <tls-key> or remedy-vault read|write|backup <https-origin> <trusted-cert> ...")
+	return errors.New("usage: remedy-vault verify-migration <legacy-profile> <restored-profile> or remedy-vault enroll <private-profile> (passphrase on standard input) or remedy-vault serve <private-profile> <loopback-address> <tls-cert> <tls-key> or remedy-vault read|write|backup <https-origin> <trusted-cert> ...")
 }
 
 func enroll(path string, input io.Reader) error {

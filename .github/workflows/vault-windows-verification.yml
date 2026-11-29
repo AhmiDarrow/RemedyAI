@@ -27,6 +27,7 @@ jobs:
         with:
           go-version-file: native/go/go.mod
           cache: false
+      - uses: dtolnay/rust-toolchain@stable
       - name: Verify encrypted recovery
         working-directory: native/go
         run: go test -count=1 ./httpapi ./cli ./servelock ./livevault -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive|TestLock|TestVaultSeparateUnlock'
