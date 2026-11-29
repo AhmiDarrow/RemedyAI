@@ -46,7 +46,7 @@ function Invoke-FixtureRuntime($runtime, $profilePath, [scriptblock]$check) {
     }
 }
 
-function Start-FixtureVault($vault, $profilePath, $fixture, $unlockPhrase) {
+function Initialize-FixtureVault($vault, $profilePath, $fixture, $unlockPhrase) {
     $certPath = Join-Path $fixture 'output/vault-public.pem'
     $keyPath = Join-Path $profilePath 'fixture-private.pem'
     $rsa = [Security.Cryptography.RSA]::Create(2048)
@@ -68,46 +68,7 @@ function Start-FixtureVault($vault, $profilePath, $fixture, $unlockPhrase) {
         $rsa.Dispose()
     }
     $unlockPhrase | & $vault enroll $profilePath
-    $stderr = Join-Path $profilePath 'vault.stderr.log'
-    $process = Start-Process -FilePath $vault `
-        -ArgumentList @('serve', $profilePath, '127.0.0.1:0', $certPath, $keyPath) `
-        -RedirectStandardError $stderr -WindowStyle Hidden -PassThru
-    try {
-        $deadline = [DateTime]::UtcNow.AddSeconds(30)
-        do {
-            $bound = Select-String -LiteralPath $stderr -Pattern 'remedy-vault listening on (https://127\.0\.0\.1:\d+)' | Select-Object -First 1
-            if ($bound) {
-                break
-            }
-            if ($process.HasExited) {
-                throw "Fixture vault exited before binding (exit $($process.ExitCode))."
-            }
-            Start-Sleep -Milliseconds 100
-        } while ([DateTime]::UtcNow -lt $deadline)
-        if (!$bound) {
-            throw 'Fixture vault did not bind within 30 seconds.'
-        }
-        $signal = Join-Path $fixture 'output/vault.address'
-        $pending = "$signal.partial"
-        $bound.Matches[0].Groups[1].Value | Set-Content -LiteralPath $pending
-        Move-Item -LiteralPath $pending -Destination $signal
-        $stop = Join-Path $fixture 'vault.stop'
-        $deadline = [DateTime]::UtcNow.AddMinutes(3)
-        while (!(Test-Path -LiteralPath $stop) -and [DateTime]::UtcNow -lt $deadline) {
-            if ($process.HasExited) {
-                throw "Fixture vault exited during verification (exit $($process.ExitCode))."
-            }
-            Start-Sleep -Milliseconds 250
-        }
-        if (!(Test-Path -LiteralPath $stop)) {
-            throw 'Timed out waiting for the cross-account vault probe.'
-        }
-    } finally {
-        if (!$process.HasExited) {
-            Stop-Process -InputObject $process
-            $process.WaitForExit()
-        }
-    }
+    icacls $profilePath /grant 'NT SERVICE\RemedyVault:(OI)(CI)M'
 }
 
 if ($Mode -ne 'Run') {
@@ -134,7 +95,7 @@ if ($Mode -ne 'Run') {
                 throw 'Recovered session is missing from the live runtime.'
             }
         }
-        Start-FixtureVault $vault $restored $fixture $unlockPhrase
+        Initialize-FixtureVault $vault $restored $fixture $unlockPhrase
         exit 0
     }
 
@@ -183,11 +144,27 @@ $runtime = Join-Path $fixture 'remedy-runtime.exe'
 $archive = Join-Path $fixture 'backup.age'
 $probeScript = Join-Path $fixture 'verify.ps1'
 $users = @()
-$ownerProcess = $null
+$serviceInstalled = $false
 try {
     $null = New-Item -ItemType Directory -Path $fixture, $source, $output
     go -C (Join-Path $PSScriptRoot '../../native/go') build -o $runtime ./cmd/remedy-runtime
     go -C (Join-Path $PSScriptRoot '../../native/go') build -o (Join-Path $fixture 'remedy-vault.exe') ./cmd/remedy-vault
+    $portProbe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $portProbe.Start()
+    try {
+        $listenAddress = "127.0.0.1:" + $portProbe.LocalEndpoint.Port
+    } finally {
+        $portProbe.Stop()
+    }
+    $listenURL = "https://$listenAddress"
+    $restoredRoot = Join-Path $output 'restored'
+    $certFile = Join-Path $output 'vault-public.pem'
+    $keyFile = Join-Path $restoredRoot 'fixture-private.pem'
+    $vaultExe = Join-Path $fixture 'remedy-vault.exe'
+    $serviceArgs = "$vaultExe serve $restoredRoot $listenAddress $certFile $keyFile"
+    sc.exe create RemedyVault binPath= $serviceArgs start= demand obj= 'NT SERVICE\RemedyVault'
+    $serviceInstalled = $true
+    icacls $fixture /grant 'NT SERVICE\RemedyVault:(OI)(CI)RX'
     Copy-Item -LiteralPath $PSCommandPath -Destination $probeScript
     'public fixture' | Set-Content -LiteralPath (Join-Path $fixture 'sentinel.txt')
     foreach ($relative in @($attachment, $turn)) {
@@ -224,35 +201,25 @@ try {
         $child = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credentials -LoadUserProfile `
             -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $probeScript, '-Mode', $workerMode) `
             -WorkingDirectory $fixture -WindowStyle Hidden -PassThru
+        if (!$child.WaitForExit(90000) -or $child.ExitCode -ne 0) {
+            throw "Fixture $workerMode failed or timed out."
+        }
         if ($kind -eq 'owner') {
-            $ownerProcess = $child
-            $deadline = [DateTime]::UtcNow.AddSeconds(90)
-            do {
-                if ($child.HasExited) {
-                    throw "Fixture owner exited before serving the vault (exit $($child.ExitCode))."
-                }
-                if (Test-Path -LiteralPath (Join-Path $output 'vault.address')) {
-                    break
-                }
-                Start-Sleep -Milliseconds 200
-            } while ([DateTime]::UtcNow -lt $deadline)
-            if (!(Test-Path -LiteralPath (Join-Path $output 'vault.address'))) {
-                throw 'Fixture owner did not publish the vault address.'
+            Start-Service RemedyVault
+            $service = Get-CimInstance Win32_Service -Filter "Name = 'RemedyVault'"
+            if ($service.State -ne 'Running' -or $service.StartName -ne 'NT SERVICE\RemedyVault') {
+                throw 'The vault did not start under its dedicated service identity.'
             }
-            Write-Output 'Restored profile is being served under a separate Windows identity.'
+            $listenURL | Set-Content -LiteralPath (Join-Path $output 'vault.address')
+            Write-Output 'Restored profile is being served under a dedicated Windows service identity.'
         } else {
-            if (!$child.WaitForExit(60000) -or $child.ExitCode -ne 0) {
-                throw "Fixture probe failed or timed out."
-            }
             Write-Output 'Probe denied direct reads and recovered profile data through a separate vault unlock.'
         }
     }
 } finally {
-    if ($ownerProcess -and !$ownerProcess.HasExited) {
-        New-Item -ItemType File -Path (Join-Path $fixture 'vault.stop') | Out-Null
-        if (!$ownerProcess.WaitForExit(15000)) {
-            Stop-Process -InputObject $ownerProcess -ErrorAction SilentlyContinue
-        }
+    if ($serviceInstalled) {
+        Stop-Service RemedyVault -ErrorAction SilentlyContinue
+        sc.exe delete RemedyVault
     }
     foreach ($account in $users) {
         Remove-LocalUser -SID $account.SID

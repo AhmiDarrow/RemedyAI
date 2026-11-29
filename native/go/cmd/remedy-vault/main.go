@@ -14,23 +14,35 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/httpapi"
 	"github.com/AhmiDarrow/RemedyAI/native/go/livevault"
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 const verifierName = ".vault-unlock-verifier.json"
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	args := os.Args[1:]
+	service, err := serviceProcess(args)
+	if !service && err == nil {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		err = run(ctx, args, func(addr string) {
+			fmt.Fprintf(os.Stderr, "remedy-vault listening on https://%s\n", addr)
+		})
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
+func run(ctx context.Context, args []string, ready func(string)) error {
 	if len(args) >= 4 && args[0] == "read" {
 		return readProfile(args[1], args[2], args[3:], os.Stdin, os.Stdout)
 	}
@@ -52,7 +64,7 @@ func run(args []string) error {
 		if err := httpapi.ValidateListenAddr(args[2]); err != nil {
 			return err
 		}
-		return serve(home, verifierPath, args[2], args[3], args[4])
+		return serve(ctx, home, verifierPath, args[2], args[3], args[4], ready)
 	default:
 		return usageError()
 	}
@@ -85,6 +97,15 @@ func enroll(path string, input io.Reader) error {
 }
 
 func readSecret(input io.Reader) ([]byte, error) {
+	if file, ok := input.(*os.File); ok && secret.IsTerminal(file.Fd()) {
+		restore, hidden := secret.DisableEcho(file)
+		if !hidden {
+			return nil, errors.New("could not disable echo for the vault passphrase")
+		}
+		defer restore()
+		fmt.Fprint(os.Stderr, "Vault passphrase: ")
+		defer fmt.Fprintln(os.Stderr)
+	}
 	line, err := bufio.NewReaderSize(input, 1027).ReadSlice('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		clear(line)
@@ -140,7 +161,7 @@ func readRoutes(ctx context.Context, client *livevault.Client, token string, rou
 	}
 	return nil
 }
-func serve(home, verifierPath, addr, certPath, keyPath string) error {
+func serve(ctx context.Context, home, verifierPath, addr, certPath, keyPath string, ready func(string)) error {
 	credentials, err := os.Open(verifierPath)
 	if err != nil {
 		return err
@@ -177,6 +198,23 @@ func serve(home, verifierPath, addr, certPath, keyPath string) error {
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
-	fmt.Fprintf(os.Stderr, "remedy-vault listening on https://%s\n", ln.Addr())
-	return server.ServeTLS(ln, "", "")
+	done := make(chan error, 1)
+	go func() { done <- server.ServeTLS(ln, "", "") }()
+	ready(ln.Addr().String())
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		err := server.Shutdown(shutdown)
+		if err != nil {
+			_ = server.Close()
+		}
+		serveErr := <-done
+		if errors.Is(serveErr, http.ErrServerClosed) {
+			serveErr = nil
+		}
+		return errors.Join(err, serveErr)
+	}
 }
