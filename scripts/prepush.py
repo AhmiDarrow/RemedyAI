@@ -226,8 +226,8 @@ NATIVE = Lane(
         # First, so the Go tests that spawn a process load the core this tree
         # builds. Without it they skip, and a wrong one went unseen.
         Step("zig build release-safe", "zig build -Doptimize=ReleaseSafe", cwd="native/zig"),
-        Step("go test", "go test ./...", cwd="native/go"),
-        Step("go race", "go test -race ./...", cwd="native/go"),
+        Step("go test", "go test -json -timeout=5m ./...", cwd="native/go"),
+        Step("go race", "go test -json -race -timeout=5m ./...", cwd="native/go"),
         Step("go vet", "go vet ./...", cwd="native/go"),
         Step("language boundaries", "go run ./cmd/check-boundaries -root ..", cwd="native/go"),
         Step(
@@ -501,7 +501,7 @@ def _wsl_go_test_command() -> str | None:
     if shutil.which("wsl") is None:
         return ""
     go_dir = _wsl_path(ROOT / "native" / "go")
-    inner = f"cd {go_dir} && go test ./..."
+    inner = f"cd {go_dir} && go test -json -timeout=5m ./..."
     return f'wsl -e bash -lc "{inner}"'
 
 
