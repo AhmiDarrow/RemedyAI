@@ -184,7 +184,11 @@ impl Vault {
     }
 
     fn unlock(&self, phrase: &[u8]) -> Result<Lease, String> {
-        let auth: Value = self
+        #[derive(Deserialize)]
+        struct UnlockResponse {
+            token: String,
+        }
+        let auth: UnlockResponse = self
             .agent
             .post(self.url("v1/unlock"))
             .header("Content-Type", "application/octet-stream")
@@ -195,14 +199,14 @@ impl Vault {
             .limit(1024)
             .read_json()
             .map_err(|_| "The vault returned an invalid response.")?;
-        let token = auth["token"]
-            .as_str()
-            .filter(|s| s.len() == 64)
-            .ok_or("The vault returned an invalid session.")?;
+        let token = Zeroizing::new(auth.token);
+        if token.len() != 64 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err("The vault returned an invalid session.".into());
+        }
         // The service leases access for 15 minutes. Clear the UI slightly
         // ahead of the deadline so protected content is removed promptly.
         Ok(Lease {
-            bearer: Arc::new(Zeroizing::new(token.into())),
+            bearer: Arc::new(token),
             expires: Instant::now() + Duration::from_secs(14 * 60 + 50),
         })
     }
@@ -425,10 +429,13 @@ fn unlock_screen(ui: &Ui, state: State) -> El {
                                 lease.expires.saturating_duration_since(Instant::now());
                             owner.sessions.set(sessions);
                             owner.feedback.set(String::new());
-                            owner.lease.set(Some(lease.clone()));
+                            let identity = Arc::downgrade(&lease.bearer);
+                            owner.lease.set(Some(lease));
                             timeout_ui.after(expiration, move || {
                                 if owner.lease.get().is_some_and(|current| {
-                                    Arc::ptr_eq(&current.bearer, &lease.bearer)
+                                    identity
+                                        .upgrade()
+                                        .is_some_and(|token| Arc::ptr_eq(&current.bearer, &token))
                                 }) {
                                     owner.lock();
                                 }

@@ -93,7 +93,7 @@ func (s *Server) handleVaultMemoryNote(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "a memory title and note are required", http.StatusBadRequest)
 		return
 	}
-	if err := s.sessions.insertMemoryNote(input.Title, input.Content, "", 0.5, nil); err != nil {
+	if err := s.sessions.insertMemoryNote(input.Title, input.Content, "", 0.5, map[string]any{"authority": "owner"}); err != nil {
 		http.Error(w, "could not save memory", http.StatusInternalServerError)
 		return
 	}

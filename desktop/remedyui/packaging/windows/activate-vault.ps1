@@ -67,6 +67,16 @@ try {
     if (!(Test-Path -LiteralPath $hold -PathType Container)) {
         throw 'Could not create the private cutover directory.'
     }
+    $actualHold = Get-Item -LiteralPath $hold
+    $acl = Get-Acl -LiteralPath $hold
+    $rules = @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))
+    if (($actualHold.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        !$acl.AreAccessRulesProtected -or
+        $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544' -or
+        $rules.Count -ne 2 -or
+        ($rules | Where-Object { $_.IdentityReference.Value -notin @('S-1-5-32-544', 'S-1-5-18') })) {
+        throw 'The cutover directory is not private to Administrators and SYSTEM.'
+    }
     $archive = Join-Path $hold 'rollback.age'
     $proof = Join-Path $hold 'verify'
     $pin = $Origin.GetLeftPart([UriPartial]::Authority)

@@ -30,7 +30,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify encrypted recovery
         working-directory: native/go
-        run: go test -count=1 ./httpapi ./cli ./servelock ./livevault -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive|TestLock|TestVaultSeparateUnlock'
+        run: go test -count=1 ./httpapi ./cli ./servelock ./livevault -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive|TestLock|TestVaultSeparateUnlock|TestVaultMemoryWrite'
       - name: Verify desktop cutover and backup recovery under a separate Windows user
         shell: pwsh
         env:
