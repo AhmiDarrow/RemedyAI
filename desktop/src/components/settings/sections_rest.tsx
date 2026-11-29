@@ -157,31 +157,21 @@ export function SettingsSections_rest(p: SettingsFormProps): ReactNode {
         </CategoryCard>
         <CategoryCard kicker="Safeguards">
           <FormHint>
-            These stop a hidden instruction in a web page, a file or a message from using Remedy's own tools
-            against you. They read what a command says, so they are a filter, not a sandbox.
+            Remedy asks each time before sending a web request, sharing data through a browser or connector,
+            or running a command or helper outside the Windows scratch sandbox. These approvals apply in every mode.
           </FormHint>
-          <FormLabel>Shell commands in Auto</FormLabel>
+          <FormLabel>Sandbox commands in Auto</FormLabel>
           <FormSelect
             value={guards.shell_in_auto}
             onChange={(v) => setGuards((g) => ({ ...g, shell_in_auto: v }))}
           >
             <option value="guard">Ask when a command is unclear (default)</option>
             <option value="ask">Always ask</option>
-            <option value="allow">Never ask</option>
+            <option value="allow">Allow in Auto</option>
           </FormSelect>
           <FormHint>
-            Unclear means it names a key file, reaches outside the project, contacts the network, or is built
-            while it runs.
+            The scratch sandbox has no network or workspace access. Sensitive actions still need approval.
           </FormHint>
-          <FormLabel>Web pages that could carry data out</FormLabel>
-          <FormSelect
-            value={guards.web_fetch_guard}
-            onChange={(v) => setGuards((g) => ({ ...g, web_fetch_guard: v }))}
-          >
-            <option value="payload">Ask for long addresses (default)</option>
-            <option value="ask">Always ask</option>
-            <option value="off">Never ask</option>
-          </FormSelect>
           <FormLabel>People on your messenger allow lists may read</FormLabel>
           <FormSelect
             value={guards.messenger_tools}

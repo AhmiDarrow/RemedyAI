@@ -213,7 +213,7 @@ fn permissions(ui: &Ui, s: Settings) -> El {
             .child(form::flow(
                 ui,
                 "Safeguards",
-                "What still asks in Auto, and what a message from outside may read",
+                "Required approvals and what outside contacts may read",
                 false,
                 move |ui| safeguards(ui, s),
             ))
@@ -227,30 +227,20 @@ fn permissions(ui: &Ui, s: Settings) -> El {
     })
 }
 
-/// The runtime's guards: each one only adds a question, and each can be turned down here.
+/// Required approvals and configurable limits for outside requests.
 fn safeguards(ui: &Ui, s: Settings) -> El {
     form::stack(ui)
         .child(form::hint(
             ui,
-            "These stop a hidden instruction in a web page, a file or a message from using Remedy's own tools against you. They read what a command says, so they are a filter, not a sandbox.",
+            "Remedy asks each time before sending a web request, sharing data through a browser or connector, or running a command or helper outside the Windows scratch sandbox. These approvals apply in every mode.",
         ))
         .child(bits::choice(
             ui,
-            "Shell commands in Auto",
-            &[("guard", "Ask when unclear"), ("ask", "Always ask"), ("allow", "Never ask")],
+            "Sandbox commands in Auto",
+            &[("guard", "Ask when unclear"), ("ask", "Always ask"), ("allow", "Allow in Auto")],
             s.shell_in_auto,
         ))
         .child(w::text(ui, move || shell_hint(&s.shell_in_auto.get()).to_string()).variant("small"))
-        .child(bits::choice(
-            ui,
-            "Web pages that could carry data out",
-            &[("payload", "Ask for long addresses"), ("ask", "Always ask"), ("off", "Never ask")],
-            s.web_fetch_guard,
-        ))
-        .child(form::hint(
-            ui,
-            "A fetch whose address has a long tail can carry your data to someone else's server. Ordinary pages are fetched without asking. Full approval mode does not ask.",
-        ))
         .child(bits::choice(
             ui,
             "People on your messenger allow lists may read",
@@ -279,15 +269,15 @@ fn safeguards(ui: &Ui, s: Settings) -> El {
 
 fn shell_hint(mode: &str) -> &'static str {
     match mode {
-        "ask" => "Every shell command waits for your yes, also in Auto.",
-        "allow" => "Auto runs every shell command without asking. A command can then write outside your project and read keys.",
-        _ => "Auto runs plain commands in your project. A command that names a key file, reaches outside the project, contacts the network or is built while it runs waits for your yes.",
+        "ask" => "Scratch commands also wait for approval in Auto.",
+        "allow" => "Auto allows scratch commands. The scratch sandbox has no network or workspace access, and sensitive actions still ask.",
+        _ => "Auto allows routine scratch commands and asks about unclear requests. The scratch sandbox has no network or workspace access.",
     }
 }
 
 fn approval_hint(mode: &str) -> &'static str {
     match mode {
-        "full" => "Full allows file and command actions beyond your project, with warnings. Protected credentials remain restricted.",
+        "full" => "Full allows routine actions within your access scope. Sensitive actions and host commands still need your approval.",
         "auto" => "Auto allows routine work within your project without repeated prompts. Access outside it stays restricted.",
         _ => "Ask lets you review higher-impact actions before they run.",
     }

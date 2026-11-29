@@ -242,7 +242,6 @@ export interface SettingsFormProps {
 /** Settings that add a question where the approval mode alone would allow (docs/SECURITY.md). */
 export interface SettingsGuards {
   shell_in_auto: string
-  web_fetch_guard: string
   messenger_tools: string
   peer_tools: string
   api_max_body_mb: number
@@ -250,7 +249,6 @@ export interface SettingsGuards {
 
 export const DEFAULT_GUARDS: SettingsGuards = {
   shell_in_auto: 'guard',
-  web_fetch_guard: 'payload',
   messenger_tools: 'safe',
   peer_tools: 'safe',
   api_max_body_mb: 128,

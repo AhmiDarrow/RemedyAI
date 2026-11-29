@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -734,11 +735,27 @@ func TestStreamAnnouncesDraftMessageID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := readSSE(t, resp)
-	resp.Body.Close()
-	if !strings.Contains(body, "event: draft") || !strings.Contains(body, `"message_id"`) {
-		t.Fatalf("draft frame: %s", body)
+	defer resp.Body.Close()
+	// The draft ID must arrive while the turn is still streaming. Read through
+	// that frame without waiting for the model and its tool calls to finish.
+	scanner := bufio.NewScanner(resp.Body)
+	for scanner.Scan() {
+		if scanner.Text() != "event: draft" {
+			continue
+		}
+		if !scanner.Scan() {
+			break
+		}
+		data, ok := strings.CutPrefix(scanner.Text(), "data:")
+		var draft struct {
+			MessageID string `json:"message_id"`
+		}
+		if !ok || json.Unmarshal([]byte(data), &draft) != nil || draft.MessageID == "" {
+			t.Fatalf("draft frame missing its message ID: %q", scanner.Text())
+		}
+		return
 	}
+	t.Fatalf("stream did not announce its draft ID: %v", scanner.Err())
 }
 
 func TestInterruptedTurnContentHelpers(t *testing.T) {

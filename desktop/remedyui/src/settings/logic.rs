@@ -730,7 +730,6 @@ pub struct SaveDraft {
     pub soul_field: bool,
     pub approval_mode: String,
     pub shell_in_auto: String,
-    pub web_fetch_guard: String,
     pub messenger_tools: String,
     pub peer_tools: String,
     pub api_max_body_mb: f64,
@@ -789,7 +788,6 @@ impl Default for SaveDraft {
             soul_field: true,
             approval_mode: "ask".into(),
             shell_in_auto: "guard".into(),
-            web_fetch_guard: "payload".into(),
             messenger_tools: "safe".into(),
             peer_tools: "safe".into(),
             api_max_body_mb: 128.0,
@@ -942,7 +940,6 @@ pub fn save_body(d: &SaveDraft) -> Result<Value, String> {
     body.insert("soul_field_enabled".into(), json!(d.soul_field));
     body.insert("approval_mode".into(), json!(d.approval_mode));
     body.insert("shell_in_auto".into(), json!(d.shell_in_auto));
-    body.insert("web_fetch_guard".into(), json!(d.web_fetch_guard));
     body.insert("messenger_tools".into(), json!(d.messenger_tools));
     body.insert("peer_tools".into(), json!(d.peer_tools));
     body.insert("api_max_body_mb".into(), json!(d.api_max_body_mb.round().max(0.0) as u64));

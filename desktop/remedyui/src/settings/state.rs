@@ -139,7 +139,6 @@ pub struct Settings {
     pub approval_mode: Signal<String>,
     /// Safeguards (the runtime's guards.go, docs/SECURITY.md).
     pub shell_in_auto: Signal<String>,
-    pub web_fetch_guard: Signal<String>,
     pub messenger_tools: Signal<String>,
     pub peer_tools: Signal<String>,
     pub api_max_body_mb: Signal<f64>,
@@ -286,7 +285,6 @@ impl Settings {
             access_scope: Signal::new("workspace".into()),
             approval_mode: Signal::new("ask".into()),
             shell_in_auto: Signal::new("guard".into()),
-            web_fetch_guard: Signal::new("payload".into()),
             messenger_tools: Signal::new("safe".into()),
             peer_tools: Signal::new("safe".into()),
             api_max_body_mb: Signal::new(128.0),
@@ -548,7 +546,6 @@ impl Settings {
         self.sleev_allow_remote.set(jbool(v, "sleev_allow_remote_gateway", false));
         self.approval_mode.set(jstr(v, "approval_mode", "ask"));
         self.shell_in_auto.set(jstr(v, "shell_in_auto", "guard"));
-        self.web_fetch_guard.set(jstr(v, "web_fetch_guard", "payload"));
         self.messenger_tools.set(jstr(v, "messenger_tools", "safe"));
         self.peer_tools.set(jstr(v, "peer_tools", "safe"));
         self.api_max_body_mb.set(jnum(v, "api_max_body_mb", 128.0));
@@ -898,7 +895,6 @@ impl Settings {
         d.soul_field = self.soul_field.get();
         d.approval_mode = self.approval_mode.get();
         d.shell_in_auto = self.shell_in_auto.get();
-        d.web_fetch_guard = self.web_fetch_guard.get();
         d.messenger_tools = self.messenger_tools.get();
         d.peer_tools = self.peer_tools.get();
         d.api_max_body_mb = self.api_max_body_mb.get();
