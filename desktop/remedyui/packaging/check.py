@@ -37,18 +37,18 @@ def text(path: Path) -> str:
 
 def main() -> int:
     cargo = text(ROOT / "Cargo.toml")
-    need('version = "2.1.3"' in cargo, "Cargo.toml version is not 2.1.3")
+    need('version = "2.1.4"' in cargo, "Cargo.toml version is not 2.1.4")
     # A release that aborts on panic closes on any failure the engine would contain.
     need('panic = "abort"' not in cargo, "Cargo.toml: the release profile must unwind, not abort")
 
     feed = json.loads(text(HERE / "latest.json"))
-    need(feed.get("version") == "v2.1.3", "latest.json version")
+    need(feed.get("version") == "v2.1.4", "latest.json version")
     platforms = feed.get("platforms") or {}
     expected = {
-        "windows-x86_64": "/v2.1.3/Remedy.Desktop_2.1.3_x64-setup.exe",
-        "linux-x86_64": "/v2.1.3/Remedy.Desktop_2.1.3_amd64.AppImage",
-        "darwin-aarch64": "/runtime-v2.1.3/Remedy.Desktop_2.1.3_aarch64.app.tar.gz",
-        "darwin-x86_64": "/runtime-v2.1.3/Remedy.Desktop_2.1.3_x64.app.tar.gz",
+        "windows-x86_64": "/v2.1.4/Remedy.Desktop_2.1.4_x64-setup.exe",
+        "linux-x86_64": "/v2.1.4/Remedy.Desktop_2.1.4_amd64.AppImage",
+        "darwin-aarch64": "/runtime-v2.1.4/Remedy.Desktop_2.1.4_aarch64.app.tar.gz",
+        "darwin-x86_64": "/runtime-v2.1.4/Remedy.Desktop_2.1.4_x64.app.tar.gz",
     }
     for key, suffix in expected.items():
         entry = platforms.get(key) or {}

@@ -1,23 +1,23 @@
 {
-  "version": "v2.1.3",
-  "notes": "Remedy Desktop 2.1.3. Signatures stay empty until the existing minisign key signs the release artifacts. Do not publish this file unsigned.",
+  "version": "v2.1.4",
+  "notes": "Remedy Desktop 2.1.4. Signatures stay empty until the existing minisign key signs the release artifacts. Do not publish this file unsigned.",
   "pub_date": "2026-11-23T00:00:00Z",
   "platforms": {
     "windows-x86_64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.1.3/Remedy.Desktop_2.1.3_x64-setup.exe"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.1.4/Remedy.Desktop_2.1.4_x64-setup.exe"
     },
     "linux-x86_64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.1.3/Remedy.Desktop_2.1.3_amd64.AppImage"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.1.4/Remedy.Desktop_2.1.4_amd64.AppImage"
     },
     "darwin-aarch64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.1.3/Remedy.Desktop_2.1.3_aarch64.app.tar.gz"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.1.4/Remedy.Desktop_2.1.4_aarch64.app.tar.gz"
     },
     "darwin-x86_64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.1.3/Remedy.Desktop_2.1.3_x64.app.tar.gz"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.1.4/Remedy.Desktop_2.1.4_x64.app.tar.gz"
     }
   }
 }

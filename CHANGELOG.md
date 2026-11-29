@@ -4,6 +4,10 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.1.4] - 2026-11-29
+
+- Updated the desktop and Android apps to RemedyUI 1.3.1.
+
 ## [2.1.3] - 2026-11-28
 
 ### Added
