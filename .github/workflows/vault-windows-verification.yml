@@ -10,7 +10,7 @@ permissions:
 jobs:
   vault:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,6 +30,9 @@ jobs:
       - name: Verify encrypted recovery
         working-directory: native/go
         run: go test -count=1 ./httpapi ./cli ./servelock ./livevault -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive|TestLock|TestVaultSeparateUnlock'
-      - name: Restore as a separate Windows user
+      - name: Verify desktop cutover and backup recovery under a separate Windows user
         shell: pwsh
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          CARGO_PROFILE_TEST_INCREMENTAL: "false"
         run: ./.github/workflows/verify-vault-accounts.ps1

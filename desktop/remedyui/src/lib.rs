@@ -53,6 +53,8 @@ mod update;
 mod updates;
 mod usage;
 mod work;
+#[cfg(windows)]
+mod vault;
 
 pub use diagnostics::DiagnosticsPanel;
 pub use fonts::{DEFAULT_CODE_FONT, DEFAULT_DISPLAY_FONT, DEFAULT_UI_FONT, Fonts};
@@ -94,6 +96,10 @@ pub(crate) const SELECT_MARK: f32 = theme_pack::MECHA.layout.select_mark;
 /// Opens the window and puts the app in the tray.
 pub fn app(app: &App) {
     install_panic_hook();
+    #[cfg(windows)]
+    if vault::open_if_registered(app) {
+        return;
+    }
     settings::bind_host(app);
     app.keep_running(true);
     update::spawn_startup_check(app);

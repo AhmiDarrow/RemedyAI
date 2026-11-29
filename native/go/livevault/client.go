@@ -51,7 +51,7 @@ func NewClient(origin string, certificate []byte) (*Client, error) {
 }
 
 func (c *Client) Unlock(ctx context.Context, phrase []byte) (string, error) {
-	resp, err := c.request(ctx, http.MethodPost, "/v1/unlock", "", bytes.NewReader(phrase))
+	resp, err := c.request(ctx, http.MethodPost, "/v1/unlock", "", "application/octet-stream", bytes.NewReader(phrase))
 	if err != nil {
 		return "", err
 	}
@@ -72,7 +72,7 @@ func (c *Client) Unlock(ctx context.Context, phrase []byte) (string, error) {
 }
 
 func (c *Client) Lock(ctx context.Context, token string) error {
-	resp, err := c.request(ctx, http.MethodPost, "/v1/lock", token, nil)
+	resp, err := c.request(ctx, http.MethodPost, "/v1/lock", token, "", nil)
 	if err != nil {
 		return err
 	}
@@ -84,10 +84,14 @@ func (c *Client) Lock(ctx context.Context, token string) error {
 }
 
 func (c *Client) Get(ctx context.Context, route, token string) (*http.Response, error) {
-	return c.request(ctx, http.MethodGet, route, token, nil)
+	return c.request(ctx, http.MethodGet, route, token, "", nil)
 }
 
-func (c *Client) request(ctx context.Context, method, route, token string, body io.Reader) (*http.Response, error) {
+func (c *Client) Post(ctx context.Context, route, token, contentType string, body io.Reader) (*http.Response, error) {
+	return c.request(ctx, http.MethodPost, route, token, contentType, body)
+}
+
+func (c *Client) request(ctx context.Context, method, route, token, contentType string, body io.Reader) (*http.Response, error) {
 	target, err := url.Parse(route)
 	if err != nil || target.Host != "" || target.IsAbs() || !strings.HasPrefix(target.Path, "/") || target.Fragment != "" {
 		return nil, errors.New("invalid vault request path")
@@ -99,7 +103,7 @@ func (c *Client) request(ctx context.Context, method, route, token string, body 
 		return nil, err
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/octet-stream")
+		req.Header.Set("Content-Type", contentType)
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)

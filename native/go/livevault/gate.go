@@ -106,8 +106,14 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.expires = time.Time{}
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		g.leaseMu.RLock()
-		defer g.leaseMu.RUnlock()
+		if r.URL.Path == "/api/profile/backup" {
+			// Take a consistent snapshot across the database, attachments, and logs.
+			g.leaseMu.Lock()
+			defer g.leaseMu.Unlock()
+		} else {
+			g.leaseMu.RLock()
+			defer g.leaseMu.RUnlock()
+		}
 		if !g.authorized(r) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return

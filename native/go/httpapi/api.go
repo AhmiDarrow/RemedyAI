@@ -71,16 +71,18 @@ type Config struct {
 
 // Server is the production local HTTP API served by remedy-runtime.
 type Server struct {
-	bootLinks bootstrapLinks // one-time browser bootstrap links (bootstrap.go)
-	started   time.Time
-	version   string
-	token     string
-	homeDir   string
-	webUIDir  string
-	mux       *http.ServeMux
-	sessions  *sessionStore
-	events    *sessionEventHub
-	claims    *streamClaims
+	// Protected profile storage cannot be redirected through runtime settings.
+	protectedProfile bool
+	bootLinks        bootstrapLinks // one-time browser bootstrap links (bootstrap.go)
+	started          time.Time
+	version          string
+	token            string
+	homeDir          string
+	webUIDir         string
+	mux              *http.ServeMux
+	sessions         *sessionStore
+	events           *sessionEventHub
+	claims           *streamClaims
 	// turns tracks the turns currently writing a turn log so
 	// GET /api/sessions/{id}/stream/attach can tail a live one.
 	turns  *turnHub

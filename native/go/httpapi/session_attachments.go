@@ -18,6 +18,9 @@ type attachmentUploadRequest struct {
 }
 
 func (s *Server) attachmentHomeDir() string {
+	if s.protectedProfile {
+		return s.homeDir
+	}
 	cfg := LoadConfig(s.homeDir)
 	if h := strings.TrimSpace(cfgString(cfg, "home_dir", "")); h != "" {
 		return h

@@ -46,6 +46,12 @@ func run(ctx context.Context, args []string, ready func(string)) error {
 	if len(args) >= 4 && args[0] == "read" {
 		return readProfile(args[1], args[2], args[3:], os.Stdin, os.Stdout)
 	}
+	if len(args) == 5 && args[0] == "write" {
+		return writeProfile(args[1], args[2], args[3], args[4], os.Stdin, os.Stdout)
+	}
+	if len(args) == 4 && args[0] == "backup" {
+		return exportProfile(args[1], args[2], args[3], os.Stdin)
+	}
 	if len(args) < 2 || !filepath.IsAbs(args[1]) {
 		return usageError()
 	}
@@ -71,7 +77,7 @@ func run(ctx context.Context, args []string, ready func(string)) error {
 }
 
 func usageError() error {
-	return errors.New("usage: remedy-vault enroll <private-profile> (passphrase on standard input) or remedy-vault serve <private-profile> <loopback-address> <tls-cert> <tls-key> or remedy-vault read <https-origin> <trusted-cert> <route>...")
+	return errors.New("usage: remedy-vault enroll <private-profile> (passphrase on standard input) or remedy-vault serve <private-profile> <loopback-address> <tls-cert> <tls-key> or remedy-vault read|write|backup <https-origin> <trusted-cert> ...")
 }
 
 func enroll(path string, input io.Reader) error {
@@ -96,8 +102,22 @@ func enroll(path string, input io.Reader) error {
 	return nil
 }
 
+type passphraseInput struct {
+	*bufio.Reader
+	file *os.File
+}
+
+func newPassphraseInput(input io.Reader) *passphraseInput {
+	file, _ := input.(*os.File)
+	return &passphraseInput{Reader: bufio.NewReaderSize(input, 1027), file: file}
+}
+
 func readSecret(input io.Reader) ([]byte, error) {
-	if file, ok := input.(*os.File); ok && secret.IsTerminal(file.Fd()) {
+	reader, ok := input.(*passphraseInput)
+	if !ok {
+		reader = newPassphraseInput(input)
+	}
+	if file := reader.file; file != nil && secret.IsTerminal(file.Fd()) {
 		restore, hidden := secret.DisableEcho(file)
 		if !hidden {
 			return nil, errors.New("could not disable echo for the vault passphrase")
@@ -106,7 +126,7 @@ func readSecret(input io.Reader) ([]byte, error) {
 		fmt.Fprint(os.Stderr, "Vault passphrase: ")
 		defer fmt.Fprintln(os.Stderr)
 	}
-	line, err := bufio.NewReaderSize(input, 1027).ReadSlice('\n')
+	line, err := reader.ReadSlice('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		clear(line)
 		return nil, errors.New("read bounded vault passphrase from standard input")
@@ -115,6 +135,12 @@ func readSecret(input io.Reader) ([]byte, error) {
 }
 
 func readProfile(origin, certPath string, routes []string, input io.Reader, output io.Writer) error {
+	return withLease(origin, certPath, input, func(ctx context.Context, client *livevault.Client, token string) error {
+		return readRoutes(ctx, client, token, routes, output)
+	})
+}
+
+func withLease(origin, certPath string, input io.Reader, run func(context.Context, *livevault.Client, string) error) error {
 	cert, err := os.ReadFile(certPath)
 	if err != nil {
 		return err
@@ -135,10 +161,10 @@ func readProfile(origin, certPath string, routes []string, input io.Reader, outp
 	if err != nil {
 		return err
 	}
-	readErr := readRoutes(ctx, client, token, routes, output)
+	result := run(ctx, client, token)
 	lockCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
-	return errors.Join(readErr, client.Lock(lockCtx, token))
+	return errors.Join(result, client.Lock(lockCtx, token))
 }
 
 func readRoutes(ctx context.Context, client *livevault.Client, token string, routes []string, output io.Writer) error {
@@ -161,6 +187,58 @@ func readRoutes(ctx context.Context, client *livevault.Client, token string, rou
 	}
 	return nil
 }
+
+func writeProfile(origin, certPath, route, jsonPath string, input io.Reader, output io.Writer) error {
+	payload, err := os.ReadFile(jsonPath)
+	if err != nil {
+		return err
+	}
+	return withLease(origin, certPath, input, func(ctx context.Context, client *livevault.Client, token string) error {
+		response, err := client.Post(ctx, route, token, "application/json", bytes.NewReader(payload))
+		if err != nil {
+			return err
+		}
+		defer response.Body.Close()
+		if response.StatusCode < 200 || response.StatusCode >= 300 {
+			return fmt.Errorf("vault write returned HTTP %d", response.StatusCode)
+		}
+		_, err = io.Copy(output, response.Body)
+		return err
+	})
+}
+
+func exportProfile(origin, certPath, destination string, input io.Reader) error {
+	// Use one buffer across the independently prompted unlock and backup
+	// passphrases so a pipe cannot lose a prefetched second line.
+	reader := newPassphraseInput(input)
+	return withLease(origin, certPath, reader, func(ctx context.Context, client *livevault.Client, token string) error {
+		secret, err := readSecret(reader)
+		defer clear(secret)
+		if err != nil {
+			return err
+		}
+		response, err := client.Post(ctx, "/api/profile/backup", token, "application/octet-stream", bytes.NewReader(secret))
+		clear(secret)
+		if err != nil {
+			return err
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			return fmt.Errorf("vault backup returned HTTP %d", response.StatusCode)
+		}
+		file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.Copy(file, response.Body)
+		if err := errors.Join(copyErr, file.Sync(), file.Close()); err != nil {
+			_ = os.Remove(destination)
+			return err
+		}
+		return nil
+	})
+}
+
 func serve(ctx context.Context, home, verifierPath, addr, certPath, keyPath string, ready func(string)) error {
 	credentials, err := os.Open(verifierPath)
 	if err != nil {
@@ -175,7 +253,7 @@ func serve(ctx context.Context, home, verifierPath, addr, certPath, keyPath stri
 	if err != nil {
 		return err
 	}
-	data, closeData, err := httpapi.OpenVaultProfileReader(home)
+	data, closeData, err := httpapi.OpenVaultProfile(home)
 	if err != nil {
 		return err
 	}

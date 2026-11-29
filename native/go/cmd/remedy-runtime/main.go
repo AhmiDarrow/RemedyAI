@@ -17,6 +17,7 @@ import (
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/cli"
 	"github.com/AhmiDarrow/RemedyAI/native/go/httpapi"
+	"github.com/AhmiDarrow/RemedyAI/native/go/livevault"
 	"github.com/AhmiDarrow/RemedyAI/native/go/parentwatch"
 	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 	"github.com/AhmiDarrow/RemedyAI/native/go/servelock"
@@ -64,6 +65,14 @@ func resolveServeAddr(listen string, serve bool) string {
 }
 
 func main() {
+	// The normal sidecar and CLI cannot reopen the old plaintext profile
+	// once this Windows account has an administrator-registered vault.
+	if len(os.Args) != 2 || (os.Args[1] != "--probe" && os.Args[1] != "--version") {
+		if registered, err := livevault.RegisteredForCurrentUser(); registered || err != nil {
+			fmt.Fprintln(os.Stderr, "This Windows account uses Remedy Vault. Open the vault from Remedy Desktop.")
+			os.Exit(1)
+		}
+	}
 	// `remedy <command>`: the Python launcher execs this binary with the
 	// user's argv, so the CLI lives here. Runtime flags (--probe, --serve,
 	// --listen) fall through to the flag parser below.

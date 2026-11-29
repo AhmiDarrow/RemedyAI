@@ -115,6 +115,19 @@ if ($Mode -ne 'Run') {
             }
         }
     }
+    if (Test-Path -LiteralPath (Join-Path $fixture 'source/memory.db')) {
+        throw 'The old profile is still available at its former path.'
+    }
+    try {
+        $old = [IO.File]::OpenRead((Join-Path $fixture 'legacy-hold/memory.db'))
+        $old.Dispose()
+        throw 'Direct access to the retired profile was allowed.'
+    } catch {
+        if ($_.Exception.GetBaseException() -isnot [UnauthorizedAccessException]) {
+            throw
+        }
+    }
+
     $address = (Get-Content -Raw -LiteralPath (Join-Path $fixture 'output/vault.address')).Trim()
     $certPath = Join-Path $fixture 'output/vault-public.pem'
     $routes = @(
@@ -129,6 +142,42 @@ if ($Mode -ne 'Run') {
             throw "Vault response did not contain $expected."
         }
     }
+    # The registered Windows account may no longer use the ordinary sidecar.
+    $PSNativeCommandUseErrorActionPreference = $false
+    $fallbackOutput = & $runtime --home (Join-Path $fixture 'exports') memory list 2>&1
+    $fallbackCode = $LASTEXITCODE
+    $PSNativeCommandUseErrorActionPreference = $true
+    if ($fallbackCode -eq 0 -or ($fallbackOutput -join " ") -notlike '*uses Remedy Vault*') {
+        throw 'The normal runtime did not refuse to reopen the old profile.'
+    }
+    $env:REMEDY_VAULT_FIXTURE = '1'
+    Start-Sleep -Milliseconds 1100
+    & (Join-Path $fixture 'vault-desktop-test.exe') --ignored --exact windows_vault_desktop_unlock_write_lock
+    Start-Sleep -Milliseconds 1100
+
+    $exportRoot = Join-Path $fixture 'exports'
+    function Write-VaultFixture($route, $value) {
+        $payload = Join-Path $exportRoot 'fixture-request.json'
+        $value | ConvertTo-Json -Compress | Set-Content -LiteralPath $payload
+        $result = $unlockPhrase | & $vault write $address $certPath $route $payload
+        Start-Sleep -Milliseconds 1100
+        return $result
+    }
+    $created = Write-VaultFixture '/api/sessions' @{ title = 'Session created inside the vault' } | ConvertFrom-Json
+    $newSession = $created.id
+    if (!$newSession) {
+        throw 'Protected session creation returned no ID.'
+    }
+    $null = Write-VaultFixture '/api/memory/notes' @{ title = 'Vault write'; content = 'ultramarine protected vault memory' }
+    $null = Write-VaultFixture "/api/sessions/$newSession/attachments" @{
+        filename = 'protected.txt'
+        content_type = 'text/plain'
+        data_base64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('new protected attachment'))
+    }
+    $null = Write-VaultFixture "/api/sessions/$newSession/turns/new-turn/record" @{ outcome = 'new protected turn evidence' }
+    $archive = Join-Path $exportRoot 'live-vault-export.age'
+    @($unlockPhrase, $phrase) | & $vault backup $address $certPath $archive
+    $newSession | Set-Content -LiteralPath (Join-Path $exportRoot 'new-session.txt')
     exit 0
 }
 
@@ -145,10 +194,21 @@ $archive = Join-Path $fixture 'backup.age'
 $probeScript = Join-Path $fixture 'verify.ps1'
 $users = @()
 $serviceInstalled = $false
+$registeredSid = $null
+$registry = "HKLM:\SOFTWARE\RemedyAI\Vault"
+$exportRoot = Join-Path $fixture "exports"
 try {
-    $null = New-Item -ItemType Directory -Path $fixture, $source, $output
+    $null = New-Item -ItemType Directory -Path $fixture, $source, $output, $exportRoot
     go -C (Join-Path $PSScriptRoot '../../native/go') build -o $runtime ./cmd/remedy-runtime
     go -C (Join-Path $PSScriptRoot '../../native/go') build -o (Join-Path $fixture 'remedy-vault.exe') ./cmd/remedy-vault
+    $cargoOutput = cargo test --locked --manifest-path (Join-Path $PSScriptRoot '../../desktop/remedyui/Cargo.toml') --test vault --no-run --message-format=json
+    $artifact = $cargoOutput | ForEach-Object { $_ | ConvertFrom-Json } |
+        Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'vault' -and $_.executable } |
+        Select-Object -Last 1
+    if (!$artifact) {
+        throw 'Could not find the desktop vault test binary.'
+    }
+    Copy-Item -LiteralPath $artifact.executable -Destination (Join-Path $fixture 'vault-desktop-test.exe')
     $portProbe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     $portProbe.Start()
     try {
@@ -195,6 +255,19 @@ try {
             icacls $output /grant ('*{0}:(OI)(CI)M' -f $sid)
             icacls $archive /grant ('*{0}:R' -f $sid)
         }
+        if ($kind -eq 'reader') {
+            icacls $exportRoot /grant ('*{0}:(OI)(CI)M' -f $sid)
+            $hold = Join-Path $fixture 'legacy-hold'
+            Move-Item -LiteralPath $source -Destination $hold
+            icacls $hold /deny ('*{0}:(OI)(CI)F' -f $sid) /T
+            $registration = @{
+                origin = $listenURL
+                certificate = Get-Content -Raw -LiteralPath $certFile
+            } | ConvertTo-Json -Compress
+            $null = New-Item -Path $registry -Force
+            $null = New-ItemProperty -LiteralPath $registry -Name $sid -Value $registration -PropertyType String -Force
+            $registeredSid = $sid
+        }
         $credentials = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
         $workerMode = if ($kind -eq 'owner') { 'Restore' } else { 'Probe' }
         Start-Service seclogon
@@ -216,7 +289,35 @@ try {
             Write-Output 'Probe denied direct reads and recovered profile data through a separate vault unlock.'
         }
     }
+    $recoveryRoot = Join-Path $fixture 'export-restored'
+    $protectedArchive = Join-Path $exportRoot 'live-vault-export.age'
+    $phrase | & $runtime --home $fixture memory recover-profile $protectedArchive $recoveryRoot
+    $restoredMemory = & $runtime --home $recoveryRoot memory search ultramarine
+    if (($restoredMemory -join " ") -notlike '*protected vault memory*') {
+        throw 'The exported backup did not recover the protected memory write.'
+    }
+    $protectedID = (Get-Content -Raw -LiteralPath (Join-Path $exportRoot 'new-session.txt')).Trim()
+    $recoveredAttachment = Join-Path $recoveryRoot "attachments/$protectedID/protected.txt"
+    $recoveredTurn = Join-Path $recoveryRoot "sessions/$protectedID/turns/new-turn.jsonl"
+    if ((Get-Content -Raw -LiteralPath $recoveredAttachment) -ne 'new protected attachment' -or
+        (Get-Content -Raw -LiteralPath $recoveredTurn) -notlike '*new protected turn evidence*') {
+        throw 'The exported backup did not recover the protected attachment or turn write.'
+    }
+    Invoke-FixtureRuntime $runtime $recoveryRoot {
+        param($url, $headers)
+        $listing = Invoke-RestMethod "$url/api/sessions" -Headers $headers
+        $original = $listing.sessions | Where-Object { $_.title -eq 'Cross-account session fixture' } | Select-Object -First 1
+        if (!$original -or !($listing.sessions | Where-Object { $_.id -eq $protectedID })) {
+            throw 'The exported backup did not preserve both the original and new session.'
+        }
+        $messages = Invoke-RestMethod "$url/api/sessions/$($original.id)/messages" -Headers $headers
+        if (!($messages.messages | Where-Object { $_.content -eq 'Desktop note written after vault cutover' })) {
+            throw 'The exported backup did not preserve the protected desktop write.'
+        }
+    }
+    Write-Output 'Live vault export recovered desktop notes, sessions, memory, attachments and turn logs.'
 } finally {
+    if ($registeredSid) { Remove-ItemProperty -LiteralPath $registry -Name $registeredSid }
     if ($serviceInstalled) {
         Stop-Service RemedyVault -ErrorAction SilentlyContinue
         sc.exe delete RemedyVault
