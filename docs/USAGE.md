@@ -659,8 +659,8 @@ remedy migrate openclaw ~/openclaw/skills --no-copy
 | `mcp_servers` | list | `[]` | MCP server configs |
 | `allow_skill_creation` | bool | `true` | Permit learning-generated skills |
 | `auto_approve_threshold` | float | `0.8` | Confidence threshold for auto-approval |
-| `shell_in_auto` | string | `"guard"` | Shell commands in Auto mode: `guard` asks when a command cannot be checked, `ask` always asks, `allow` never asks. See [SECURITY.md](SECURITY.md) |
-| `web_fetch_guard` | string | `"payload"` | Web fetches that could carry data out: `payload`, `ask`, `off` |
+| `shell_in_auto` | string | `"guard"` | Windows sandbox commands in Auto mode. `guard` asks about unclear requests, `ask` always asks, and `allow` permits routine sandbox commands. Host commands always require one-time approval. See [SECURITY.md](SECURITY.md) |
+| `web_fetch_guard` | string | `"payload"` | Legacy setting. Web requests from Remedy always require one-time approval. |
 | `messenger_tools` | string | `"safe"` | Read-only tools a messenger sender may use unasked: `safe`, `all`, `none` |
 | `peer_tools` | string | `"safe"` | The same for other agents and for routines created from outside: `safe`, `all`, `none` |
 | `api_max_body_mb` | int | `128` | Largest request body the local API reads, in MiB. `0` = no limit |
