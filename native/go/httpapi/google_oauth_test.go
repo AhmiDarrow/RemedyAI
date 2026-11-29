@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -169,6 +170,26 @@ func TestGoogleCallbackPublicNoBearer(t *testing.T) {
 	}
 	if !strings.Contains(rr.Body.String(), "Google sign-in failed") {
 		t.Fatalf("body=%s", rr.Body.String())
+	}
+}
+
+func TestGoogleOAuthUnavailableStorageDoesNotStart(t *testing.T) {
+	s, _ := newGoogleTestServer(t)
+	t.Setenv("REMEDY_GOOGLE_OAUTH_CLIENT_ID", "fixture-client")
+	status, _, text := doGoogleJSON(t, s, http.MethodPut, "/api/settings", map[string]any{
+		"assistant": map[string]any{"privacy_ai_accepted": true, "account_access_accepted": true},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("consent setup: %d %s", status, text)
+	}
+	googleCredentialStorage.(*googleKeyringProtector).get = func(string, string) (string, error) {
+		return "", errors.New("locked fixture keyring")
+	}
+	status, body, text := doGoogleJSON(t, s, http.MethodPost, "/api/assistant/google/oauth/start", map[string]any{
+		"permissions": []string{googleMailRead},
+	})
+	if status != http.StatusForbidden || body["auth_url"] != nil || !strings.Contains(text, errGoogleSecureStorageUnavailable.Error()) {
+		t.Fatalf("unexpected sign-in response: %d %s", status, text)
 	}
 }
 

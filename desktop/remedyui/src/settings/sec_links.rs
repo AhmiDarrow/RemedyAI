@@ -577,22 +577,7 @@ fn assistant(ui: &Ui, s: Settings) -> El {
             .child(planned)
             .child(form::action(ui, "Connect Google", "primary", {
                 let ui = ui.clone();
-                move || {
-                    if s.preview {
-                        connect_google(&ui, s, sign_in_ready(&s.assistant.get()));
-                        return;
-                    }
-                    let ui = ui.clone();
-                    super::http::request(s, "GET", "assistant/google".into(), None, move |result| {
-                        if s.banner.get_untracked().is_err() {
-                            return;
-                        }
-                        match result {
-                            Ok(status) => connect_google(&ui, s, sign_in_ready(&status)),
-                            Err(error) => { let _ = s.banner.try_set(error); }
-                        }
-                    });
-                }
+                move || connect_google(&ui, s)
             }))
             .child(form::action(ui, "Disconnect Google", "danger", move || {
                 bits::ask(s, "DELETE", "assistant/google", None, "Google disconnected.");
@@ -637,7 +622,7 @@ fn sign_in_ready(v: &Value) -> bool {
         || google.get("app").and_then(|a| a.get("client_id_set")).and_then(|x| x.as_bool()).unwrap_or(false)
 }
 
-fn connect_google(ui: &Ui, s: Settings, ready: bool) {
+fn connect_google(ui: &Ui, s: Settings) {
     let privacy = Signal::new(false);
     let account = Signal::new(false);
     let mail_read = Signal::new(false);
@@ -647,6 +632,13 @@ fn connect_google(ui: &Ui, s: Settings, ready: bool) {
     let client_secret = Signal::new(String::new());
     let err = Signal::new(String::new());
     let starting = Signal::new(false);
+    let ready = Signal::new(s.preview.then(|| sign_in_ready(&s.assistant.get())));
+    if !s.preview {
+        super::http::request(s, "GET", "assistant/google".into(), None, move |result| match result {
+            Ok(status) => { let _ = ready.try_set(Some(sign_in_ready(&status))); }
+            Err(error) => { let _ = err.try_set(error); }
+        });
+    }
     let notices = s.assistant.get().get("privacy").cloned().unwrap_or(Value::Null);
     let short = {
         let t = bits::str_of(&notices, "privacy_ai_short");
@@ -674,7 +666,7 @@ fn connect_google(ui: &Ui, s: Settings, ready: bool) {
         }
     });
     let err_line = w::text(ui, move || err.get()).variant("error");
-    let mut body = form::stack(ui)
+    let body = form::stack(ui)
         .child(form::hint(ui, short))
         .child(w::check(ui, privacy_label, privacy))
         .child(w::check(ui, account_label, account))
@@ -683,16 +675,15 @@ fn connect_google(ui: &Ui, s: Settings, ready: bool) {
         .child(w::check(ui, "Send Gmail messages", mail_send))
         .child(w::check(ui, "Read and manage Google Calendar events", calendar_events))
         .child(form::hint(ui, "Choose at least one permission to continue. Sign-in opens in your system browser."));
-    if !ready {
-        let secret_field = w::secret_input(ui, "OAuth client secret").placeholder("Optional");
-        let watch = secret_field.clone();
-        secret_field.observe_text(move || client_secret.set_if_changed(watch.value()));
-        body = body
-            .child(bits::field(ui, "OAuth client ID", client_id, "Client ID"))
-            .child(form::label(ui, "OAuth client secret"))
-            .child(secret_field.el().fill_width());
-    }
-    body = body
+    let secret_field = w::secret_input(ui, "OAuth client secret").placeholder("Optional");
+    let watch = secret_field.clone();
+    secret_field.observe_text(move || client_secret.set_if_changed(watch.value()));
+    let credentials = form::stack(ui)
+        .child(bits::field(ui, "OAuth client ID", client_id, "Client ID"))
+        .child(form::label(ui, "OAuth client secret"))
+        .child(secret_field.el().fill_width());
+    let body = body
+        .child(bits::visible_when(credentials, move || ready.get() == Some(false)))
         .child(err_line)
         .child(form::action(ui, "Continue", "primary", move || {
             if starting.get() {
@@ -706,6 +697,12 @@ fn connect_google(ui: &Ui, s: Settings, ready: bool) {
                 err.set("Not available in this preview.".into());
                 return;
             }
+            let Some(ready) = ready.get() else {
+                if err.get().is_empty() {
+                    err.set("Waiting for Google setup details.".into());
+                }
+                return;
+            };
             let permissions = [("mail_read", mail_read), ("mail_send", mail_send), ("calendar_events", calendar_events)]
                 .into_iter()
                 .filter_map(|(id, selected)| selected.get().then_some(id))

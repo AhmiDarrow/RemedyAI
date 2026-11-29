@@ -313,8 +313,15 @@ export function AssistantSection({
           </FormNotice>
         ) : null}
 
-        {googleConnected && google?.tokens_encoding_warning ? (
-          <FormNotice tone="warn">{google.tokens_encoding_warning}</FormNotice>
+        {google?.tokens_encoding_warning ? (
+          <FormNotice tone="warn">
+            {google.tokens_encoding_warning}
+            {!googleConnected && (
+              <FormLinkButton onClick={() => { void handleDisconnect() }}>
+                Remove saved Google access
+              </FormLinkButton>
+            )}
+          </FormNotice>
         ) : null}
 
         {googleConnected && google?.apis_warning ? (
@@ -333,7 +340,7 @@ export function AssistantSection({
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <span className="text-xs" style={{ color: 'var(--text-primary)' }}>
               {google?.email || 'Connected'}
-              {google?.tokens_encoding === 'dpapi' ? ' · sealed' : ''}
+              {google?.tokens_encoding === 'dpapi' || google?.tokens_encoding === 'keyring' ? ' · encrypted' : ''}
             </span>
             <FormLinkButton
               onClick={() => {

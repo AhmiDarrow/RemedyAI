@@ -161,11 +161,21 @@ func saveGoogleAppConfig(homeDir string, clientID, clientSecret *string, redirec
 }
 
 func loadGoogleTokens(homeDir string) googleTokens {
+	tokens := readGoogleTokens(homeDir)
+	if googleCheckGrantedScope(tokens.Scope, tokens.RequestedScope) != nil {
+		return googleTokens{TokenType: "Bearer"}
+	}
+	return tokens
+}
+
+// Disconnect may revoke an older encrypted grant. Only loadGoogleTokens may
+// use a grant for mail and calendar or report it as connected.
+func readGoogleTokens(homeDir string) googleTokens {
 	data, err := readGoogleSecureJSON(googleTokensPath(homeDir))
 	if err != nil || data == nil {
 		return googleTokens{TokenType: "Bearer"}
 	}
-	tokens := googleTokens{
+	return googleTokens{
 		AccessToken:    strings.TrimSpace(fmt.Sprint(nilToEmpty(data["access_token"]))),
 		RefreshToken:   strings.TrimSpace(fmt.Sprint(nilToEmpty(data["refresh_token"]))),
 		ExpiresAt:      anyFloat(data["expires_at"], 0),
@@ -174,10 +184,6 @@ func loadGoogleTokens(homeDir string) googleTokens {
 		RequestedScope: strings.TrimSpace(fmt.Sprint(nilToEmpty(data["requested_scope"]))),
 		Email:          strings.TrimSpace(fmt.Sprint(nilToEmpty(data["email"]))),
 	}
-	if googleCheckGrantedScope(tokens.Scope, tokens.RequestedScope) != nil {
-		return googleTokens{TokenType: "Bearer"}
-	}
-	return tokens
 }
 
 func saveGoogleTokens(homeDir string, tokens googleTokens) error {
@@ -598,7 +604,7 @@ func syncGoogleLinkedAccount(homeDir string, tokens googleTokens) {
 func disconnectGoogle(homeDir string) error {
 	googleTokenMu.Lock()
 	defer googleTokenMu.Unlock()
-	tokens := loadGoogleTokens(homeDir)
+	tokens := readGoogleTokens(homeDir)
 	if err := clearGoogleTokens(homeDir); err != nil {
 		return err
 	}
