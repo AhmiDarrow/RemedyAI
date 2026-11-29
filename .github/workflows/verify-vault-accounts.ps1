@@ -10,6 +10,40 @@ $fixtureSession = 'fixture-session'
 $attachment = "attachments/$fixtureSession/fixture.txt"
 $turn = "sessions/$fixtureSession/turns/fixture-turn.jsonl"
 
+function Invoke-FixtureRuntime($runtime, $home, [scriptblock]$check) {
+    $env:REMEDY_HOME = $home
+    $env:REMEDY_API_AUTH = '1'
+    $env:REMEDY_API_KEY = [guid]::NewGuid().ToString('N')
+    $stderr = Join-Path $home 'fixture-runtime.stderr.log'
+    $stdout = Join-Path $home 'fixture-runtime.stdout.log'
+    $process = Start-Process -FilePath $runtime -ArgumentList @('-serve', '-smoke-fixture', '-listen', '127.0.0.1:0') `
+        -RedirectStandardError $stderr -RedirectStandardOutput $stdout -WindowStyle Hidden -PassThru
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            $bound = Select-String -LiteralPath $stderr -Pattern 'remedy-runtime listening on (http://127\.0\.0\.1:\d+)' | Select-Object -First 1
+            if ($bound) {
+                break
+            }
+            if ($process.HasExited) {
+                throw "Fixture runtime exited before binding (exit $($process.ExitCode))."
+            }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (!$bound) {
+            throw 'Fixture runtime did not bind within 30 seconds.'
+        }
+        $baseURL = $bound.Matches[0].Groups[1].Value
+        & $check $baseURL @{ Authorization = "Bearer $env:REMEDY_API_KEY" }
+    } finally {
+        if (!$process.HasExited) {
+            Stop-Process -InputObject $process
+            $process.WaitForExit()
+        }
+        Remove-Item Env:REMEDY_API_KEY
+    }
+}
+
 if ($Mode -ne 'Run') {
     $fixture = $PSScriptRoot
     $runtime = Join-Path $fixture 'remedy-runtime.exe'
@@ -24,6 +58,14 @@ if ($Mode -ne 'Run') {
         if ((Get-Content -Raw -LiteralPath (Join-Path $restored $attachment)).Trim() -ne 'fixture attachment' -or
             (Get-Content -Raw -LiteralPath (Join-Path $restored $turn)).Trim() -ne '{"t":"status"}') {
             throw 'Recovered attachment or turn log differs from the source.'
+        }
+        Invoke-FixtureRuntime $runtime $restored {
+            param($url, $headers)
+            $result = Invoke-RestMethod "$url/api/sessions" -Headers $headers
+            $saved = @($result.sessions | Where-Object { $_.title -eq 'Cross-account session fixture' })
+            if ($saved.Count -ne 1) {
+                throw 'Recovered session is missing from the live runtime.'
+            }
         }
         exit 0
     }
@@ -70,6 +112,11 @@ try {
     'fixture attachment' | Set-Content -LiteralPath (Join-Path $source $attachment)
     '{"t":"status"}' | Set-Content -LiteralPath (Join-Path $source $turn)
     & $runtime --home $source memory add 'Migration fixture' 'ultramarine cross-account fixture'
+    Invoke-FixtureRuntime $runtime $source {
+        param($url, $headers)
+        $null = Invoke-RestMethod "$url/api/sessions" -Headers $headers -Method Post -ContentType 'application/json' `
+            -Body '{"title":"Cross-account session fixture"}'
+    }
     $phrase | & $runtime --home $source memory backup-profile $archive
 
     foreach ($kind in @('owner', 'reader')) {

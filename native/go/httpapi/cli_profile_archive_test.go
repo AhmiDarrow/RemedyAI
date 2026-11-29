@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/servelock"
 )
 
 func TestProfileArchiveRoundTrip(t *testing.T) {
@@ -73,6 +75,15 @@ func TestProfileArchiveRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	archive := filepath.Join(root, "backup.age")
 	const passphrase = "disposable profile fixture"
+	lock := servelock.New(home)
+	if ok, detail := lock.TryAcquire(); !ok {
+		t.Fatal(detail)
+	}
+	lockedErr := BackupProfileArchive(ctx, home, archive, passphrase)
+	lock.Release()
+	if lockedErr == nil {
+		t.Fatal("profile backup accepted a held runtime lock")
+	}
 	if err := BackupProfileArchive(ctx, home, archive, passphrase); err != nil {
 		t.Fatal(err)
 	}

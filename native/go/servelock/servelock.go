@@ -134,6 +134,14 @@ func (l *Lock) TryAcquire() (bool, string) {
 	return true, "acquired"
 }
 
+// Held reports whether this Lock acquired the file. A fail-open success or
+// an existing lease held by another Lock in this process returns false.
+func (l *Lock) Held() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.held && l.fh != nil
+}
+
 // Heartbeat refreshes the lock timestamp while serve is alive.
 func (l *Lock) Heartbeat() {
 	l.mu.Lock()

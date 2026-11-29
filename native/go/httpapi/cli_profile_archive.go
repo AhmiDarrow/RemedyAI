@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	"github.com/AhmiDarrow/RemedyAI/native/go/servelock"
 )
 
 const (
@@ -58,12 +60,22 @@ func BackupProfileArchive(ctx context.Context, home, destination, passphrase str
 		return err
 	}
 	defer root.Close()
-	info, err := root.Lstat("memory.db")
-	if err != nil {
-		return err
+	lock := servelock.New(home)
+	if ok, detail := lock.TryAcquire(); !ok || !lock.Held() {
+		return fmt.Errorf("cannot lock profile for backup: %s", detail)
 	}
-	if !info.Mode().IsRegular() {
-		return errors.New("profile memory.db must be a regular file")
+	defer lock.Release()
+	for _, name := range []string{"memory.db", "memory.db-wal", "memory.db-shm", "memory.db-journal"} {
+		info, err := root.Lstat(name)
+		if name != "memory.db" && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("profile database entry %q must be a regular file", name)
+		}
 	}
 	db, err := sql.Open("sqlite", recoverySQLiteURL(filepath.Join(home, "memory.db"), false))
 	if err != nil {
@@ -90,20 +102,21 @@ func BackupProfileArchive(ctx context.Context, home, destination, passphrase str
 	if err := writeProfileEntry(archive, profileArchiveFormat, 0, strings.NewReader("")); err != nil {
 		return err
 	}
-	if err := archive.WriteHeader(&tar.Header{Name: "memory.db", Mode: 0o600, Size: int64(len(snapshot))}); err != nil {
-		return err
-	}
-	if _, err := archive.Write(snapshot); err != nil {
+	if err := writeProfileEntry(archive, "memory.db", int64(len(snapshot)), bytes.NewReader(snapshot)); err != nil {
 		return err
 	}
 	bytesLeft, filesLeft := maxProfileArchiveBytes-int64(len(snapshot)), maxProfileArchiveFiles-1
 	for _, top := range []string{"attachments", "sessions"} {
-		if _, err := root.Lstat(top); errors.Is(err, os.ErrNotExist) {
+		info, err := root.Lstat(top)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
 			return err
 		}
-		err := fs.WalkDir(root.FS(), top, func(name string, entry fs.DirEntry, err error) error {
+		if !info.IsDir() {
+			return fmt.Errorf("profile entry %q must be a directory", top)
+		}
+		err = fs.WalkDir(root.FS(), top, func(name string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
