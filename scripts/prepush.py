@@ -226,8 +226,9 @@ NATIVE = Lane(
         # First, so the Go tests that spawn a process load the core this tree
         # builds. Without it they skip, and a wrong one went unseen.
         Step("zig build release-safe", "zig build -Doptimize=ReleaseSafe", cwd="native/zig"),
-        Step("go test", "go test -json -timeout=5m ./...", cwd="native/go"),
-        Step("go race", "go test -json -race -timeout=5m ./...", cwd="native/go"),
+        # Run every test without rehashing recorded filesystem inputs afterward.
+        Step("go test", "go test -json -count=1 ./...", cwd="native/go"),
+        Step("go race", "go test -json -count=1 -race ./...", cwd="native/go"),
         Step("go vet", "go vet ./...", cwd="native/go"),
         Step("language boundaries", "go run ./cmd/check-boundaries -root ..", cwd="native/go"),
         Step(
@@ -501,7 +502,9 @@ def _wsl_go_test_command() -> str | None:
     if shutil.which("wsl") is None:
         return ""
     go_dir = _wsl_path(ROOT / "native" / "go")
-    inner = f"cd {go_dir} && go test -json -timeout=5m ./..."
+    # Go's result cache hashes test filesystem inputs after the tests finish.
+    # On DrvFS that can keep the gate waiting after all the test binaries exit.
+    inner = f"cd {go_dir} && go test -json -count=1 ./..."
     return f'wsl -e bash -lc "{inner}"'
 
 
