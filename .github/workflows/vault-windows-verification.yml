@@ -41,8 +41,10 @@ jobs:
       - name: Build the local CPU model host
         shell: pwsh
         run: |
-          cmake -S .fixture/llama -B "$env:RUNNER_TEMP/llama-build" -A x64 -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_CURL=OFF
+          $configure = cmake -S .fixture/llama -B "$env:RUNNER_TEMP/llama-build" -A x64 -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=ON "-DOPENSSL_ROOT_DIR=$env:ProgramFiles/OpenSSL"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Write-Output $configure
+          if (($configure -join "`n") -notmatch 'OpenSSL found:') { throw 'The local model build requires OpenSSL.' }
           cmake --build "$env:RUNNER_TEMP/llama-build" --config Release --target llama-server --parallel 4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $binary = Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/llama-build" -Recurse -Filter llama-server.exe | Select-Object -First 1

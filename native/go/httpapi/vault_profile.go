@@ -41,6 +41,7 @@ func OpenVaultProfile(home string) (http.Handler, func() error, error) {
 	mux.HandleFunc("GET /api/sessions/{id}", s.handleGetSession)
 	mux.HandleFunc("GET /api/sessions/{id}/messages", s.handleListMessages)
 	if runner != nil {
+		runner.tools.store = store
 		s.runner = runner
 	}
 	mux.HandleFunc("POST /api/sessions/{id}/messages/stream", func(w http.ResponseWriter, r *http.Request) {

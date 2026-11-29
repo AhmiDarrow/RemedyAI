@@ -100,3 +100,30 @@ func TestVaultStudioTurnUsesScopedModelToolsAndProfile(t *testing.T) {
 		t.Fatal("protected execution accepted an ordinary host tool")
 	}
 }
+
+func TestVaultStudioTurnNeverResolvesOrdinaryProvider(t *testing.T) {
+	profile := t.TempDir()
+	fallback := filepath.Join(t.TempDir(), "ordinary-provider")
+	t.Setenv("REMEDY_HOME", fallback)
+	t.Setenv("REMEDY_LLM_PROVIDER", "openai")
+	t.Setenv("REMEDY_LLM_BASE_URL", "http://127.0.0.1:1/v1")
+	store, err := OpenCLIStore(filepath.Join(profile, "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	protected, closeProfile, err := OpenVaultProfile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeProfile()
+	w := httptest.NewRecorder()
+	protected.ServeHTTP(w, httptest.NewRequest("POST", "/api/sessions/disposable/messages/stream",
+		strings.NewReader(`{"message":"do not open the ordinary profile"}`)))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured vault accepted a turn: %d %s", w.Code, w.Body)
+	}
+	if _, err := os.Stat(fallback); !os.IsNotExist(err) {
+		t.Fatalf("ordinary profile was initialized: %v", err)
+	}
+}

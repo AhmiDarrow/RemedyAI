@@ -97,3 +97,52 @@ func TestVaultSeparateUnlockOverPinnedTLS(t *testing.T) {
 		t.Fatal("client accepted a non-loopback destination")
 	}
 }
+
+func TestVaultSeparateUnlockRevokesActiveRequest(t *testing.T) {
+	const passphrase = "disposable vault streaming passphrase"
+	verifier, err := NewVerifier([]byte(passphrase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	gate, err := NewGate(verifier, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(gate)
+	defer server.Close()
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	client, err := NewClient(server.URL, cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	token, err := client.Unlock(ctx, []byte(passphrase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		resp, err := client.Get(ctx, "/api/active-turn", token)
+		if err == nil {
+			err = resp.Body.Close()
+		}
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("protected request never began")
+	}
+	if err := client.Lock(ctx, token); err != nil {
+		t.Fatalf("locking did not cancel and drain the active request: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

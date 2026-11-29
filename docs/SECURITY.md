@@ -117,6 +117,12 @@ For a backup that also includes uploaded attachments, turn logs and their image 
 
 Run `remedy memory recover-profile <archive.age> <new-directory>` from the account that should own the recovered files. Choose a fresh directory on a filesystem that supports private permissions and atomic directory publication. Recovery uses the archive passphrase to authenticate the full archive and checks the database before making the directory available. The restored files are usable data in that account's filesystem.
 
+### Protected Studio on Windows
+
+The registered Windows account opens Studio through the separate vault unlock. The vault service can run turns against a separately configured loopback HTTPS model with a pinned certificate. The calculator and protected memory search run within the service's limited tool set. Filesystem, shell, browser and connector tools belong to the ordinary Studio runtime.
+
+The live profile uses SQLite and turn files under the dedicated Windows service identity and its directory permissions. The archive export is encrypted separately. Protected Studio uses its configured local model without consulting the ordinary provider settings or credentials.
+
 ## Reporting a problem
 
 Open an issue on the repository. For something that should not be public yet, say only that you have a security report and ask the maintainer for a private way to send it.

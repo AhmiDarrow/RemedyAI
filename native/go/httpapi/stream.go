@@ -283,6 +283,11 @@ func (s *Server) handleStreamMessage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "invalid JSON body"})
 		return
 	}
+	if runner, ok := s.runner.(*vaultRunner); ok && s.protectedProfile {
+		req.Model = &runner.adapter.Model
+		provider := "local"
+		req.Provider = &provider
+	}
 	userText := strings.TrimSpace(req.Message)
 	hasAtts := len(req.Attachments) > 0
 	if userText == "" && !hasAtts {
@@ -335,7 +340,7 @@ func (s *Server) handleStreamMessage(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Session not found"})
 			return
 		}
-		if sess.ProjectPath != nil {
+		if !s.protectedProfile && sess.ProjectPath != nil {
 			projectPath = effectiveTurnProjectPath(*sess.ProjectPath)
 		}
 		sp, sm := resolveSessionLLMBind(sess.LLMProvider, sess.Model, req.Provider, req.Model)
@@ -521,6 +526,10 @@ func (s *Server) runDetachedStream(
 		ts.signal("error", map[string]any{
 			"message": "Turn evidence is not being recorded: " + logErr.Error(),
 		})
+		if s.protectedProfile {
+			ts.done(requestID, "error", "Could not open the protected turn log.")
+			return
+		}
 	}
 
 	if ctx == nil {

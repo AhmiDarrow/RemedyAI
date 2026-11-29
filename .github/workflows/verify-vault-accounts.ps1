@@ -266,6 +266,7 @@ try {
         if ($kind -eq 'owner') {
             icacls $output /grant ('*{0}:(OI)(CI)M' -f $sid)
             icacls $archive /grant ('*{0}:R' -f $sid)
+            icacls (Join-Path $fixture 'model-registration.json') /grant ('*{0}:R' -f $sid)
         }
         if ($kind -eq 'reader') {
             icacls $exportRoot /grant ('*{0}:(OI)(CI)M' -f $sid)

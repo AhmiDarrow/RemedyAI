@@ -28,10 +28,12 @@ type vaultLocalModel struct {
 	Origin      string `json:"origin"`
 	Certificate string `json:"certificate"`
 	Model       string `json:"model"`
+	APIKey      string `json:"api_key"`
 }
 
 type vaultRunner struct {
 	adapter providers.OpenAICompat
+	tools   vaultTools
 }
 
 func openVaultModel(home string) (*vaultRunner, error) {
@@ -87,9 +89,22 @@ func openVaultModel(home string) (*vaultRunner, error) {
 			},
 		},
 	}
+	memory := map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":        "search_vault_memory",
+			"description": "Find previously saved notes about a topic inside the current protected profile.",
+			"parameters": map[string]any{
+				"type":                 "object",
+				"properties":           map[string]any{"query": map[string]any{"type": "string"}},
+				"required":             []string{"query"},
+				"additionalProperties": false,
+			},
+		},
+	}
 	return &vaultRunner{adapter: providers.OpenAICompat{
 		BaseURL: strings.TrimSuffix(base.String(), "/") + "/v1", Model: cfg.Model,
-		HTTPClient: client, Tools: []map[string]any{tool}, NCtx: 4096, LocalFit: true,
+		HTTPClient: client, APIKey: cfg.APIKey, Tools: []map[string]any{tool, memory}, NCtx: 4096, LocalFit: true,
 		Gen: providers.GenerationOptions{MaxOutputTokens: 512},
 	}}, nil
 }
@@ -111,14 +126,14 @@ func (runner *vaultRunner) RunTurn(parent context.Context, req TurnRequest, emit
 	}
 	model := &emittingModel{inner: vaultModelRounds{adapter: runner.adapter, requireTool: req.VaultCalculator}, emit: safeEmit}
 	engine := cognition.Engine{
-		Model: model, Tools: &emittingTools{inner: vaultTools{}, emit: safeEmit}, Policy: vaultTools{},
+		Model: model, Tools: &emittingTools{inner: runner.tools, emit: safeEmit}, Policy: runner.tools,
 		Config: cognition.Config{MaxIterations: 6, MaxToolCalls: 4, MaxLengthContinues: 1},
 	}
 	messages := append(historyMessages(req.History), cognition.UserText(req.Prompt))
 	outcome := engine.RunTurn(ctx, cognition.Turn{
 		System: "You are Remedy in the protected Studio. Respond to the current user. " +
 			"To multiply two integers, call multiply with integer arguments left and right. " +
-			"After the tool returns, give its result and do not call it again. /no_think",
+			"To find previously saved notes, call search_vault_memory. After a tool returns, answer the user. /no_think",
 		Messages: messages,
 	})
 	if emitErr != nil {
@@ -143,23 +158,27 @@ func (m vaultModelRounds) Stream(ctx context.Context, turn cognition.Turn) (<-ch
 		model.Tools = nil
 	} else if m.requireTool {
 		model.RequireTool = true
+		model.Tools = model.Tools[:1] // The desktop explicitly selected the calculator.
 	}
 	return model.Stream(ctx, turn)
 }
 
 // vaultTools has no project path, OS handle, network, shell, or vault token.
 // The service never loads the ordinary desktop tool registry.
-type vaultTools struct{}
+type vaultTools struct{ store *sessionStore }
 
 func (vaultTools) Decide(_ context.Context, call cognition.ToolCall) cognition.Decision {
-	if call.Name == "multiply" {
+	if call.Name == "multiply" || call.Name == "search_vault_memory" {
 		return cognition.Allow
 	}
 	return cognition.Deny
 }
 
-func (vaultTools) Execute(_ context.Context, call cognition.ToolCall) cognition.ToolResult {
+func (tools vaultTools) Execute(_ context.Context, call cognition.ToolCall) cognition.ToolResult {
 	result := cognition.ToolResult{ID: call.ID, Name: call.Name}
+	if call.Name == "search_vault_memory" {
+		return tools.memoryLookup(call, result)
+	}
 	var args struct {
 		Left  *int64 `json:"left"`
 		Right *int64 `json:"right"`
@@ -171,6 +190,31 @@ func (vaultTools) Execute(_ context.Context, call cognition.ToolCall) cognition.
 		result.Err = "multiply requires two integers between -1000000000 and 1000000000"
 		return result
 	}
-	result.Output = []byte(strconv.FormatInt(*args.Left**args.Right, 10))
+	result.Output = []byte(strconv.FormatInt((*args.Left)*(*args.Right), 10))
+	return result
+}
+func (tools vaultTools) memoryLookup(call cognition.ToolCall, result cognition.ToolResult) cognition.ToolResult {
+	var args struct {
+		Query string `json:"query"`
+	}
+	if tools.store == nil || json.Unmarshal(call.Input, &args) != nil ||
+		strings.TrimSpace(args.Query) == "" || len(args.Query) > 512 {
+		result.Err = "memory lookup requires a query of at most 512 bytes"
+		return result
+	}
+	rows, err := tools.store.searchMemoryWords(args.Query, 5)
+	if err != nil {
+		result.Err = "protected memory search failed"
+		return result
+	}
+	type match struct {
+		Title   string `json:"title"`
+		Content string `json:"content"`
+	}
+	matches := make([]match, 0, len(rows))
+	for _, row := range rows {
+		matches = append(matches, match{Title: truncStr(row.Title, 160), Content: truncStr(row.Content, 600)})
+	}
+	result.Output, _ = json.Marshal(matches)
 	return result
 }
