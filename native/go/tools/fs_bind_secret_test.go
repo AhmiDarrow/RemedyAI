@@ -75,13 +75,16 @@ func TestFileToolsDoNotExposeRawRemedyStorage(t *testing.T) {
 	base := t.TempDir()
 	home := filepath.Join(base, "profile")
 	t.Setenv("REMEDY_HOME", home)
-	for _, dir := range []string{"attachments", "backups", "workspace"} {
-		if err := os.MkdirAll(filepath.Join(home, dir), 0o700); err != nil {
+	privatePaths := []string{
+		"memory.db", "memory.db-wal", "usage.db", "facts.jsonl", "attachments/private.txt",
+		"backups/recovery.db", "sessions/fixture/turns/private.jsonl", "cas/eternal.db",
+	}
+	for _, name := range append(privatePaths, "workspace/notes.txt") {
+		path := filepath.Join(home, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
-	}
-	for _, name := range []string{"memory.db", "memory.db-wal", "attachments/private.txt", "backups/recovery.db", "workspace/notes.txt"} {
-		if err := os.WriteFile(filepath.Join(home, filepath.FromSlash(name)), []byte("fixture"), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -90,19 +93,27 @@ func TestFileToolsDoNotExposeRawRemedyStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bound.Close()
-	for _, name := range []string{"profile/memory.db", "profile/memory.db-wal", "profile/attachments/private.txt", "profile/backups/recovery.db"} {
-		if _, err := bound.locate(name); err == nil {
+	for _, name := range privatePaths {
+		if _, err := bound.locate("profile/" + name); err == nil {
 			t.Errorf("opened protected runtime data at %s", name)
 		}
 	}
 	if _, err := bound.locate("profile/workspace/notes.txt"); err != nil {
 		t.Fatalf("ordinary work file lost access: %v", err)
 	}
-	if err := walkBound(context.Background(), bound.root, ".", "**", func(path string, _ fs.DirEntry) error {
+	check := func(path string) error {
 		if path != "profile/workspace/notes.txt" {
 			t.Errorf("search listed protected runtime data: %s", path)
 		}
 		return nil
+	}
+	if err := walkBound(context.Background(), bound.root, ".", "**", func(path string, _ fs.DirEntry) error {
+		return check(path)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := walkHost(context.Background(), base, "**", func(path, _ string, _ fs.DirEntry) error {
+		return check(path)
 	}); err != nil {
 		t.Fatal(err)
 	}

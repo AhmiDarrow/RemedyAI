@@ -67,7 +67,7 @@ func RegisterShellTools(registry *Registry) error {
 			"required":["command"],
 			"properties":{
 				"command":{"type":"string","minLength":1,"description":"The command line to run, exactly as you would type it in a terminal. Pipes, redirection and && are the host shell's."},
-				"sandbox":{"type":"boolean","description":"Run on Windows without network or project access in a disposable scratch directory. Host commands require owner approval."},
+				"sandbox":{"type":"boolean","description":"Run a Windows cmd.exe command without network or project access in a disposable scratch directory. Leave shell and cwd unset. Host commands require owner approval."},
 				"cwd":{"type":"string","description":"Absolute working directory. Defaults to the bound project folder; a directory outside the allowed scope is clamped back to it."},
 				"timeout_ms":{"type":"integer","minimum":1,"maximum":600000,"description":"Kill the command after this long (default 600000, ten minutes). On timeout exit_code is 1 and timed_out is true."},
 				"background":{"type":"boolean","description":"Return a job_id immediately so other work can continue. Use jobs wait for the result."},
@@ -175,9 +175,8 @@ func executeBash(ctx context.Context, request Request) (Result, error) {
 	if command == "" {
 		return Result{}, fmt.Errorf("%w: command is required — pass the command line as a single string", ErrInvalidInput)
 	}
-	if body.Sandbox && (body.Cwd != "" || body.WSL || body.Background ||
-		(body.Shell != "" && !strings.EqualFold(body.Shell, "powershell"))) {
-		return Result{}, fmt.Errorf("%w: sandboxed bash uses a temporary directory and system PowerShell, without WSL or background jobs", ErrInvalidInput)
+	if body.Sandbox && (body.Cwd != "" || body.WSL || body.Background || body.Shell != "") {
+		return Result{}, fmt.Errorf("%w: sandboxed bash uses a temporary directory and system cmd.exe, without WSL or background jobs", ErrInvalidInput)
 	}
 	cwd, err := normalizeBashCwd(body.Cwd)
 	if err != nil {
@@ -199,9 +198,9 @@ func executeBash(ctx context.Context, request Request) (Result, error) {
 		if runtime.GOOS != "windows" || !filepath.IsAbs(systemRoot) {
 			return Result{}, fmt.Errorf("%w: the AppContainer sandbox requires Windows", ErrInvalidInput)
 		}
-		executable := filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-		argv = []string{executable, "-NoProfile", "-NonInteractive", "-Command", command}
-		shellKind = "Windows PowerShell (AppContainer)"
+		executable := filepath.Join(systemRoot, "System32", "cmd.exe")
+		argv = []string{executable, "/d", "/c", command}
+		shellKind = "Windows Command Prompt (AppContainer)"
 	} else if body.WSL {
 		if runtime.GOOS != "windows" {
 			return Result{}, fmt.Errorf("%w: wsl:true is only available on Windows", ErrInvalidInput)

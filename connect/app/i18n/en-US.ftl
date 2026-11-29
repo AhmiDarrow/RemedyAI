@@ -11,6 +11,7 @@ pair-go = Pair
 pair-note = A code works once and expires after a minute. Nothing leaves this phone except to your own PC.
 pair-working = Pairing with your PC…
 pair-empty = Paste the pairing code first.
+pair-storage-error = RemedyConnect could not open private pairing storage. Close the app and try again.
 link-connecting = Reaching your PC…
 link-connected-lan = Connected over your home network
 link-connected-tailscale = Connected over Tailscale

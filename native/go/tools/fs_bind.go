@@ -75,7 +75,10 @@ func assistantProfileRoots() []string {
 	}
 	for _, home := range remedyHomes {
 		if home != "" {
-			for _, name := range []string{"memory.db", "memory.db-wal", "memory.db-shm", "memory.db-journal", "backups", "attachments"} {
+			for _, name := range []string{"attachments", "backups", "cas", "checkpoints", "myelin", "partner_state", "sessions", "soul", "time_crystal"} {
+				paths = append(paths, filepath.Join(home, name))
+			}
+			for _, name := range privateProfileFiles {
 				paths = append(paths, filepath.Join(home, name))
 			}
 		}
@@ -97,13 +100,20 @@ func assistantProfileRoots() []string {
 	return roots
 }
 
-func isProfileDatabaseFile(name string) bool {
-	switch strings.ToLower(winName(name)) {
-	case "memory.db", "memory.db-wal", "memory.db-shm", "memory.db-journal":
-		return true
-	default:
-		return false
+var privateProfileFiles = []string{
+	"memory.db", "memory.db-wal", "memory.db-shm", "memory.db-journal",
+	"usage.db", "usage.db-wal", "usage.db-shm", "usage.db-journal",
+	"facts.jsonl", "life_goals.json",
+}
+
+func isPrivateProfileFile(name string) bool {
+	name = winName(name)
+	for _, candidate := range privateProfileFiles {
+		if strings.EqualFold(name, candidate) {
+			return true
+		}
 	}
+	return false
 }
 
 // underAuthHome reports whether p is inside the tool home's auth folder, as
@@ -404,7 +414,7 @@ func walkHost(ctx interface{ Err() error }, base, pattern string, visit func(rel
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		if isProfileDatabaseFile(d.Name()) && toolPathProtection(p, profiles) != "" {
+		if isPrivateProfileFile(d.Name()) && toolPathProtection(p, profiles) != "" {
 			return nil
 		}
 		return visit(rel, p, d)

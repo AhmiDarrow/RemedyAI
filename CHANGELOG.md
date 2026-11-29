@@ -10,7 +10,7 @@ All notable changes to Remedy are documented here.
 
 - Browser, web, connector and host-command tools ask for one-time approval and show the action and destination where available. Approval modes and saved approvals cannot waive this check.
 - Windows scratch commands can run in an isolated AppContainer with no network or workspace access. Commands that need the host and external coding helpers ask first.
-- File tools keep local assistant profiles and Remedy’s database files out of ordinary project access. Messenger conversations stay separate from the desktop by default.
+- File tools keep local assistant profiles, raw databases, attachments and saved turn logs out of ordinary project access. Messenger conversations stay separate from the desktop by default.
 - Memory and chat database backups are encrypted by default. Recovery checks the passphrase and writes to a new file. The live database still uses the owner’s filesystem permissions and stores its contents in plaintext.
 
 ### Fixed
@@ -19,7 +19,7 @@ All notable changes to Remedy are documented here.
 
 ### Added
 
-- RemedyConnect for Android ships as a signed ARM64 APK alongside the desktop packages.
+- RemedyConnect for Android ships as a signed ARM64 APK alongside the desktop packages. Its pairing credential stays on the device and is excluded from Android backups.
 
 ## [2.1.16] - 2026-11-29
 

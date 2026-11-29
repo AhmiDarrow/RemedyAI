@@ -33,7 +33,7 @@ Each of these only ever adds a question. None of them lets through what the appr
 
 ### Shell commands and external helpers
 
-The Windows scratch sandbox can run commands with no network or project access. A command that needs the real project, a host toolchain, WSL, or a coding helper requires one-time approval. The legacy `shell_in_auto` option cannot waive that checkpoint. Built-in file editing in the selected project keeps its existing Ask and Auto behavior.
+The Windows scratch sandbox can run Command Prompt commands with no network or project access. A command that needs the real project, a host toolchain, WSL, or a coding helper requires one-time approval. The legacy `shell_in_auto` option cannot waive that checkpoint. Built-in file editing in the selected project keeps its existing Ask and Auto behavior.
 
 ### Approval for web requests
 
@@ -92,7 +92,7 @@ Default `128`. A request that says it is larger is refused with HTTP 413; one th
 
 - **Remedy's own secrets** (`.remedy/auth`): file tools never open them and searches never walk into them, including when your project folder is your home folder, in full access scope, and through Windows short names and alternate spellings.
 - **Other assistant profiles**: Remedy's built-in file tools skip account-level Codex and Claude profiles, including custom locations configured with `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. To share a chat, choose a text or Markdown export with **Import Session**. Shell commands and external programs still run with their own operating-system permissions.
-- **Local database files**: Built-in file tools block the standard saved-chat and memory database, its SQLite sidecars, its backups, and the attachment store. Use the conversation, memory, or explicit export controls to work with that data.
+- **Local profile data**: Built-in file tools block the internal databases, their SQLite sidecars, backups, attachments, saved turn logs and memory state. Use the conversation, memory, or explicit export controls to work with that data.
 - **The local API** listens on `127.0.0.1` only, needs a token, and refuses token requests from other web sites. The RemedyUI desktop checks it is talking to Remedy's own runtime before sending the token; the Tauri desktop does not make that check yet, so a program that takes the API port before Remedy starts could receive the token from it.
 - **Phone**: a new phone can be paired only from this PC or the home network. Removing a phone cuts it off on every path. A phone cannot change the model address, approval mode, access scope, project folder or the safeguards.
 - **Downloads Remedy makes herself** (voice and listening models) are checked against pinned checksums.

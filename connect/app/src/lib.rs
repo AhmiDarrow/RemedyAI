@@ -213,15 +213,38 @@ fn tr(ui: &Ui, id: &'static str) -> String {
     messages().text(ui, id)
 }
 
+#[cfg(any(target_os = "android", test))]
+mod pairing_storage;
+
 /// Opens the app's window (on Android, the activity's).
 pub fn app(app: &App) {
+    #[cfg(target_os = "android")]
+    let (data, key_file) = {
+        let Some(storage) = app.data_dir().and_then(|data| {
+            pairing_storage::android_key_file(&data)
+                .inspect_err(|err| {
+                    remedy_ui::android::log(&format!("RemedyConnect pairing storage: {err}"));
+                })
+                .ok()
+                .map(|key_file| (data, key_file))
+        }) else {
+            app.open(WindowSpec::new("Remedy").size(412.0, 892.0), |ui, _| {
+                ui.root().child(w::text(ui, tr(ui, "pair-storage-error")));
+            });
+            return;
+        };
+        storage
+    };
+    #[cfg(not(target_os = "android"))]
     let data = app.data_dir().unwrap_or_else(std::env::temp_dir);
+    #[cfg(not(target_os = "android"))]
+    let key_file = data.join("connect.json");
     let _ = std::fs::create_dir_all(&data);
     // Grove keeps its small prefs file under REMEDY_HOME, and must never try
     // to start a runtime of its own: Remedy lives on the PC.
     std::env::set_var("REMEDY_HOME", &data);
     std::env::set_var("REMEDY_DESKTOP_NO_SPAWN", "1");
-    let link = Link::new(data.join("connect.json"));
+    let link = Link::new(key_file);
     let host = app.clone();
     app.open(WindowSpec::new("Remedy").size(412.0, 892.0), move |ui, _| {
         link.start();
