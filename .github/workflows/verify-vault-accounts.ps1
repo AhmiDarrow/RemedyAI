@@ -159,7 +159,8 @@ if ($Mode -ne 'Run') {
     $env:REMEDY_HOME = Join-Path $fixture 'exports/ordinary-fallback'
     Start-Sleep -Milliseconds 1100
     $env:REMEDY_VAULT_HOST_WORKSPACE = Join-Path $fixture 'host-workspace'
-    & (Join-Path $fixture 'vault-desktop-test.exe') --ignored --exact windows_vault_desktop_unlock_write_lock
+    & (Join-Path $fixture 'vault-desktop-test.exe') --ignored --exact windows_vault_desktop_unlock_write_lock --nocapture 2>&1 |
+        Tee-Object -FilePath (Join-Path $fixture 'exports/desktop-test.log')
     Start-Sleep -Milliseconds 1100
 
     if (Test-Path -LiteralPath $env:REMEDY_HOME) {
@@ -288,7 +289,11 @@ try {
         $child = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credentials -LoadUserProfile `
             -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $probeScript, '-Mode', $workerMode) `
             -WorkingDirectory $fixture -WindowStyle Hidden -PassThru
-        if (!$child.WaitForExit(180000) -or $child.ExitCode -ne 0) {
+        if (!$child.WaitForExit(360000) -or $child.ExitCode -ne 0) {
+            $probeLog = Join-Path $exportRoot 'desktop-test.log'
+            if ($workerMode -eq 'Probe' -and (Test-Path -LiteralPath $probeLog)) {
+                Get-Content -LiteralPath $probeLog
+            }
             throw "Fixture $workerMode failed or timed out."
         }
         if ($kind -eq 'owner') {

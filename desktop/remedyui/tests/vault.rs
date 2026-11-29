@@ -20,7 +20,12 @@ fn wait(app: &mut TestApp, mut condition: impl FnMut(&TestApp) -> bool) {
         }
         thread::sleep(Duration::from_millis(20));
     }
-    panic!("vault window did not reach the expected state");
+    let screen: Vec<_> = app
+        .reader_view()
+        .iter()
+        .filter_map(|node| node.name.clone())
+        .collect();
+    panic!("vault window did not reach the expected state: {screen:?}");
 }
 
 #[test]
@@ -68,6 +73,7 @@ fn windows_vault_desktop_unlock_write_lock() {
     app.type_text("Use multiply with left 19 and right 23. After the tool result, answer only with the number. Test reference VAULT-TURN-ONLY-97C1.");
     assert!(app.press(Role::Button, "Send with calculator"));
     wait_for_turn(&mut app);
+    println!("Vault calculator turn finished");
     let workspace = std::env::var("REMEDY_VAULT_HOST_WORKSPACE").expect("ordinary host fixture");
     app.find(Role::TextInput, "Host workspace path")
         .expect("host workspace input")
@@ -78,12 +84,15 @@ fn windows_vault_desktop_unlock_write_lock() {
         .focus();
     app.type_text("Call workspace_read with path fixture.txt. Report the line you read.");
     assert!(app.press(Role::Button, "Read workspace with Studio"));
+    println!("Requested the Ask mode workspace read");
     wait(&mut app, |app| {
         app.find(Role::Button, "Approve host tool").is_some()
     });
     assert!(!turn_saved(&app), "the turn has to wait for host approval");
     assert!(app.press(Role::Button, "Approve host tool"));
+    println!("Approved the Ask mode workspace read");
     wait(&mut app, turn_saved);
+    println!("Ask mode workspace read finished");
     let prompt = app
         .find(Role::TextInput, "Host tool request")
         .expect("host tool composer");
@@ -91,10 +100,12 @@ fn windows_vault_desktop_unlock_write_lock() {
     app.key(KeyEvent::press(Key::char('a')).with_modifiers(Modifiers::CTRL));
     app.type_text("Call workspace_read with path full.txt. Report the line you read.");
     assert!(app.press(Role::Button, "Send in Full mode"));
+    println!("Requested the Full mode workspace read");
     wait(&mut app, |app| {
         assert!(app.find(Role::Button, "Approve host tool").is_none());
         turn_saved(app)
     });
+    println!("Full mode workspace read finished without approval");
     assert!(app.press(Role::Button, "Lock vault"));
     wait(&mut app, |app| {
         app.find(Role::PasswordInput, "Vault passphrase").is_some()
