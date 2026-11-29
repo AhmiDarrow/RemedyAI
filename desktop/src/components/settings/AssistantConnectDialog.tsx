@@ -4,12 +4,18 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { browserStackHold } from '../../utils/browserStack'
 import { useDialogFocus } from '../../hooks/useDialogFocus'
 import { getServerUrl } from '../../api/client'
-import { saveGoogleApp } from '../../api/assistant'
+import { saveGoogleApp, type GooglePermission } from '../../api/assistant'
 import { updateSettings } from '../../api/settings'
+import { isTauri } from '../../api/tauri'
 import { RemedyLogo } from '../RemedyLogo'
 import { FormActionButton, FormLinkButton, FormToggle } from './formUi'
 
 const REDIRECT = () => getServerUrl() + '/api/assistant/google/callback'
+const GOOGLE_PERMISSIONS: { id: GooglePermission; label: string }[] = [
+  { id: 'mail_read', label: 'Read Gmail messages' },
+  { id: 'mail_send', label: 'Send Gmail messages' },
+  { id: 'calendar_events', label: 'Read and manage Google Calendar events' },
+]
 
 export type ConnectNotices = {
   privacy_ai_short?: string
@@ -26,7 +32,7 @@ export interface AssistantConnectDialogProps {
   signInReady: boolean
   busy?: boolean
   onClose: () => void
-  onContinue: () => void | Promise<void>
+  onContinue: (permissions: GooglePermission[], tab: Window | null) => Promise<void>
 }
 
 export function AssistantConnectDialog({
@@ -40,6 +46,7 @@ export function AssistantConnectDialog({
 }: AssistantConnectDialogProps): ReactNode {
   const [privacyAi, setPrivacyAi] = useState(false)
   const [accountAccess, setAccountAccess] = useState(false)
+  const [permissions, setPermissions] = useState<GooglePermission[]>([])
   const [showFull, setShowFull] = useState(false)
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
@@ -50,6 +57,16 @@ export function AssistantConnectDialog({
     if (!open) return
     return browserStackHold(`assistant-connect-${titleId}`)
   }, [open, titleId])
+  useEffect(() => {
+    if (open) return
+    setPrivacyAi(false)
+    setAccountAccess(false)
+    setPermissions([])
+    setShowFull(false)
+    setClientId('')
+    setClientSecret('')
+    setErr('')
+  }, [open])
 
   const dialogRef = useDialogFocus<HTMLDivElement>(open, () => {
     if (!working && !busy) onClose()
@@ -57,15 +74,16 @@ export function AssistantConnectDialog({
 
   if (!open) return null
 
-  const canContinue = privacyAi && accountAccess && (signInReady || Boolean(clientId.trim()))
+  const canContinue = privacyAi && accountAccess && permissions.length > 0 &&
+    (signInReady || Boolean(clientId.trim()))
 
   const submit = async () => {
     if (working || busy) return
     setErr('')
-    if (!privacyAi || !accountAccess) {
-      setErr('Accept both notices to continue.')
-      return
-    }
+    if (!canContinue) return
+    // Reserve a tab during the click so browser popup blocking does not depend on API latency.
+    const tab = isTauri() ? null : window.open('about:blank', '_blank')
+    if (tab) tab.opener = null
     setWorking(true)
     try {
       await updateSettings({
@@ -76,19 +94,15 @@ export function AssistantConnectDialog({
       })
       if (!signInReady) {
         const id = clientId.trim()
-        if (!id) {
-          setErr('Client ID required for this install.')
-          setWorking(false)
-          return
-        }
         await saveGoogleApp({
           client_id: id,
           ...(clientSecret.trim() ? { client_secret: clientSecret.trim() } : {}),
           redirect_uri: REDIRECT(),
         })
       }
-      await onContinue()
+      await onContinue(permissions, tab)
     } catch (e: unknown) {
+      tab?.close()
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
       setWorking(false)
@@ -151,6 +165,27 @@ export function AssistantConnectDialog({
             'I understand Remedy is an AI assistant; tokens stay local; tool results may go to my AI provider.'
           }
         />
+
+        <fieldset className="border-0 p-0 m-0 mb-3">
+          <legend className="text-xs font-semibold mb-1">Google access</legend>
+          {GOOGLE_PERMISSIONS.map(({ id, label }) => (
+            <label key={id} className="flex items-center gap-2 mb-2 text-xs">
+              <input
+                type="checkbox"
+                checked={permissions.includes(id)}
+                disabled={working || busy}
+                onChange={(e) => {
+                  const checked = e.target.checked
+                  setPermissions((current) => checked ? [...current, id] : current.filter((p) => p !== id))
+                }}
+              />
+              {label}
+            </label>
+          ))}
+          <p className="text-[11px] m-0" style={{ color: 'var(--text-muted)' }}>
+            Choose at least one permission to continue.
+          </p>
+        </fieldset>
         <FormToggle
           checked={accountAccess}
           onChange={setAccountAccess}
@@ -188,7 +223,7 @@ export function AssistantConnectDialog({
         )}
 
         {err ? (
-          <div className="text-[11px] mb-2" style={{ color: 'var(--error)' }}>
+          <div role="alert" className="text-[11px] mb-2" style={{ color: 'var(--error)' }}>
             {err}
           </div>
         ) : null}

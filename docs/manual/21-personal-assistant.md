@@ -56,7 +56,13 @@ Two routes. Prefer the first.
 |---|---|---|
 | Setup | 2-step verification + a 16-character app password | A Google Cloud project |
 | Works with | Gmail, Outlook/Hotmail/Live, Yahoo, Fastmail, iCloud | Gmail only |
-| Where the password lives | Remedy's encrypted local secret store | OAuth tokens, same store |
+| Where the credential lives | Remedy's local secret store | Encrypted with Windows DPAPI or a key stored in macOS Keychain or Linux Secret Service |
+
+For Google OAuth, choose the permissions you want in **Settings → Personal
+assistant**. Gmail read, Gmail send, and Calendar event access start off.
+Sign-in opens in your system browser. Remedy requires the platform credential
+store to connect. If you linked Google with an older version, reconnect and
+choose your permissions again.
 
 ```
 mail.connect       address + app_password   — verifies IMAP *and* SMTP before saving

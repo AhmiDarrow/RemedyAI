@@ -25,6 +25,7 @@ type gmcFake struct {
 // returns a temp home holding fake tokens.
 func newGMCFake(t *testing.T, access string, expires float64, refresh string, h func(w http.ResponseWriter, r *http.Request)) (*gmcFake, string) {
 	t.Helper()
+	useTestGoogleSecureStorage(t)
 	t.Setenv("REMEDY_GOOGLE_OAUTH_CLIENT_ID", "fake-client.example.com")
 	t.Setenv("REMEDY_GOOGLE_OAUTH_CLIENT_SECRET", "fake-secret")
 	f := &gmcFake{handler: h}
@@ -47,7 +48,8 @@ func newGMCFake(t *testing.T, access string, expires float64, refresh string, h 
 	t.Cleanup(func() { googleGmailAPI, googleCalendarAPI, googleTokenEndpoint = oldG, oldC, oldT })
 	home := t.TempDir()
 	if access != "" || refresh != "" {
-		if err := saveGoogleTokens(home, googleTokens{AccessToken: access, RefreshToken: refresh, ExpiresAt: expires, Email: "me@example.com"}); err != nil {
+		scopes, _ := googleRequestedScopes([]string{googleMailRead, googleMailSend, googleCalendarEvents})
+		if err := saveGoogleTokens(home, googleTokens{AccessToken: access, RefreshToken: refresh, ExpiresAt: expires, Email: "me@example.com", Scope: scopes, RequestedScope: scopes}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -313,7 +315,7 @@ func TestGoogleRefreshFailure(t *testing.T) {
 
 func TestGoogleMailCalendarNotConnected(t *testing.T) {
 	f, home := newGMCFake(t, "", 0, "", func(w http.ResponseWriter, r *http.Request) {})
-	for _, kind := range []string{"mail", "calendar"} {
+	for _, kind := range []string{googleMailRead, googleMailSend, googleCalendarEvents} {
 		if googleMailCalendarAvailable(home, kind) {
 			t.Fatal(kind)
 		}
@@ -332,11 +334,13 @@ func TestGoogleMailCalendarNotConnected(t *testing.T) {
 		t.Fatalf("%v %v %v", ms, cl, cc)
 	}
 	// Connected once a refresh token exists, even with no live access token.
-	if err := saveGoogleTokens(home, googleTokens{RefreshToken: "fake-refresh"}); err != nil {
+	scopes, _ := googleRequestedScopes([]string{googleMailRead})
+	if err := saveGoogleTokens(home, googleTokens{RefreshToken: "fake-refresh", Scope: scopes, RequestedScope: scopes}); err != nil {
 		t.Fatal(err)
 	}
-	if !googleMailCalendarAvailable(home, "mail") || !googleMailCalendarAvailable(home, "calendar") {
-		t.Fatal("refresh token should count as connected")
+	if !googleMailCalendarAvailable(home, googleMailRead) || googleMailCalendarAvailable(home, googleMailSend) ||
+		googleMailCalendarAvailable(home, googleCalendarEvents) {
+		t.Fatal("refresh token should enable only the selected scope")
 	}
 }
 

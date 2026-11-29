@@ -52,6 +52,8 @@ export interface GoogleOAuthPoll {
   credentials?: GoogleAuthStatus
 }
 
+export type GooglePermission = 'mail_read' | 'mail_send' | 'calendar_events'
+
 export async function getGoogleStatus(): Promise<GoogleAuthStatus> {
   return apiFetch<GoogleAuthStatus>('/assistant/google')
 }
@@ -68,10 +70,10 @@ export async function saveGoogleApp(body: {
   })
 }
 
-export async function startGoogleOAuth(redirectUri?: string): Promise<GoogleOAuthStart> {
+export async function startGoogleOAuth(permissions: GooglePermission[]): Promise<GoogleOAuthStart> {
   return apiFetch<GoogleOAuthStart>('/assistant/google/oauth/start', {
     method: 'POST',
-    body: JSON.stringify(redirectUri ? { redirect_uri: redirectUri } : {}),
+    body: JSON.stringify({ permissions }),
   })
 }
 

@@ -12,6 +12,7 @@ All notable changes to Remedy are documented here.
 - Windows scratch commands can run in an isolated AppContainer with no network or workspace access. Commands that need the host and external coding helpers ask first.
 - File tools keep local assistant profiles, raw databases, attachments and saved turn logs out of ordinary project access. Messenger conversations stay separate from the desktop by default.
 - Memory and chat database backups are encrypted by default. Recovery checks the passphrase and writes to a new file. The live database still uses the owner’s filesystem permissions and stores its contents in plaintext.
+- Google account linking opens in the system browser and requires encrypted credential storage. Gmail read, Gmail send, and Calendar event access each require an explicit selection. Existing connections must be authorized again.
 
 ### Fixed
 

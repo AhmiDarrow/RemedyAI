@@ -31,6 +31,7 @@ var externalOwners = map[string]string{
 	"golang.org/x/crypto":                      "connect",
 	"modernc.org/sqlite":                       "httpapi",
 	"filippo.io/age":                           "httpapi",
+	"github.com/zalando/go-keyring":            "httpapi",
 }
 
 func main() {

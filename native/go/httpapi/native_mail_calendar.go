@@ -18,14 +18,14 @@ func attachNativeMailCalendar(registry *tools.Registry, homeDir string) error {
 	}
 	type native func(context.Context, string, map[string]any) (map[string]any, error)
 	rows := []struct {
-		id, kind string
-		run      native // Google
-		other    native // IMAP/SMTP or CalDAV
+		id, permission string
+		run            native // Google
+		other          native // IMAP/SMTP or CalDAV
 	}{
-		{"mail.list", "mail", toolMailListGoogle, toolMailListIMAP},
-		{"mail.send", "mail", toolMailSendGoogle, toolMailSendSMTP},
-		{"calendar.list_events", "calendar", toolCalendarListGoogle, toolCalendarListCalDAV},
-		{"calendar.create_event", "calendar", toolCalendarCreateGoogle, toolCalendarCreateCalDAV},
+		{"mail.list", googleMailRead, toolMailListGoogle, toolMailListIMAP},
+		{"mail.send", googleMailSend, toolMailSendGoogle, toolMailSendSMTP},
+		{"calendar.list_events", googleCalendarEvents, toolCalendarListGoogle, toolCalendarListCalDAV},
+		{"calendar.create_event", googleCalendarEvents, toolCalendarCreateGoogle, toolCalendarCreateCalDAV},
 	}
 	for _, row := range rows {
 		row := row
@@ -35,7 +35,7 @@ func attachNativeMailCalendar(registry *tools.Registry, homeDir string) error {
 		err := registry.WrapExecutor(row.id, 1, func(tools.Executor) tools.Executor {
 			return tools.ExecutorFunc(func(ctx context.Context, req tools.Request) (tools.Result, error) {
 				run := row.run
-				if !googleMailCalendarAvailable(homeDir, row.kind) {
+				if !googleMailCalendarAvailable(homeDir, row.permission) {
 					run = row.other
 				}
 				input := map[string]any{}

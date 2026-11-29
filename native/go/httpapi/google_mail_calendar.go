@@ -40,18 +40,19 @@ const (
 // googleMailCalendarAvailable mirrors get_google_gmail / get_google_calendar:
 // Google wins whenever the stored tokens are "connected" (a live access token
 // or a refresh token); otherwise the Python falls through to IMAP / CalDAV.
-func googleMailCalendarAvailable(homeDir string, kind string) bool {
-	if kind != "mail" && kind != "calendar" {
-		return false
-	}
-	return loadGoogleTokens(homeDir).connected()
+func googleMailCalendarAvailable(homeDir, permission string) bool {
+	tokens := loadGoogleTokens(homeDir)
+	return tokens.connected() && tokens.permits(permission)
 }
 
 // googleValidAccessToken is get_valid_access_token (Go had no refresh yet).
-func googleValidAccessToken(homeDir string) (string, error) {
+func googleValidAccessToken(homeDir, permission string) (string, error) {
 	googleTokenMu.Lock()
 	defer googleTokenMu.Unlock()
 	t := loadGoogleTokens(homeDir)
+	if !t.permits(permission) {
+		return "", fmt.Errorf("Google permission is unavailable. Reconnect Google with the required permission in Settings.")
+	}
 	if !t.connected() && t.RefreshToken == "" {
 		return "", fmt.Errorf("Google not connected — Settings → Personal assistant → Connect Google.")
 	}
@@ -90,17 +91,24 @@ func googleValidAccessToken(homeDir string) (string, error) {
 	}
 	t.ExpiresAt = float64(time.Now().UnixNano())/1e9 + exp
 	if s := strings.TrimSpace(fmt.Sprint(nilToEmpty(data["scope"]))); s != "" {
+		// A refresh cannot silently expand a user's existing grant.
+		if err := googleCheckGrantedScope(s, t.Scope); err != nil {
+			return "", err
+		}
 		t.Scope = s
 	}
 	if err := saveGoogleTokens(homeDir, t); err != nil {
 		return "", err
 	}
+	if !t.permits(permission) {
+		return "", fmt.Errorf("Google no longer grants the required permission.")
+	}
 	return access, nil
 }
 
 // googleAPIRequest is GoogleGmailProvider._request / GoogleCalendarProvider._request.
-func googleAPIRequest(ctx context.Context, homeDir, base, ua, product, method, path string, query url.Values, body map[string]any) (map[string]any, error) {
-	token, err := googleValidAccessToken(homeDir)
+func googleAPIRequest(ctx context.Context, homeDir, permission, base, ua, product, method, path string, query url.Values, body map[string]any) (map[string]any, error) {
+	token, err := googleValidAccessToken(homeDir, permission)
 	if err != nil {
 		return nil, err
 	}
@@ -178,11 +186,15 @@ func googleAPIRequest(ctx context.Context, homeDir, base, ua, product, method, p
 }
 
 func gmailRequest(ctx context.Context, homeDir, method, path string, q url.Values, body map[string]any) (map[string]any, error) {
-	return googleAPIRequest(ctx, homeDir, googleGmailAPI, "RemedyDesktop-Gmail/1.0", "Gmail", method, path, q, body)
+	permission := googleMailRead
+	if method == http.MethodPost {
+		permission = googleMailSend
+	}
+	return googleAPIRequest(ctx, homeDir, permission, googleGmailAPI, "RemedyDesktop-Gmail/1.0", "Gmail", method, path, q, body)
 }
 
 func calendarRequest(ctx context.Context, homeDir, method, path string, q url.Values, body map[string]any) (map[string]any, error) {
-	return googleAPIRequest(ctx, homeDir, googleCalendarAPI, "RemedyDesktop-Google-Calendar/1.0", "Calendar", method, path, q, body)
+	return googleAPIRequest(ctx, homeDir, googleCalendarEvents, googleCalendarAPI, "RemedyDesktop-Google-Calendar/1.0", "Calendar", method, path, q, body)
 }
 
 // pyStr is str(v or "") for JSON-decoded values.
@@ -252,7 +264,7 @@ func gmailHeaders(meta map[string]any) map[string]string {
 }
 
 func toolMailListGoogle(ctx context.Context, homeDir string, input map[string]any) (map[string]any, error) {
-	if !googleMailCalendarAvailable(homeDir, "mail") {
+	if !googleMailCalendarAvailable(homeDir, googleMailRead) {
 		return map[string]any{"ok": false, "messages": []any{}, "count": 0, "error": googleNoMailMsg}, nil
 	}
 	query := strings.TrimSpace(pyStr(input["query"]))
@@ -324,7 +336,7 @@ func gmailRawMessage(to, subject, body string) string {
 }
 
 func toolMailSendGoogle(ctx context.Context, homeDir string, input map[string]any) (map[string]any, error) {
-	if !googleMailCalendarAvailable(homeDir, "mail") {
+	if !googleMailCalendarAvailable(homeDir, googleMailSend) {
 		return map[string]any{"ok": false, "error": googleNoMailMsg}, nil
 	}
 	to := strings.TrimSpace(pyStr(input["to"]))
@@ -364,7 +376,7 @@ func calendarTimes(o any, fallback string) string {
 }
 
 func toolCalendarListGoogle(ctx context.Context, homeDir string, input map[string]any) (map[string]any, error) {
-	if !googleMailCalendarAvailable(homeDir, "calendar") {
+	if !googleMailCalendarAvailable(homeDir, googleCalendarEvents) {
 		return map[string]any{"ok": false, "events": []any{}, "count": 0, "error": googleNoCalMsg}, nil
 	}
 	days, err := pyIntOr(input["days"], 7)
@@ -452,7 +464,7 @@ func googleEventTime(s string) map[string]any {
 }
 
 func toolCalendarCreateGoogle(ctx context.Context, homeDir string, input map[string]any) (map[string]any, error) {
-	if !googleMailCalendarAvailable(homeDir, "calendar") {
+	if !googleMailCalendarAvailable(homeDir, googleCalendarEvents) {
 		return map[string]any{"ok": false, "error": googleNoCalMsg}, nil
 	}
 	title := strings.TrimSpace(pyStr(input["title"]))

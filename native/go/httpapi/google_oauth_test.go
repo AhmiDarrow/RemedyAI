@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const googleTestToken = "tok-google-test-not-a-secret"
 
 func newGoogleTestServer(t *testing.T) (*Server, string) {
 	t.Helper()
+	useTestGoogleSecureStorage(t)
 	home := t.TempDir()
 	t.Setenv("REMEDY_HOME", home)
 	t.Setenv("REMEDY_GOOGLE_OAUTH_CLIENT_ID", "")
@@ -82,7 +85,9 @@ func TestGoogleSaveAppAndOAuthGates(t *testing.T) {
 		t.Fatalf("app=%v", app)
 	}
 
-	code, body, text = doGoogleJSON(t, s, http.MethodPost, "/api/assistant/google/oauth/start", map[string]any{})
+	code, body, text = doGoogleJSON(t, s, http.MethodPost, "/api/assistant/google/oauth/start", map[string]any{
+		"permissions": []string{googleMailSend},
+	})
 	if code != http.StatusForbidden {
 		t.Fatalf("oauth without consent want 403 got %d %s", code, text)
 	}
@@ -97,7 +102,13 @@ func TestGoogleSaveAppAndOAuthGates(t *testing.T) {
 		t.Fatalf("settings %d %s", code, text)
 	}
 
-	code, body, text = doGoogleJSON(t, s, http.MethodPost, "/api/assistant/google/oauth/start", map[string]any{})
+	code, _, text = doGoogleJSON(t, s, http.MethodPost, "/api/assistant/google/oauth/start", map[string]any{})
+	if code != http.StatusForbidden {
+		t.Fatalf("oauth without explicit permissions want 403 got %d %s", code, text)
+	}
+	code, body, text = doGoogleJSON(t, s, http.MethodPost, "/api/assistant/google/oauth/start", map[string]any{
+		"permissions": []string{googleMailSend},
+	})
 	if code != http.StatusOK {
 		t.Fatalf("oauth start %d %s", code, text)
 	}
@@ -107,6 +118,14 @@ func TestGoogleSaveAppAndOAuthGates(t *testing.T) {
 	authURL, _ := body["auth_url"].(string)
 	if !strings.Contains(authURL, "accounts.google.com") || !strings.Contains(authURL, "code_challenge") {
 		t.Fatalf("auth_url=%s", authURL)
+	}
+	u, err := url.Parse(authURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	if q.Get("scope") != "openid email "+googlePermissionScopes[googleMailSend] || q.Has("include_granted_scopes") {
+		t.Fatalf("unexpected OAuth permissions: %v", q.Get("scope"))
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/assistant/google/callback?code=x&state=bogus", nil)
@@ -153,14 +172,89 @@ func TestGoogleCallbackPublicNoBearer(t *testing.T) {
 	}
 }
 
+func TestGoogleOAuthCallbackRejectsWiderGrantAndDropsOldRefreshToken(t *testing.T) {
+	s, home := newGoogleTestServer(t)
+	t.Setenv("REMEDY_GOOGLE_OAUTH_CLIENT_ID", "local-fixture-client")
+	code, _, body := doGoogleJSON(t, s, http.MethodPut, "/api/settings", map[string]any{
+		"assistant": map[string]any{"privacy_ai_accepted": true, "account_access_accepted": true},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("consent setup: %d %s", code, body)
+	}
+	oldScope, _ := googleRequestedScopes([]string{googleMailRead})
+	if err := saveGoogleTokens(home, googleTokens{RefreshToken: "previous-fixture", Scope: oldScope, RequestedScope: oldScope}); err != nil {
+		t.Fatal(err)
+	}
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/userinfo" {
+			_, _ = w.Write([]byte(`{"email":"fixture@example.test"}`))
+			return
+		}
+		if r.FormValue("code_verifier") == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		scope := googlePermissionScopes[googleMailSend]
+		if r.FormValue("code") == "too-wide" {
+			scope += " https://www.googleapis.com/auth/gmail.modify"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "next-fixture", "scope": scope})
+	}))
+	defer fake.Close()
+	oldToken, oldUser := googleTokenEndpoint, googleUserInfoEndpoint
+	googleTokenEndpoint, googleUserInfoEndpoint = fake.URL+"/token", fake.URL+"/userinfo"
+	defer func() { googleTokenEndpoint, googleUserInfoEndpoint = oldToken, oldUser }()
+	callback := func(authCode string) int {
+		status, start, text := doGoogleJSON(t, s, http.MethodPost, "/api/assistant/google/oauth/start", map[string]any{
+			"permissions": []string{googleMailSend},
+		})
+		state, _ := start["state"].(string)
+		if status != http.StatusOK || state == "" {
+			t.Fatalf("sign-in start: %d %s", status, text)
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+			"/api/assistant/google/callback?"+url.Values{"code": {authCode}, "state": {state}}.Encode(), nil))
+		return rec.Code
+	}
+	if got := callback("too-wide"); got != http.StatusBadRequest {
+		t.Fatalf("wider grant returned %d", got)
+	}
+	if tokens := loadGoogleTokens(home); !tokens.permits(googleMailRead) || tokens.permits(googleMailSend) {
+		t.Fatal("wider grant replaced the previous connection")
+	}
+	if got := callback("selected-only"); got != http.StatusOK {
+		t.Fatalf("selected grant returned %d", got)
+	}
+	tokens := loadGoogleTokens(home)
+	if !tokens.connected() || !tokens.permits(googleMailSend) || tokens.permits(googleMailRead) ||
+		tokens.permits(googleCalendarEvents) || tokens.RefreshToken != "" {
+		t.Fatal("successful reauthorization must replace both the prior grant and its refresh credential")
+	}
+}
+
 func TestGoogleDisconnect(t *testing.T) {
 	s, home := newGoogleTestServer(t)
-	_ = saveGoogleTokens(home, googleTokens{
-		AccessToken:  "ya29.not-real",
-		RefreshToken: "1//not-real",
-		ExpiresAt:    9999999999,
-		Email:        "user@example.com",
-	})
+	revoked := make(chan string, 1)
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		revoked <- r.FormValue("token")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer fake.Close()
+	oldRevoke := googleRevokeEndpoint
+	googleRevokeEndpoint = fake.URL
+	defer func() { googleRevokeEndpoint = oldRevoke }()
+	scopes, _ := googleRequestedScopes([]string{googleMailRead})
+	if err := saveGoogleTokens(home, googleTokens{
+		AccessToken:    "ya29.not-real",
+		RefreshToken:   "1//not-real",
+		ExpiresAt:      9999999999,
+		Email:          "user@example.com",
+		Scope:          scopes,
+		RequestedScope: scopes,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	code, body, text := doGoogleJSON(t, s, http.MethodDelete, "/api/assistant/google", nil)
 	if code != http.StatusOK {
 		t.Fatalf("disconnect %d %s", code, text)
@@ -168,5 +262,13 @@ func TestGoogleDisconnect(t *testing.T) {
 	google, _ := body["google"].(map[string]any)
 	if google["connected"] != false {
 		t.Fatalf("google=%v", google)
+	}
+	select {
+	case token := <-revoked:
+		if token != "1//not-real" {
+			t.Fatal("disconnect should revoke the refresh credential when present")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("disconnect did not reach the test revocation endpoint")
 	}
 }

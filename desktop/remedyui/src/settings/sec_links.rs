@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use remedy_ui::extra::{qr_code, QrOptions};
 use remedy_ui::reactive::{Effect, Signal};
@@ -576,7 +577,22 @@ fn assistant(ui: &Ui, s: Settings) -> El {
             .child(planned)
             .child(form::action(ui, "Connect Google", "primary", {
                 let ui = ui.clone();
-                move || connect_google(&ui, s)
+                move || {
+                    if s.preview {
+                        connect_google(&ui, s, sign_in_ready(&s.assistant.get()));
+                        return;
+                    }
+                    let ui = ui.clone();
+                    super::http::request(s, "GET", "assistant/google".into(), None, move |result| {
+                        if s.banner.get_untracked().is_err() {
+                            return;
+                        }
+                        match result {
+                            Ok(status) => connect_google(&ui, s, sign_in_ready(&status)),
+                            Err(error) => { let _ = s.banner.try_set(error); }
+                        }
+                    });
+                }
             }))
             .child(form::action(ui, "Disconnect Google", "danger", move || {
                 bits::ask(s, "DELETE", "assistant/google", None, "Google disconnected.");
@@ -621,13 +637,16 @@ fn sign_in_ready(v: &Value) -> bool {
         || google.get("app").and_then(|a| a.get("client_id_set")).and_then(|x| x.as_bool()).unwrap_or(false)
 }
 
-fn connect_google(ui: &Ui, s: Settings) {
+fn connect_google(ui: &Ui, s: Settings, ready: bool) {
     let privacy = Signal::new(false);
     let account = Signal::new(false);
+    let mail_read = Signal::new(false);
+    let mail_send = Signal::new(false);
+    let calendar_events = Signal::new(false);
     let client_id = Signal::new(String::new());
     let client_secret = Signal::new(String::new());
     let err = Signal::new(String::new());
-    let ready = sign_in_ready(&s.assistant.get());
+    let starting = Signal::new(false);
     let notices = s.assistant.get().get("privacy").cloned().unwrap_or(Value::Null);
     let short = {
         let t = bits::str_of(&notices, "privacy_ai_short");
@@ -658,15 +677,27 @@ fn connect_google(ui: &Ui, s: Settings) {
     let mut body = form::stack(ui)
         .child(form::hint(ui, short))
         .child(w::check(ui, privacy_label, privacy))
-        .child(w::check(ui, account_label, account));
+        .child(w::check(ui, account_label, account))
+        .child(form::label(ui, "Google access"))
+        .child(w::check(ui, "Read Gmail messages", mail_read))
+        .child(w::check(ui, "Send Gmail messages", mail_send))
+        .child(w::check(ui, "Read and manage Google Calendar events", calendar_events))
+        .child(form::hint(ui, "Choose at least one permission to continue. Sign-in opens in your system browser."));
     if !ready {
+        let secret_field = w::secret_input(ui, "OAuth client secret").placeholder("Optional");
+        let watch = secret_field.clone();
+        secret_field.observe_text(move || client_secret.set_if_changed(watch.value()));
         body = body
             .child(bits::field(ui, "OAuth client ID", client_id, "Client ID"))
-            .child(bits::field(ui, "OAuth client secret", client_secret, "Optional"));
+            .child(form::label(ui, "OAuth client secret"))
+            .child(secret_field.el().fill_width());
     }
     body = body
         .child(err_line)
         .child(form::action(ui, "Continue", "primary", move || {
+            if starting.get() {
+                return;
+            }
             if !privacy.get() || !account.get() {
                 err.set("Accept both notices to continue.".into());
                 return;
@@ -675,22 +706,35 @@ fn connect_google(ui: &Ui, s: Settings) {
                 err.set("Not available in this preview.".into());
                 return;
             }
+            let permissions = [("mail_read", mail_read), ("mail_send", mail_send), ("calendar_events", calendar_events)]
+                .into_iter()
+                .filter_map(|(id, selected)| selected.get().then_some(id))
+                .collect::<Vec<_>>();
+            if permissions.is_empty() {
+                err.set("Choose at least one Google permission to continue.".into());
+                return;
+            }
             let id = client_id.get();
+            if !ready && id.trim().is_empty() {
+                err.set("Client ID required for this install.".into());
+                return;
+            }
             let secret = client_secret.get();
-            let ready = ready;
+            starting.set(true);
+            err.set(String::new());
             super::http::put_settings(
                 s,
                 json!({ "assistant": { "privacy_ai_accepted": true, "account_access_accepted": true } }),
                 move |out| {
                     if let Err(e) = out {
-                        err.set(e);
+                        let _ = starting.try_set(false);
+                        let _ = err.try_set(e);
+                        return;
+                    }
+                    if starting.get_untracked().is_err() {
                         return;
                     }
                     if !ready {
-                        if id.trim().is_empty() {
-                            err.set("Client ID required for this install.".into());
-                            return;
-                        }
                         let origin = runtime::origin();
                         let mut app = json!({
                             "client_id": id.trim(),
@@ -701,14 +745,15 @@ fn connect_google(ui: &Ui, s: Settings) {
                         }
                         super::http::request(s, "PUT", "assistant/google/app".into(), Some(app), move |out| {
                             if let Err(e) = out {
-                                err.set(e);
+                                let _ = starting.try_set(false);
+                                let _ = err.try_set(e);
                                 return;
                             }
-                            start_google(s, err, close_when);
+                            start_google(s, err, close_when, starting, permissions);
                         });
                         return;
                     }
-                    start_google(s, err, close_when);
+                    start_google(s, err, close_when, starting, permissions);
                 },
             );
         }))
@@ -721,21 +766,80 @@ fn connect_google(ui: &Ui, s: Settings) {
     *holder.borrow_mut() = Some(modal);
 }
 
-fn start_google(s: Settings, err: Signal<String>, close_when: Signal<bool>) {
+fn start_google(
+    s: Settings,
+    err: Signal<String>,
+    close_when: Signal<bool>,
+    starting: Signal<bool>,
+    permissions: Vec<&'static str>,
+) {
+    if starting.get_untracked().is_err() {
+        return;
+    }
     let origin = runtime::origin();
     let redirect = format!("{}/api/assistant/google/callback", origin.trim_end_matches('/'));
-    super::http::request(s, "POST", "assistant/google/oauth/start".into(), Some(json!({ "redirect_uri": redirect })), move |out| {
-        match out {
-            Ok(v) => {
-                let url = state::jstr(&v, "auth_url", "");
-                if !url.is_empty() {
-                    bits::open_in_browser_rail(&url);
-                }
-                s.banner.set("Continue in the browser, then return here.".into());
-                close_when.set(true);
-            }
-            Err(e) => err.set(e),
+    let body = json!({ "redirect_uri": redirect, "permissions": permissions });
+    super::http::request(s, "POST", "assistant/google/oauth/start".into(), Some(body), move |out| {
+        if starting.get_untracked().is_err() {
+            return;
         }
+        let value = match out {
+            Ok(value) => value,
+            Err(e) => {
+                let _ = starting.try_set(false);
+                let _ = err.try_set(e);
+                return;
+            }
+        };
+        let state = state::jstr(&value, "state", "");
+        let url = state::jstr(&value, "auth_url", "");
+        let valid = url::Url::parse(&url).is_ok_and(|url| {
+            url.scheme() == "https" && url.host_str() == Some("accounts.google.com")
+                && url.port_or_known_default() == Some(443) && url.username().is_empty() && url.password().is_none()
+        });
+        if !valid || state.is_empty() || !state.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
+            let _ = starting.try_set(false);
+            let _ = err.try_set("Remedy received an invalid Google sign-in link.".into());
+            return;
+        }
+        let Some(app) = super::prefs::host() else {
+            let _ = starting.try_set(false);
+            let _ = err.try_set("The system browser is unavailable.".into());
+            return;
+        };
+        app.open_url(url, move |result| {
+            let _ = starting.try_set(false);
+            if result.is_err() {
+                let _ = err.try_set("The system browser could not be opened.".into());
+                return;
+            }
+            let _ = s.banner.try_set("Finish Google sign-in in your system browser.".into());
+            let _ = close_when.try_set(true);
+            poll_google(s, state, Instant::now() + Duration::from_secs(300));
+        });
+    });
+}
+
+fn poll_google(s: Settings, state: String, deadline: Instant) {
+    let Some(app) = super::prefs::host() else { return };
+    app.after(Duration::from_secs(2), move || {
+        if s.banner.get_untracked().is_err() {
+            return;
+        }
+        if Instant::now() >= deadline {
+            let _ = s.banner.try_set("Google sign-in expired. Try connecting again.".into());
+            return;
+        }
+        let path = format!("assistant/google/oauth/status?state={state}");
+        super::http::request(s, "GET", path, None, move |out| match out {
+            Ok(value) if value.get("status").and_then(Value::as_str) == Some("connected") => {
+                let _ = s.banner.try_set("Google connected.".into());
+            }
+            Ok(value) if value.get("status").and_then(Value::as_str) == Some("error") => {
+                let _ = s.banner.try_set(state::jstr(&value, "error", "Google sign-in failed."));
+            }
+            _ => poll_google(s, state, deadline),
+        });
     });
 }
 

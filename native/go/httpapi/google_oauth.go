@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,25 +19,15 @@ import (
 )
 
 const (
-	googleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
-	googleTokenURL    = "https://oauth2.googleapis.com/token"
-	googleUserInfoURL = "https://www.googleapis.com/oauth2/v2/userinfo"
-	googleRevokeURL   = "https://oauth2.googleapis.com/revoke"
+	googleAuthURL         = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleTokenURL        = "https://oauth2.googleapis.com/token"
+	googleUserInfoURL     = "https://www.googleapis.com/oauth2/v2/userinfo"
+	googleRevokeURL       = "https://oauth2.googleapis.com/revoke"
 	googleDefaultRedirect = "http://127.0.0.1:7400/api/assistant/google/callback"
 	googleConsentVersion  = "gmail_ro_compose_cal_events_v1"
 	googlePendingTTL      = 900.0
 	googleDoneTTL         = 60.0
 )
-
-var googleScopes = []string{
-	"openid",
-	"email",
-	"profile",
-	"https://www.googleapis.com/auth/gmail.readonly",
-	"https://www.googleapis.com/auth/gmail.compose",
-	"https://www.googleapis.com/auth/gmail.modify",
-	"https://www.googleapis.com/auth/calendar.events",
-}
 
 type googleAppConfig struct {
 	ClientID     string
@@ -57,17 +48,17 @@ func (c googleAppConfig) toPublic() map[string]any {
 		"client_id_set":     strings.TrimSpace(c.ClientID) != "",
 		"client_secret_set": strings.TrimSpace(c.ClientSecret) != "",
 		"redirect_uri":      redir,
-		"scopes":            append([]string(nil), googleScopes...),
 	}
 }
 
 type googleTokens struct {
-	AccessToken  string
-	RefreshToken string
-	ExpiresAt    float64
-	TokenType    string
-	Scope        string
-	Email        string
+	AccessToken    string
+	RefreshToken   string
+	ExpiresAt      float64
+	TokenType      string
+	Scope          string
+	RequestedScope string
+	Email          string
 }
 
 func (t googleTokens) connected() bool {
@@ -100,8 +91,10 @@ func (t googleTokens) toPublic() map[string]any {
 }
 
 var (
-	googlePendingMu sync.Mutex
-	googlePending   = map[string]map[string]any{}
+	googlePendingMu        sync.Mutex
+	googlePending          = map[string]map[string]any{}
+	googleUserInfoEndpoint = googleUserInfoURL
+	googleRevokeEndpoint   = googleRevokeURL
 )
 
 func googleTokensPath(homeDir string) string {
@@ -127,7 +120,7 @@ func loadGoogleAppConfig(homeDir string) googleAppConfig {
 		strings.TrimSpace(os.Getenv("REMEDY_GOOGLE_OAUTH_REDIRECT_URI")),
 		googleDefaultRedirect,
 	)
-	if raw, err := readSealedJSON(googleAppConfigPath(homeDir)); err == nil && raw != nil {
+	if raw, err := readGoogleSecureJSON(googleAppConfigPath(homeDir)); err == nil && raw != nil {
 		if v := strings.TrimSpace(fmt.Sprint(nilToEmpty(raw["client_id"]))); v != "" {
 			cid = v
 		}
@@ -161,25 +154,30 @@ func saveGoogleAppConfig(homeDir string, clientID, clientSecret *string, redirec
 		"redirect_uri":  cur.RedirectURI,
 		"updated_at":    float64(time.Now().UnixNano()) / 1e9,
 	}
-	if err := writeSealedJSON(googleAppConfigPath(homeDir), payload); err != nil {
+	if err := writeGoogleSecureJSON(googleAppConfigPath(homeDir), payload); err != nil {
 		return cur, err
 	}
 	return cur, nil
 }
 
 func loadGoogleTokens(homeDir string) googleTokens {
-	data, err := readSealedJSON(googleTokensPath(homeDir))
+	data, err := readGoogleSecureJSON(googleTokensPath(homeDir))
 	if err != nil || data == nil {
 		return googleTokens{TokenType: "Bearer"}
 	}
-	return googleTokens{
-		AccessToken:  strings.TrimSpace(fmt.Sprint(nilToEmpty(data["access_token"]))),
-		RefreshToken: strings.TrimSpace(fmt.Sprint(nilToEmpty(data["refresh_token"]))),
-		ExpiresAt:    anyFloat(data["expires_at"], 0),
-		TokenType:    firstNonEmpty(strings.TrimSpace(fmt.Sprint(nilToEmpty(data["token_type"]))), "Bearer"),
-		Scope:        strings.TrimSpace(fmt.Sprint(nilToEmpty(data["scope"]))),
-		Email:        strings.TrimSpace(fmt.Sprint(nilToEmpty(data["email"]))),
+	tokens := googleTokens{
+		AccessToken:    strings.TrimSpace(fmt.Sprint(nilToEmpty(data["access_token"]))),
+		RefreshToken:   strings.TrimSpace(fmt.Sprint(nilToEmpty(data["refresh_token"]))),
+		ExpiresAt:      anyFloat(data["expires_at"], 0),
+		TokenType:      firstNonEmpty(strings.TrimSpace(fmt.Sprint(nilToEmpty(data["token_type"]))), "Bearer"),
+		Scope:          strings.TrimSpace(fmt.Sprint(nilToEmpty(data["scope"]))),
+		RequestedScope: strings.TrimSpace(fmt.Sprint(nilToEmpty(data["requested_scope"]))),
+		Email:          strings.TrimSpace(fmt.Sprint(nilToEmpty(data["email"]))),
 	}
+	if googleCheckGrantedScope(tokens.Scope, tokens.RequestedScope) != nil {
+		return googleTokens{TokenType: "Bearer"}
+	}
+	return tokens
 }
 
 func saveGoogleTokens(homeDir string, tokens googleTokens) error {
@@ -187,19 +185,20 @@ func saveGoogleTokens(homeDir string, tokens googleTokens) error {
 		return err
 	}
 	payload := map[string]any{
-		"access_token":  tokens.AccessToken,
-		"refresh_token": tokens.RefreshToken,
-		"expires_at":    tokens.ExpiresAt,
-		"token_type":    firstNonEmpty(tokens.TokenType, "Bearer"),
-		"scope":         tokens.Scope,
-		"email":         tokens.Email,
-		"updated_at":    float64(time.Now().UnixNano()) / 1e9,
+		"access_token":    tokens.AccessToken,
+		"refresh_token":   tokens.RefreshToken,
+		"expires_at":      tokens.ExpiresAt,
+		"token_type":      firstNonEmpty(tokens.TokenType, "Bearer"),
+		"scope":           tokens.Scope,
+		"requested_scope": tokens.RequestedScope,
+		"email":           tokens.Email,
+		"updated_at":      float64(time.Now().UnixNano()) / 1e9,
 	}
-	return writeSealedJSON(googleTokensPath(homeDir), payload)
+	return writeGoogleSecureJSON(googleTokensPath(homeDir), payload)
 }
 
-func clearGoogleTokens(homeDir string) {
-	removeAuthFile(googleTokensPath(homeDir))
+func clearGoogleTokens(homeDir string) error {
+	return removeGoogleSecureJSON(googleTokensPath(homeDir))
 }
 
 func googleConsentOK(homeDir string) (bool, string) {
@@ -321,7 +320,16 @@ func purgeGooglePendingLocked(now float64) {
 	}
 }
 
-func startGoogleOAuth(homeDir, redirectURI string) (map[string]any, error) {
+func cancelGooglePendingLocked(homeDir string) {
+	home := ResolveHomeDir(homeDir)
+	for state, row := range googlePending {
+		if row["home"] == home {
+			delete(googlePending, state)
+		}
+	}
+}
+
+func startGoogleOAuth(homeDir, redirectURI string, permissions []string) (map[string]any, error) {
 	if ok, reason := googleConsentOK(homeDir); !ok {
 		return nil, permissionError{reason}
 	}
@@ -329,9 +337,23 @@ func startGoogleOAuth(homeDir, redirectURI string) (map[string]any, error) {
 	if !app.configured() {
 		return nil, fmt.Errorf("Google sign-in is not configured for this Remedy build (set REMEDY_GOOGLE_OAUTH_CLIENT_ID).")
 	}
+	scopes, err := googleRequestedScopes(permissions)
+	if err != nil {
+		return nil, err
+	}
+	if err := googleSecureStorageAvailable(homeDir); err != nil {
+		return nil, permissionError{err.Error()}
+	}
 	redir := strings.TrimSpace(redirectURI)
 	if redir == "" {
 		redir = firstNonEmpty(app.RedirectURI, googleDefaultRedirect)
+	}
+	redirect, err := url.Parse(redir)
+	if err != nil || redirect.Scheme != "http" || redirect.User != nil ||
+		redirect.Path != "/api/assistant/google/callback" || redirect.RawQuery != "" ||
+		redirect.ForceQuery || redirect.Fragment != "" ||
+		!(strings.EqualFold(redirect.Hostname(), "localhost") || net.ParseIP(redirect.Hostname()).IsLoopback()) {
+		return nil, permissionError{"Google sign-in needs Remedy’s local loopback callback. Start Connect on the computer running Remedy."}
 	}
 	verifier, challenge, err := googlePKCEPair()
 	if err != nil {
@@ -346,25 +368,28 @@ func startGoogleOAuth(homeDir, redirectURI string) (map[string]any, error) {
 	params.Set("client_id", app.ClientID)
 	params.Set("redirect_uri", redir)
 	params.Set("response_type", "code")
-	params.Set("scope", strings.Join(googleScopes, " "))
+	params.Set("scope", scopes)
 	params.Set("state", state)
 	params.Set("code_challenge", challenge)
 	params.Set("code_challenge_method", "S256")
 	params.Set("access_type", "offline")
 	params.Set("prompt", "consent")
-	params.Set("include_granted_scopes", "true")
 	authURL := googleAuthURL + "?" + params.Encode()
 	now := float64(time.Now().UnixNano()) / 1e9
+	googleTokenMu.Lock()
 	googlePendingMu.Lock()
 	purgeGooglePendingLocked(now)
+	cancelGooglePendingLocked(homeDir)
 	googlePending[state] = map[string]any{
-		"code_verifier": verifier,
-		"redirect_uri":  redir,
-		"home":          ResolveHomeDir(homeDir),
-		"created_at":    now,
-		"status":        "pending",
+		"code_verifier":   verifier,
+		"redirect_uri":    redir,
+		"requested_scope": scopes,
+		"home":            ResolveHomeDir(homeDir),
+		"created_at":      now,
+		"status":          "pending",
 	}
 	googlePendingMu.Unlock()
+	googleTokenMu.Unlock()
 	return map[string]any{
 		"status":       "pending",
 		"state":        state,
@@ -395,12 +420,12 @@ func googlePendingStatus(state string) map[string]any {
 	}
 }
 
-func completeGoogleOAuth(homeDir, code, state string) (googleTokens, error) {
+func completeGoogleOAuth(homeDir, code, state string) (_ googleTokens, resultErr error) {
 	now := float64(time.Now().UnixNano()) / 1e9
 	googlePendingMu.Lock()
 	purgeGooglePendingLocked(now)
 	row := googlePending[state]
-	if row == nil {
+	if row == nil || (homeDir != "" && row["home"] != ResolveHomeDir(homeDir)) {
 		googlePendingMu.Unlock()
 		return googleTokens{}, fmt.Errorf("Invalid or expired OAuth state — start Connect again.")
 	}
@@ -425,10 +450,23 @@ func completeGoogleOAuth(homeDir, code, state string) (googleTokens, error) {
 		return googleTokens{}, fmt.Errorf("OAuth state missing verifier — start Connect again.")
 	}
 	redirectURI := strings.TrimSpace(fmt.Sprint(nilToEmpty(row["redirect_uri"])))
+	requestedScope := strings.TrimSpace(fmt.Sprint(nilToEmpty(row["requested_scope"])))
 	rowHome := strings.TrimSpace(fmt.Sprint(nilToEmpty(row["home"])))
 	row["status"] = "exchanging"
 	delete(row, "code_verifier")
 	googlePendingMu.Unlock()
+	defer func() {
+		if resultErr == nil {
+			return
+		}
+		googlePendingMu.Lock()
+		defer googlePendingMu.Unlock()
+		if pending := googlePending[state]; pending != nil && pending["status"] == "exchanging" {
+			pending["status"] = "error"
+			pending["error"] = clipStr(resultErr.Error(), 300)
+			pending["done_at"] = float64(time.Now().UnixNano()) / 1e9
+		}
+	}()
 
 	appHome := homeDir
 	if strings.TrimSpace(appHome) == "" {
@@ -445,60 +483,42 @@ func completeGoogleOAuth(homeDir, code, state string) (googleTokens, error) {
 	if strings.TrimSpace(app.ClientSecret) != "" {
 		form["client_secret"] = app.ClientSecret
 	}
-	data, err := googleHTTPForm(googleTokenURL, form)
+	data, err := googleHTTPForm(googleTokenEndpoint, form)
 	if err != nil {
-		googlePendingMu.Lock()
-		googlePending[state] = map[string]any{
-			"status":     "error",
-			"error":      clipStr(err.Error(), 200),
-			"created_at": now,
-			"done_at":    float64(time.Now().UnixNano()) / 1e9,
-			"home":       rowHome,
-		}
-		googlePendingMu.Unlock()
 		return googleTokens{}, err
 	}
 	if errMsg := strings.TrimSpace(fmt.Sprint(nilToEmpty(data["error"]))); errMsg != "" {
 		detail := firstNonEmpty(strings.TrimSpace(fmt.Sprint(nilToEmpty(data["error_description"]))), errMsg)
-		googlePendingMu.Lock()
-		googlePending[state] = map[string]any{
-			"status":     "error",
-			"error":      clipStr(detail, 300),
-			"created_at": now,
-			"done_at":    float64(time.Now().UnixNano()) / 1e9,
-			"home":       rowHome,
-		}
-		googlePendingMu.Unlock()
 		return googleTokens{}, fmt.Errorf("%s", detail)
 	}
 	access := strings.TrimSpace(fmt.Sprint(nilToEmpty(data["access_token"])))
 	if access == "" {
-		googlePendingMu.Lock()
-		googlePending[state] = map[string]any{
-			"status":     "error",
-			"error":      "missing access_token",
-			"created_at": now,
-			"done_at":    float64(time.Now().UnixNano()) / 1e9,
-			"home":       rowHome,
-		}
-		googlePendingMu.Unlock()
 		return googleTokens{}, fmt.Errorf("Google token response missing access_token")
 	}
-	existing := loadGoogleTokens(appHome)
-	refresh := firstNonEmpty(
-		strings.TrimSpace(fmt.Sprint(nilToEmpty(data["refresh_token"]))),
-		existing.RefreshToken,
-	)
+	grantedScope := firstNonEmpty(strings.TrimSpace(fmt.Sprint(nilToEmpty(data["scope"]))), requestedScope)
+	if err := googleCheckGrantedScope(grantedScope, requestedScope); err != nil {
+		return googleTokens{}, err
+	}
 	expiresIn := anyFloat(data["expires_in"], 3600)
 	tokens := googleTokens{
-		AccessToken:  access,
-		RefreshToken: refresh,
-		ExpiresAt:    float64(time.Now().Unix()) + expiresIn,
-		TokenType:    firstNonEmpty(strings.TrimSpace(fmt.Sprint(nilToEmpty(data["token_type"]))), "Bearer"),
-		Scope:        firstNonEmpty(strings.TrimSpace(fmt.Sprint(nilToEmpty(data["scope"]))), strings.Join(googleScopes, " ")),
+		AccessToken:    access,
+		RefreshToken:   strings.TrimSpace(fmt.Sprint(nilToEmpty(data["refresh_token"]))),
+		ExpiresAt:      float64(time.Now().Unix()) + expiresIn,
+		TokenType:      firstNonEmpty(strings.TrimSpace(fmt.Sprint(nilToEmpty(data["token_type"]))), "Bearer"),
+		Scope:          grantedScope,
+		RequestedScope: requestedScope,
 	}
-	if info, err := googleHTTPGetJSON(googleUserInfoURL, access); err == nil {
+	if info, err := googleHTTPGetJSON(googleUserInfoEndpoint, access); err == nil {
 		tokens.Email = strings.TrimSpace(fmt.Sprint(nilToEmpty(info["email"])))
+	}
+	googleTokenMu.Lock()
+	defer googleTokenMu.Unlock()
+	googlePendingMu.Lock()
+	pending := googlePending[state]
+	active := pending != nil && pending["status"] == "exchanging"
+	googlePendingMu.Unlock()
+	if !active {
+		return googleTokens{}, fmt.Errorf("Google sign-in was canceled. Start Connect again from Settings.")
 	}
 	if err := saveGoogleTokens(appHome, tokens); err != nil {
 		return googleTokens{}, err
@@ -526,17 +546,24 @@ func clipStr(s string, n int) string {
 func syncGoogleLinkedAccount(homeDir string, tokens googleTokens) {
 	path := filepath.Join(ResolveHomeDir(homeDir), "assistant.json")
 	data := map[string]any{
-		"version": 1,
-		"prefs":   map[string]any{},
+		"version":  1,
+		"prefs":    map[string]any{},
 		"accounts": []any{},
 	}
 	_ = readJSONFile(path, &data)
 	accounts, _ := data["accounts"].([]any)
+	capabilities := []string{}
+	if tokens.permits(googleMailRead) || tokens.permits(googleMailSend) {
+		capabilities = append(capabilities, "mail")
+	}
+	if tokens.permits(googleCalendarEvents) {
+		capabilities = append(capabilities, "calendar")
+	}
 	acct := map[string]any{
 		"id":           "google_primary",
 		"provider":     "google",
 		"email":        tokens.Email,
-		"capabilities": []string{"mail", "calendar"},
+		"capabilities": capabilities,
 		"status":       "connected",
 		"last_sync":    time.Now().UTC().Format(time.RFC3339),
 	}
@@ -568,14 +595,23 @@ func syncGoogleLinkedAccount(homeDir string, tokens googleTokens) {
 	_ = writeJSONAtomic(path, data)
 }
 
-func disconnectGoogle(homeDir string) {
+func disconnectGoogle(homeDir string) error {
+	googleTokenMu.Lock()
+	defer googleTokenMu.Unlock()
 	tokens := loadGoogleTokens(homeDir)
-	if strings.TrimSpace(tokens.AccessToken) != "" {
+	if err := clearGoogleTokens(homeDir); err != nil {
+		return err
+	}
+	googlePendingMu.Lock()
+	cancelGooglePendingLocked(homeDir)
+	googlePendingMu.Unlock()
+	if token := firstNonEmpty(tokens.RefreshToken, tokens.AccessToken); token != "" {
 		// Best-effort revoke; never block disconnect on network.
+		endpoint := googleRevokeEndpoint
 		go func(tok string) {
 			client := &http.Client{Timeout: 3 * time.Second}
 			values := url.Values{"token": {tok}}
-			req, err := http.NewRequest(http.MethodPost, googleRevokeURL, strings.NewReader(values.Encode()))
+			req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(values.Encode()))
 			if err != nil {
 				return
 			}
@@ -584,19 +620,19 @@ func disconnectGoogle(homeDir string) {
 			if err == nil {
 				_ = resp.Body.Close()
 			}
-		}(tokens.AccessToken)
+		}(token)
 	}
-	clearGoogleTokens(homeDir)
 	tokens.AccessToken = ""
 	tokens.RefreshToken = ""
 	tokens.ExpiresAt = 0
 	syncGoogleLinkedAccount(homeDir, tokens)
+	return nil
 }
 
 func googlePublicStatus(homeDir string) map[string]any {
 	app := loadGoogleAppConfig(homeDir)
 	tokens := loadGoogleTokens(homeDir)
-	enc := sealedAuthEncoding(googleTokensPath(homeDir))
+	enc := googleSecureJSONEncoding(googleTokensPath(homeDir))
 	out := tokens.toPublic()
 	out["app"] = app.toPublic()
 	if app.configured() {
@@ -606,10 +642,8 @@ func googlePublicStatus(homeDir string) map[string]any {
 	}
 	out["sign_in_ready"] = app.configured()
 	out["tokens_encoding"] = enc
-	if enc == "plain" && tokens.connected() {
-		out["tokens_encoding_warning"] = "Google tokens are stored as plaintext (DPAPI seal unavailable). " +
-			"Anyone with access to your Windows user profile can read them. " +
-			"Fix DPAPI / re-connect if this was unexpected."
+	if enc != "missing" && !tokens.connected() {
+		out["tokens_encoding_warning"] = "Saved Google access is unavailable or uses the old permissions. Reconnect Google in Settings to choose permissions and store new tokens securely."
 	}
 	return out
 }
@@ -674,21 +708,25 @@ func (s *Server) handleGoogleSaveApp(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGoogleOAuthStart(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		RedirectURI string `json:"redirect_uri"`
+		RedirectURI string   `json:"redirect_uri"`
+		Permissions []string `json:"permissions"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Invalid Google sign-in request."})
+		return
+	}
 	home := ResolveHomeDir(s.homeDir)
-	result, err := startGoogleOAuth(home, req.RedirectURI)
+	result, err := startGoogleOAuth(home, req.RedirectURI, req.Permissions)
 	if err != nil {
+		if strings.Contains(err.Error(), "not configured") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
+			return
+		}
 		if _, ok := err.(permissionError); ok {
 			writeJSON(w, http.StatusForbidden, map[string]string{"detail": err.Error()})
 			return
 		}
 		msg := err.Error()
-		if strings.Contains(msg, "not configured") {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": msg})
-			return
-		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": msg})
 		return
 	}
@@ -714,20 +752,30 @@ func (s *Server) handleGoogleOAuthStatus(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleGoogleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	home := ResolveHomeDir(s.homeDir)
+	state := strings.TrimSpace(q.Get("state"))
 	if errVal := strings.TrimSpace(q.Get("error")); errVal != "" {
 		msg := firstNonEmpty(strings.TrimSpace(q.Get("error_description")), errVal)
+		googlePendingMu.Lock()
+		now := float64(time.Now().UnixNano()) / 1e9
+		purgeGooglePendingLocked(now)
+		if pending := googlePending[state]; pending != nil && pending["home"] == home && pending["status"] == "pending" {
+			delete(pending, "code_verifier")
+			pending["status"] = "error"
+			pending["error"] = "Google sign-in was declined or canceled."
+			pending["done_at"] = now
+		}
+		googlePendingMu.Unlock()
 		writeGoogleHTML(w, http.StatusBadRequest, "Google sign-in failed",
 			"<p>"+html.EscapeString(msg)+"</p><p>Close this tab and try again in Settings.</p>")
 		return
 	}
 	code := strings.TrimSpace(q.Get("code"))
-	state := strings.TrimSpace(q.Get("state"))
 	if code == "" || state == "" {
 		writeGoogleHTML(w, http.StatusBadRequest, "Missing code",
 			"<p>OAuth callback incomplete. Start Connect again from Settings.</p>")
 		return
 	}
-	home := ResolveHomeDir(s.homeDir)
 	tokens, err := completeGoogleOAuth(home, code, state)
 	if err != nil {
 		writeGoogleHTML(w, http.StatusBadRequest, "Could not finish Google sign-in",
@@ -742,7 +790,10 @@ func (s *Server) handleGoogleOAuthCallback(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleGoogleDisconnect(w http.ResponseWriter, _ *http.Request) {
 	home := ResolveHomeDir(s.homeDir)
-	disconnectGoogle(home)
+	if err := disconnectGoogle(home); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status": "ok",
 		"google": googlePublicStatus(home),

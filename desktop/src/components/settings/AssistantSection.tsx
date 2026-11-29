@@ -15,8 +15,9 @@ import {
   pollGoogleOAuth,
   startGoogleOAuth,
   type GoogleAuthStatus,
+  type GooglePermission,
 } from '../../api/assistant'
-import { openExternalUrl } from '../../api/auth'
+import { isTauri, tauriInvoke } from '../../api/tauri'
 import type { SettingsMode } from '../../utils/settingsMode'
 import { SettingsSection } from '../SettingsSection'
 import { AssistantConnectDialog } from './AssistantConnectDialog'
@@ -126,25 +127,6 @@ function shortErr(e: unknown): string {
   return raw
 }
 
-async function openOAuthPopup(url: string): Promise<void> {
-  const trimmed = (url || '').trim()
-  if (!trimmed) return
-  try {
-    const { openUrlInBrowserRail } = await import('../../api/computer')
-    const dest = await openUrlInBrowserRail(trimmed, { keepSettings: true })
-    if (dest === 'rail') return
-  } catch {
-    /* fall through */
-  }
-  try {
-    await openExternalUrl(trimmed)
-  } catch {
-    if (typeof window !== 'undefined') {
-      window.open(trimmed, 'remedy_oauth', 'popup=yes,width=520,height=720')
-    }
-  }
-}
-
 export function AssistantSection({
   sectionProps,
   assistant,
@@ -166,6 +148,7 @@ export function AssistantSection({
   const [provider, setProvider] = useState<ProviderId>('google')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  const [signInLink, setSignInLink] = useState('')
   const [dialogOpen, setDialogOpen] = useState(false)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -208,46 +191,65 @@ export function AssistantSection({
       ? `${google?.email || 'Connected'}`
       : 'On'
 
-  const runOAuth = async () => {
+  const runOAuth = async (permissions: GooglePermission[], tab: Window | null) => {
     setBusy(true)
     setMsg('')
+    setSignInLink('')
     stopPoll()
     try {
-      const start = await startGoogleOAuth()
+      const start = await startGoogleOAuth(permissions)
+      const url = new URL(start.auth_url)
+      if (url.origin !== 'https://accounts.google.com' || url.username || url.password || !start.state) {
+        throw new Error('Remedy received an invalid Google sign-in link.')
+      }
+      if (isTauri()) {
+        await tauriInvoke('open_external_url', { url: url.href, preferFirefox: false })
+      } else if (tab && !tab.closed) {
+        tab.location.replace(url.href)
+      } else {
+        setSignInLink(url.href)
+      }
       setDialogOpen(false)
-      setMsg('Sign in in the browser…')
-      await openOAuthPopup(start.auth_url)
-      const state = start.state
+      setMsg('Finish signing in in your browser.')
+      const deadline = Date.now() + 5 * 60_000
+      let checking = false
       pollRef.current = setInterval(() => {
+        if (Date.now() >= deadline) {
+          stopPoll()
+          setBusy(false)
+          setSignInLink('')
+          setMsg('Google sign-in expired. Try connecting again.')
+          return
+        }
+        if (checking) return
+        checking = true
         void (async () => {
           try {
-            const poll = await pollGoogleOAuth(state)
+            const poll = await pollGoogleOAuth(start.state)
             if (poll.status === 'connected') {
               stopPoll()
               setBusy(false)
+              setSignInLink('')
               const email = poll.email || poll.credentials?.email
               setMsg(email ? `Connected · ${email}` : 'Connected')
-              void import('../../api/computer').then(({ closeBrowserRail }) =>
-                closeBrowserRail(),
-              )
               await refreshGoogle()
               onAccountsChanged?.()
             } else if (poll.status === 'error') {
               stopPoll()
               setBusy(false)
+              setSignInLink('')
               setMsg(poll.error || 'Sign-in failed')
-              void import('../../api/computer').then(({ closeBrowserRail }) =>
-                closeBrowserRail(),
-              )
             }
           } catch {
             /* keep polling */
+          } finally {
+            checking = false
           }
         })()
       }, 2000)
     } catch (e: unknown) {
       setBusy(false)
-      setMsg(shortErr(e))
+      throw e
     }
   }
 
@@ -368,6 +370,11 @@ export function AssistantSection({
           </div>
         )}
         {msg ? <FormHint>{msg}</FormHint> : null}
+        {signInLink ? (
+          <a href={signInLink} target="_blank" rel="noopener noreferrer" className="text-xs underline">
+            Open Google sign-in
+          </a>
+        ) : null}
 
         <FormToggle
           checked={Boolean(brief.enabled)}
