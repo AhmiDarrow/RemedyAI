@@ -50,7 +50,7 @@ func vaultHostSchema(name, description string, fields ...string) map[string]any 
 	return map[string]any{"type": "function", "function": map[string]any{
 		"name": name, "description": description,
 		"parameters": map[string]any{
-			"type": "object", "properties": properties, "required": fields, "additionalProperties": false,
+			"type": "object", "properties": properties, "required": append([]string{}, fields...), "additionalProperties": false,
 		},
 	}}
 }

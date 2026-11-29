@@ -242,6 +242,7 @@ try {
     'public fixture' | Set-Content -LiteralPath (Join-Path $fixture 'sentinel.txt')
     $workspace = New-Item -ItemType Directory -Path (Join-Path $fixture 'host-workspace')
     [IO.File]::WriteAllText((Join-Path $workspace.FullName 'fixture.txt'), 'INDIGO-42-READ')
+    [IO.File]::WriteAllText((Join-Path $workspace.FullName 'full.txt'), 'EMBER-81-FULL')
     foreach ($relative in @($attachment, $turn)) {
         $null = New-Item -ItemType Directory -Path (Split-Path (Join-Path $source $relative))
     }
@@ -341,6 +342,13 @@ try {
         if (!$hostResult) {
             throw 'The recovered Studio turn did not contain the approved ordinary workspace read.'
         }
+        $fullResult = $messages.messages | Where-Object {
+            $_.role -eq 'assistant' -and
+            ($_.tool_results | Where-Object { $_.name -eq 'workspace_read' -and $_.output -eq 'EMBER-81-FULL' })
+        }
+        if (!$fullResult) {
+            throw 'The recovered Studio turn did not contain the Full mode workspace read.'
+        }
         $logRoot = Join-Path $recoveryRoot "sessions/$($original.id)/turns"
         $records = Get-ChildItem -LiteralPath $logRoot -Filter '*.jsonl' |
             Get-Content | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }
@@ -366,7 +374,7 @@ try {
         }
     }
     foreach ($log in @('model.stderr', 'model.stdout')) {
-        if (Select-String -LiteralPath (Join-Path $fixture "local-model/$log") -SimpleMatch -Pattern 'VAULT-TURN-ONLY-97C1', 'INDIGO-42-READ' -Quiet) {
+        if (Select-String -LiteralPath (Join-Path $fixture "local-model/$log") -SimpleMatch -Pattern 'VAULT-TURN-ONLY-97C1', 'INDIGO-42-READ', 'EMBER-81-FULL' -Quiet) {
             throw 'Protected Studio text was written to a plaintext model log.'
         }
     }

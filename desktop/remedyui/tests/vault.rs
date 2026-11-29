@@ -1,6 +1,11 @@
 #![cfg(windows)]
 
-use remedy_ui::{AppConfig, a11y::Role, testing::TestApp};
+use remedy_ui::{
+    AppConfig,
+    a11y::Role,
+    input::{Key, KeyEvent, Modifiers},
+    testing::TestApp,
+};
 use std::{
     thread,
     time::{Duration, Instant},
@@ -79,6 +84,17 @@ fn windows_vault_desktop_unlock_write_lock() {
     assert!(!turn_saved(&app), "the turn has to wait for host approval");
     assert!(app.press(Role::Button, "Approve host tool"));
     wait(&mut app, turn_saved);
+    let prompt = app
+        .find(Role::TextInput, "Host tool request")
+        .expect("host tool composer");
+    prompt.focus();
+    app.key(KeyEvent::press(Key::char('a')).with_modifiers(Modifiers::CTRL));
+    app.type_text("Call workspace_read with path full.txt. Report the line you read.");
+    assert!(app.press(Role::Button, "Send in Full mode"));
+    wait(&mut app, |app| {
+        assert!(app.find(Role::Button, "Approve host tool").is_none());
+        turn_saved(app)
+    });
     assert!(app.press(Role::Button, "Lock vault"));
     wait(&mut app, |app| {
         app.find(Role::PasswordInput, "Vault passphrase").is_some()

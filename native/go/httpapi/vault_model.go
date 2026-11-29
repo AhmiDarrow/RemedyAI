@@ -162,7 +162,7 @@ func (m vaultModelRounds) ContextWindow() int { return m.adapter.ContextWindow()
 
 func (m vaultModelRounds) Stream(ctx context.Context, turn cognition.Turn) (<-chan cognition.ModelEvent, error) {
 	model := m.adapter
-	if turn.Iteration > 1 {
+	if turn.Iteration > 4 || (m.hostTools != "all" && turn.Iteration > 1) {
 		model.Tools = nil
 	} else if m.requireTool {
 		model.RequireTool = true
@@ -199,7 +199,7 @@ func (tools vaultTurnTools) allowsHost(name string) bool {
 
 func (tools vaultTurnTools) Decide(ctx context.Context, call cognition.ToolCall) cognition.Decision {
 	if tools.allowsHost(call.Name) {
-		return cognition.Allow // The signed-in desktop asks the owner separately.
+		return cognition.Allow // The desktop applies the owner's per-turn or per-action choice.
 	}
 	return tools.local.Decide(ctx, call)
 }

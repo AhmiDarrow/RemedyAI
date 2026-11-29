@@ -119,7 +119,7 @@ Run `remedy memory recover-profile <archive.age> <new-directory>` from the accou
 
 ### Protected Studio on Windows
 
-The registered Windows account opens Studio through the separate vault unlock. The vault service can run turns against a separately configured loopback HTTPS model with a pinned certificate. The calculator and protected memory search run within the service's limited tool set. You can enable host tools for an individual turn. Each requested action shows its arguments and requires separate approval. The Windows desktop runs the approved action as the signed-in, non-elevated user. The vault service saves the result with the protected turn.
+The registered Windows account opens Studio through the separate vault unlock. The vault service can run turns against a separately configured loopback HTTPS model with a pinned certificate. The calculator and protected memory search run within the service's limited tool set. You can enable host tools for an individual turn. Ask mode shows the arguments and waits for approval before each action. Sending in Full mode approves the listed host tools for that turn, including follow-up tool calls. The Windows desktop runs the approved action as the signed-in, non-elevated user. The vault service saves the result with the protected turn.
 
 Protected Studio offers a text-file read and Git status scoped to a chosen workspace, opening an HTTPS address in the system browser, and reading a public GitHub issue. A browser visit or GitHub lookup can reveal its request to that service. The model can see the approved tool result during the turn.
 

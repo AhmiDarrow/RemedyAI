@@ -273,7 +273,7 @@ impl Vault {
             .config()
             .timeout_global(Some(Duration::from_secs(135)))
             .build()
-            .send_json(json!({"message":prompt, "vault_calculator":calculator, "vault_host_tools":host.map_or("", |h| h.selection)}))
+            .send_json(json!({"message":prompt, "vault_calculator":calculator, "vault_host_tools":host.map_or("", |h| h.access.selection())}))
             .map_err(network_error)?;
         let mut reader =
             std::io::BufReader::new(response.body_mut().with_config().limit(8 << 20).reader());
@@ -307,27 +307,7 @@ impl Vault {
                     {
                         return Err("The vault sent an invalid host request ID.".into());
                     }
-                    let (decide, choice) = mpsc::sync_channel(1);
-                    host.requests
-                        .send(HostApproval {
-                            request: request.clone(),
-                            workspace: host.workspace.clone(),
-                            decide,
-                        })
-                        .map_err(|_| "The local host approval was cancelled.")?;
-                    let approval_deadline = Instant::now() + Duration::from_secs(45);
-                    let confirmed = loop {
-                        if cancel.load(std::sync::atomic::Ordering::Acquire) {
-                            return Err("The protected Studio turn was cancelled.".into());
-                        }
-                        match choice.recv_timeout(Duration::from_millis(150)) {
-                            Ok(answer) => break answer,
-                            Err(mpsc::RecvTimeoutError::Timeout)
-                                if Instant::now() < approval_deadline => {}
-                            Err(mpsc::RecvTimeoutError::Timeout) => break false,
-                            Err(mpsc::RecvTimeoutError::Disconnected) => break false,
-                        }
-                    };
+                    let confirmed = host.approve(&request, cancel)?;
                     let path = format!(
                         "api/sessions/{}/host-tool-result/{}",
                         crate::depth::api::query(id),
@@ -336,7 +316,7 @@ impl Vault {
                     if cancel.load(std::sync::atomic::Ordering::Acquire) {
                         return Err("The protected Studio turn was cancelled.".into());
                     }
-                    let reply = if confirmed && Instant::now() < approval_deadline {
+                    let reply = if confirmed {
                         crate::vault_host::execute(request, &host.workspace)
                     } else {
                         crate::vault_host::Reply::refused("The owner declined this host tool.")
@@ -420,10 +400,61 @@ struct HostApproval {
     decide: mpsc::SyncSender<bool>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HostAccess {
+    WorkspaceRead,
+    Ask,
+    Full,
+}
+
+impl HostAccess {
+    fn selection(self) -> &'static str {
+        match self {
+            Self::WorkspaceRead => "workspace_read",
+            Self::Ask | Self::Full => "all",
+        }
+    }
+}
+
 struct HostDispatch {
     workspace: String,
-    selection: &'static str,
-    requests: mpsc::Sender<HostApproval>,
+    access: HostAccess,
+    requests: Option<mpsc::Sender<HostApproval>>,
+}
+
+impl HostDispatch {
+    fn approve(
+        &self,
+        request: &crate::vault_host::Request,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<bool, String> {
+        if self.access == HostAccess::Full {
+            return Ok(true);
+        }
+        let requests = self
+            .requests
+            .as_ref()
+            .ok_or("No approval view is available.")?;
+        let (decide, choice) = mpsc::sync_channel(1);
+        requests
+            .send(HostApproval {
+                request: request.clone(),
+                workspace: self.workspace.clone(),
+                decide,
+            })
+            .map_err(|_| "The local host approval was cancelled.")?;
+        let deadline = Instant::now() + Duration::from_secs(45);
+        loop {
+            if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("The protected Studio turn was cancelled.".into());
+            }
+            match choice.recv_timeout(Duration::from_millis(150)) {
+                Ok(answer) => return Ok(answer && Instant::now() < deadline),
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+                Err(_) => return Ok(false),
+            }
+        }
+    }
 }
 
 fn watch_host_requests(ui: &Ui, state: State, rx: mpsc::Receiver<HostApproval>) {
@@ -470,13 +501,7 @@ impl State {
         self.feedback.set(String::new());
     }
 
-    fn send(
-        &self,
-        ui: &Ui,
-        prompt: String,
-        calculator: bool,
-        host: Option<(String, &'static str)>,
-    ) {
+    fn send(&self, ui: &Ui, prompt: String, calculator: bool, host: Option<(String, HostAccess)>) {
         let (Some(lease), Some(session)) = (self.lease.get(), self.current.get()) else {
             return;
         };
@@ -488,12 +513,17 @@ impl State {
             .set("Running the local model in the vault…".into());
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.turn_stop.set(Some(stop.clone()));
-        let host = host.map(|(workspace, selection)| {
-            let (requests, inbox) = mpsc::channel();
-            watch_host_requests(ui, self.clone(), inbox);
+        let host = host.map(|(workspace, access)| {
+            let requests = if access == HostAccess::Full {
+                None
+            } else {
+                let (requests, inbox) = mpsc::channel();
+                watch_host_requests(ui, self.clone(), inbox);
+                Some(requests)
+            };
             HostDispatch {
                 workspace,
-                selection,
+                access,
                 requests,
             }
         });
@@ -812,6 +842,10 @@ fn host_controls(ui: &Ui, state: State) -> El {
     let file_root = input.clone();
     let file_prompt = prompt_input.clone();
     let file_state = state.clone();
+    let ask_state = state.clone();
+    let ask_workspace = input.clone();
+    let ask_prompt = prompt_input.clone();
+    let ask_ui = ui.clone();
     let u = ui.clone();
     let file_ui = u.clone();
     w::column(ui)
@@ -831,18 +865,22 @@ fn host_controls(ui: &Ui, state: State) -> El {
                         &file_ui,
                         file_prompt.value(),
                         false,
-                        Some((file_root.value(), "workspace_read")),
+                        Some((file_root.value(), HostAccess::WorkspaceRead)),
                     );
                 }))
-                .child(w::button(ui, "Send with host tools", move || {
+                .child(w::button(ui, "Send and ask", move || {
+                    ask_state.send(&ask_ui, ask_prompt.value(), false, Some((ask_workspace.value(), HostAccess::Ask)));
+                }))
+                .child(w::button(ui, "Send in Full mode", move || {
                     state.send(
                         &u,
                         prompt_input.value(),
                         false,
-                        Some((input.value(), "all")),
+                        Some((input.value(), HostAccess::Full)),
                     );
                 })),
         )
+        .child(w::text(ui, "Full mode allows workspace reads, Git status, browser opens, and public GitHub lookups for this turn. Browser and GitHub requests leave this device."))
 }
 
 fn approval_panel(ui: &Ui, state: State) -> El {

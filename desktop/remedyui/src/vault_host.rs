@@ -144,16 +144,19 @@ fn read_workspace(workspace: &str, value: Value) -> Result<String, String> {
     String::from_utf8(body).map_err(|_| "The selected file is not UTF-8 text.".into())
 }
 
+fn git_for_windows() -> Option<PathBuf> {
+    std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .map(|p| p.join("Git").join("cmd").join("git.exe"))
+        .filter(|path| path.is_file())
+}
+
 fn git_status(workspace: &str, value: Value) -> Result<String, String> {
     if !value.as_object().is_some_and(|obj| obj.is_empty()) {
         return Err("Git status takes no model-supplied options.".into());
     }
     let root = workspace_root(workspace)?;
-    let git = std::env::var_os("ProgramFiles")
-        .map(PathBuf::from)
-        .map(|p| p.join("Git").join("cmd").join("git.exe"))
-        .filter(|path| path.is_file())
-        .ok_or("Git for Windows could not be found.")?;
+    let git = git_for_windows().ok_or("Git for Windows could not be found.")?;
     let mut child = Command::new(git)
         .creation_flags(CREATE_NO_WINDOW.0)
         .current_dir(root)
@@ -337,6 +340,30 @@ mod tests {
         std::fs::remove_file(Path::new(workspace).join("hello.txt")).unwrap();
         std::fs::remove_dir(workspace).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires Git for Windows at its standard install location"]
+    fn host_git_status_runs_in_the_selected_workspace() {
+        let place =
+            std::env::temp_dir().join(format!("remedy-vault-git-test-{}", std::process::id()));
+        std::fs::create_dir(&place).unwrap();
+        let git = git_for_windows().expect("standard Git for Windows install");
+        let run = |args: &[&str]| {
+            let status = Command::new(&git)
+                .current_dir(&place)
+                .creation_flags(CREATE_NO_WINDOW.0)
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        };
+        run(&["init", "--quiet"]);
+        std::fs::write(place.join("sample.txt"), "git status fixture").unwrap();
+        run(&["add", "--", "sample.txt"]);
+        let actual = git_status(place.to_str().unwrap(), json!({}));
+        std::fs::remove_dir_all(place).unwrap();
+        assert_eq!(actual.unwrap().trim(), "A  sample.txt");
     }
 
     #[test]
