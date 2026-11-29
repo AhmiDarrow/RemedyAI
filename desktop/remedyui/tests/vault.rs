@@ -7,7 +7,7 @@ use std::{
 };
 
 fn wait(app: &mut TestApp, mut condition: impl FnMut(&TestApp) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(110);
     while Instant::now() < deadline {
         app.frames(2);
         if condition(app) {
@@ -57,6 +57,12 @@ fn windows_vault_desktop_unlock_write_lock() {
                 && node.role != Role::TextInput
         })
     });
+    app.find(Role::TextInput, "Studio message")
+        .expect("protected Studio composer")
+        .focus();
+    app.type_text("Use multiply with left 19 and right 23. After the tool result, answer only with the number. Test reference VAULT-TURN-ONLY-97C1.");
+    assert!(app.press(Role::Button, "Send with calculator"));
+    wait_for_turn(&mut app);
     assert!(app.press(Role::Button, "Lock vault"));
     wait(&mut app, |app| {
         app.find(Role::PasswordInput, "Vault passphrase").is_some()
@@ -66,4 +72,21 @@ fn windows_vault_desktop_unlock_write_lock() {
             .as_deref()
             .is_some_and(|text| text.contains("Desktop note written after vault cutover"))
     }));
+}
+
+fn wait_for_turn(app: &mut TestApp) {
+    wait(app, |app| {
+        app.reader_view().iter().any(|node| {
+            node.name
+                .as_deref()
+                .is_some_and(|text| text == "Local Studio turn saved in the vault.")
+        })
+    });
+    assert!(
+        app.reader_view().iter().any(|node| node
+            .name
+            .as_deref()
+            .is_some_and(|text| text.starts_with("assistant") && text.contains("437"))),
+        "a full local model reply should follow the saved calculator result"
+    );
 }

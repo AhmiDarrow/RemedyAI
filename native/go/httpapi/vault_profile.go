@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -26,15 +27,27 @@ func OpenVaultProfile(home string) (http.Handler, func() error, error) {
 	if !info.Mode().IsRegular() {
 		return nil, nil, errors.New("vault profile must contain a regular memory.db")
 	}
+	runner, err := openVaultModel(home)
+	if err != nil {
+		return nil, nil, err
+	}
 	store, err := openSessionStore(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	s := &Server{homeDir: home, sessions: store, turns: newTurnHub(), protectedProfile: true}
+	s := &Server{homeDir: home, sessions: store, turns: newTurnHub(), claims: newStreamClaims(), protectedProfile: true}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/sessions", s.handleListSessions)
 	mux.HandleFunc("GET /api/sessions/{id}", s.handleGetSession)
 	mux.HandleFunc("GET /api/sessions/{id}/messages", s.handleListMessages)
+	if runner != nil {
+		s.runner = runner
+	}
+	mux.HandleFunc("POST /api/sessions/{id}/messages/stream", func(w http.ResponseWriter, r *http.Request) {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(140 * time.Second))
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		s.handleStreamMessage(w, r)
+	})
 	mux.HandleFunc("GET /api/sessions/{id}/attachments/{filename}", s.handleGetAttachment)
 	mux.HandleFunc("GET /api/sessions/{id}/stream/attach", s.handleStreamAttach)
 	mux.HandleFunc("GET /api/sessions/{id}/turns/{request_id}/tools/{call_id}", s.handleTurnToolEvidence)

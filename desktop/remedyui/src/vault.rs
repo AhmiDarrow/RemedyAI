@@ -252,6 +252,65 @@ impl Vault {
         Ok(())
     }
 
+    fn run_turn(
+        &self,
+        lease: &Lease,
+        id: &str,
+        prompt: &str,
+        calculator: bool,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Vec<Message>, String> {
+        use std::io::BufRead;
+        let route = format!(
+            "api/sessions/{}/messages/stream",
+            crate::depth::api::query(id)
+        );
+        let mut response = self
+            .agent
+            .post(self.url(&route))
+            .header("Authorization", lease.authorization())
+            .config()
+            .timeout_global(Some(Duration::from_secs(135)))
+            .build()
+            .send_json(json!({"message":prompt, "vault_calculator":calculator}))
+            .map_err(network_error)?;
+        let mut reader =
+            std::io::BufReader::new(response.body_mut().with_config().limit(8 << 20).reader());
+        let mut parser = crate::sse::Parser::new();
+        let mut line = String::new();
+        let mut done = false;
+        loop {
+            if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("The vault turn was cancelled.".into());
+            }
+            line.clear();
+            if reader
+                .read_line(&mut line)
+                .map_err(|_| "The local model stream ended early.")?
+                == 0
+            {
+                break;
+            }
+            for frame in parser.push(&line) {
+                if frame.event == "error" {
+                    return Err(crate::sse::error_text(&frame.data));
+                }
+                if frame.event == "done" {
+                    let payload: Value = serde_json::from_str(&frame.data)
+                        .map_err(|_| "The vault turn returned invalid status.")?;
+                    if payload["status"] != "ok" {
+                        return Err("The protected Studio turn did not complete.".into());
+                    }
+                    done = true;
+                }
+            }
+        }
+        if !done {
+            return Err("The protected Studio turn ended before completion.".into());
+        }
+        self.transcript(lease, id)
+    }
+
     fn lock(&self, lease: Lease) {
         let _ = self
             .agent
@@ -306,10 +365,14 @@ struct State {
     transcript: Signal<Vec<Message>>,
     feedback: Signal<String>,
     busy: Signal<bool>,
+    turn_stop: Signal<Option<Arc<std::sync::atomic::AtomicBool>>>,
 }
 
 impl State {
     fn lock(&self) {
+        if let Some(stop) = self.turn_stop.get() {
+            stop.store(true, std::sync::atomic::Ordering::Release);
+        }
         if let Some(lease) = self.lease.get() {
             let vault = self.vault.clone();
             std::thread::spawn(move || vault.lock(lease));
@@ -319,6 +382,42 @@ impl State {
         self.current.set(None);
         self.transcript.set(Vec::new());
         self.feedback.set(String::new());
+    }
+
+    fn send(&self, ui: &Ui, prompt: String, calculator: bool) {
+        let (Some(lease), Some(session)) = (self.lease.get(), self.current.get()) else {
+            return;
+        };
+        if self.busy.get() || prompt.trim().is_empty() {
+            return;
+        }
+        self.busy.set(true);
+        self.feedback
+            .set("Running the local model in the vault…".into());
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.turn_stop.set(Some(stop.clone()));
+        let vault = self.vault.clone();
+        let state = self.clone();
+        task(
+            ui,
+            move || vault.run_turn(&lease, &session.id, &prompt, calculator, &stop),
+            move |result| {
+                state.busy.set(false);
+                state.turn_stop.set(None);
+                if state.lease.get().is_none() {
+                    return;
+                }
+                match result {
+                    Ok(messages) => {
+                        state.transcript.set(messages);
+                        state
+                            .feedback
+                            .set("Local Studio turn saved in the vault.".into());
+                    }
+                    Err(error) => state.feedback.set(error),
+                }
+            },
+        );
     }
 
     fn open_session(&self, ui: &Ui, session: Session) {
@@ -362,6 +461,7 @@ fn workspace(ui: &Ui, vault: Vault) -> El {
         transcript: Signal::new(Vec::new()),
         feedback: Signal::new(String::new()),
         busy: Signal::new(false),
+        turn_stop: Signal::new(None),
     };
     let feedback = state.feedback;
     let has_lease = state.lease;
@@ -508,6 +608,7 @@ fn unlocked(ui: &Ui, state: State) -> El {
                 .child(sessions)
                 .child(transcript),
         )
+        .child(studio_input(ui, state.clone()))
         .child(note_input(ui, state))
 }
 
@@ -567,5 +668,24 @@ fn note_input(ui: &Ui, state: State) -> El {
                     }
                 },
             );
+        }))
+}
+
+fn studio_input(ui: &Ui, state: State) -> El {
+    let field = w::text_input(ui, "Studio message");
+    let plain_input = field.clone();
+    let calculator_input = field.clone();
+    let plain_state = state.clone();
+    let plain_ui = ui.clone();
+    let calculator_ui = ui.clone();
+    w::row(ui)
+        .gap(8.0)
+        .fill_width()
+        .child(field.el().grow(1.0))
+        .child(w::button(ui, "Send local turn", move || {
+            plain_state.send(&plain_ui, plain_input.value(), false);
+        }))
+        .child(w::button(ui, "Send with calculator", move || {
+            state.send(&calculator_ui, calculator_input.value(), true);
         }))
 }

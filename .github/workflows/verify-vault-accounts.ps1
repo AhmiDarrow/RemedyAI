@@ -46,9 +46,7 @@ function Invoke-FixtureRuntime($runtime, $profilePath, [scriptblock]$check) {
     }
 }
 
-function Initialize-FixtureVault($vault, $profilePath, $fixture, $unlockPhrase) {
-    $certPath = Join-Path $fixture 'output/vault-public.pem'
-    $keyPath = Join-Path $profilePath 'fixture-private.pem'
+function New-FixtureCertificate($certPath, $keyPath) {
     $rsa = [Security.Cryptography.RSA]::Create(2048)
     try {
         $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new(
@@ -67,9 +65,16 @@ function Initialize-FixtureVault($vault, $profilePath, $fixture, $unlockPhrase) 
     } finally {
         $rsa.Dispose()
     }
+}
+
+function Initialize-FixtureVault($vault, $profilePath, $fixture, $unlockPhrase) {
+    New-FixtureCertificate (Join-Path $fixture 'output/vault-public.pem') (Join-Path $profilePath 'fixture-private.pem')
+    Copy-Item -LiteralPath (Join-Path $fixture 'model-registration.json') -Destination (Join-Path $profilePath 'vault-local-model.json')
     $unlockPhrase | & $vault enroll $profilePath
     icacls $profilePath /grant 'NT SERVICE\RemedyVault:(OI)(CI)M'
 }
+
+. (Join-Path $PSScriptRoot 'start-vault-model-fixture.ps1')
 
 if ($Mode -ne 'Run') {
     $fixture = $PSScriptRoot
@@ -151,10 +156,14 @@ if ($Mode -ne 'Run') {
         throw 'The normal runtime did not refuse to reopen the old profile.'
     }
     $env:REMEDY_VAULT_FIXTURE = '1'
+    $env:REMEDY_HOME = Join-Path $fixture 'exports/ordinary-fallback'
     Start-Sleep -Milliseconds 1100
     & (Join-Path $fixture 'vault-desktop-test.exe') --ignored --exact windows_vault_desktop_unlock_write_lock
     Start-Sleep -Milliseconds 1100
 
+    if (Test-Path -LiteralPath $env:REMEDY_HOME) {
+        throw 'The protected Studio wrote or initialized an ordinary plaintext profile.'
+    }
     $exportRoot = Join-Path $fixture 'exports'
     function Write-VaultFixture($route, $value) {
         $payload = Join-Path $exportRoot 'fixture-request.json'
@@ -194,6 +203,7 @@ $archive = Join-Path $fixture 'backup.age'
 $probeScript = Join-Path $fixture 'verify.ps1'
 $users = @()
 $serviceInstalled = $false
+$modelProcesses = @()
 $registeredSid = $null
 $registry = "HKLM:\SOFTWARE\RemedyAI\Vault"
 $exportRoot = Join-Path $fixture "exports"
@@ -209,6 +219,7 @@ try {
         throw 'Could not find the desktop vault test binary.'
     }
     Copy-Item -LiteralPath $artifact.executable -Destination (Join-Path $fixture 'vault-desktop-test.exe')
+    $modelProcesses = Start-LocalModelFixture $fixture
     $portProbe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     $portProbe.Start()
     try {
@@ -226,6 +237,7 @@ try {
     $serviceInstalled = $true
     icacls $fixture /grant 'NT SERVICE\RemedyVault:(OI)(CI)RX'
     Copy-Item -LiteralPath $PSCommandPath -Destination $probeScript
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-vault-model-fixture.ps1') -Destination $fixture
     'public fixture' | Set-Content -LiteralPath (Join-Path $fixture 'sentinel.txt')
     foreach ($relative in @($attachment, $turn)) {
         $null = New-Item -ItemType Directory -Path (Split-Path (Join-Path $source $relative))
@@ -271,7 +283,7 @@ try {
         $child = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credentials -LoadUserProfile `
             -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $probeScript, '-Mode', $workerMode) `
             -WorkingDirectory $fixture -WindowStyle Hidden -PassThru
-        if (!$child.WaitForExit(90000) -or $child.ExitCode -ne 0) {
+        if (!$child.WaitForExit(180000) -or $child.ExitCode -ne 0) {
             throw "Fixture $workerMode failed or timed out."
         }
         if ($kind -eq 'owner') {
@@ -311,9 +323,31 @@ try {
         if (!($messages.messages | Where-Object { $_.content -eq 'Desktop note written after vault cutover' })) {
             throw 'The exported backup did not preserve the protected desktop write.'
         }
+        $assistant = $messages.messages | Where-Object {
+            $_.role -eq 'assistant' -and $_.content -match '\b437\b' -and
+            ($_.tool_results | Where-Object { $_.name -eq 'multiply' -and $_.output -eq '437' })
+        }
+        if (!$assistant) {
+            throw 'The recovered Studio turn did not contain the local model reply and its calculator result.'
+        }
+        $logRoot = Join-Path $recoveryRoot "sessions/$($original.id)/turns"
+        $recorded = Get-ChildItem -LiteralPath $logRoot -Filter '*.jsonl' |
+            Select-String -Pattern '"t":"tool_result".*"multiply"' | Select-Object -First 1
+        if (!$recorded) {
+            throw 'The encrypted export did not recover the protected Studio tool evidence.'
+        }
     }
+    foreach ($log in @('model.stderr', 'model.stdout')) {
+        if (Select-String -LiteralPath (Join-Path $fixture "local-model/$log") -SimpleMatch 'VAULT-TURN-ONLY-97C1' -Quiet) {
+            throw 'Protected Studio text was written to a plaintext model log.'
+        }
+    }
+    Write-Output 'Recovered the protected Studio model reply and calculator evidence without an ordinary profile or prompt logs.'
     Write-Output 'Live vault export recovered desktop notes, sessions, memory, attachments and turn logs.'
 } finally {
+    foreach ($process in $modelProcesses) {
+        if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id }
+    }
     if ($registeredSid) { Remove-ItemProperty -LiteralPath $registry -Name $registeredSid }
     if ($serviceInstalled) {
         Stop-Service RemedyVault -ErrorAction SilentlyContinue

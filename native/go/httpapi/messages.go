@@ -47,21 +47,23 @@ type ChatMessage struct {
 }
 
 type sendMessageRequest struct {
-	Message     string           `json:"message"`
-	Model       *string          `json:"model"`
-	Provider    *string          `json:"provider"`
-	Agent       *string          `json:"agent"`
-	Attachments []map[string]any `json:"attachments"`
-	PlanMode    bool             `json:"plan_mode"`
-	ChatMode    bool             `json:"chat_mode"`
+	Message         string           `json:"message"`
+	Model           *string          `json:"model"`
+	Provider        *string          `json:"provider"`
+	Agent           *string          `json:"agent"`
+	Attachments     []map[string]any `json:"attachments"`
+	PlanMode        bool             `json:"plan_mode"`
+	ChatMode        bool             `json:"chat_mode"`
+	VaultCalculator bool             `json:"vault_calculator"`
 }
 
 // TurnRequest is what a TurnRunner receives for POST .../messages.
 type TurnRequest struct {
-	SessionID string
-	Prompt    string
-	Model     *string
-	Provider  *string
+	VaultCalculator bool
+	SessionID       string
+	Prompt          string
+	Model           *string
+	Provider        *string
 	// ProjectPath is the session's focused project folder (workspace root).
 	ProjectPath string
 	PlanMode    bool

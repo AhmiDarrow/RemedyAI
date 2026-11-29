@@ -2,6 +2,7 @@
 package livevault
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -61,11 +63,17 @@ type Gate struct {
 	attemptMu   sync.Mutex
 	nextAttempt time.Time
 
-	// A lock or replacement of a lease takes effect after any authorized data
-	// operations that already acquired the lease finish.
+	// The barrier serializes exports against profile operations. The separate
+	// lease pointer lets lock cancel active requests before taking the barrier.
 	leaseMu sync.RWMutex
-	lease   [32]byte
+	active  atomic.Pointer[leaseState]
+}
+
+type leaseState struct {
+	hash    [32]byte
 	expires time.Time
+	ctx     context.Context
+	cancel  context.CancelFunc
 }
 
 func NewGate(verifier Verifier, data http.Handler) (*Gate, error) {
@@ -96,14 +104,15 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		g.leaseMu.Lock()
-		defer g.leaseMu.Unlock()
-		if !g.authorized(r) {
+		lease := g.authorized(r)
+		if lease == nil {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		g.lease = [32]byte{}
-		g.expires = time.Time{}
+		lease.cancel()
+		g.leaseMu.Lock()
+		defer g.leaseMu.Unlock()
+		g.active.CompareAndSwap(lease, nil)
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		if r.URL.Path == "/api/profile/backup" {
@@ -114,11 +123,16 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.leaseMu.RLock()
 			defer g.leaseMu.RUnlock()
 		}
-		if !g.authorized(r) {
+		lease := g.authorized(r)
+		if lease == nil {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		g.data.ServeHTTP(w, r)
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		stop := context.AfterFunc(lease.ctx, cancel)
+		defer stop()
+		g.data.ServeHTTP(w, r.WithContext(ctx))
 	}
 }
 
@@ -158,22 +172,30 @@ func (g *Gate) unlock(w http.ResponseWriter, r *http.Request) {
 	rand.Read(secret[:])
 	token := hex.EncodeToString(secret[:])
 	clear(secret[:])
+	if previous := g.active.Load(); previous != nil {
+		previous.cancel()
+	}
 	g.leaseMu.Lock()
 	defer g.leaseMu.Unlock()
-	g.lease = sha256.Sum256([]byte(token))
-	g.expires = g.now().Add(leaseDuration)
+	expires := g.now().Add(leaseDuration)
+	ctx, cancel := context.WithDeadline(context.Background(), expires)
+	g.active.Store(&leaseState{hash: sha256.Sum256([]byte(token)), expires: expires, ctx: ctx, cancel: cancel})
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
-	}{Token: token, ExpiresAt: g.expires})
+	}{Token: token, ExpiresAt: expires})
 }
 
-func (g *Gate) authorized(r *http.Request) bool {
+func (g *Gate) authorized(r *http.Request) *leaseState {
+	lease := g.active.Load()
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || len(token) != 64 || !g.now().Before(g.expires) {
-		return false
+	if lease == nil || !ok || len(token) != 64 || !g.now().Before(lease.expires) || lease.ctx.Err() != nil {
+		return nil
 	}
 	sum := sha256.Sum256([]byte(token))
-	return subtle.ConstantTimeCompare(sum[:], g.lease[:]) == 1
+	if subtle.ConstantTimeCompare(sum[:], lease.hash[:]) != 1 {
+		return nil
+	}
+	return lease
 }

@@ -47,6 +47,8 @@ type OpenAICompat struct {
 	// Tools is the OpenAI tools array advertised on each chat completion request.
 	// Empty omits the field (text-only). Populated from the Tool ABI registry.
 	Tools []map[string]any
+	// RequireTool asks a local tool-capable endpoint to emit a call this round.
+	RequireTool bool
 	// ToolNameMap maps advertised function names → real Tool ABI ids.
 	// DeepSeek/OpenAI require ^[a-zA-Z0-9_-]+$ so dotted ABI ids are sanitized.
 	ToolNameMap map[string]string
@@ -120,6 +122,9 @@ func (c *OpenAICompat) Stream(ctx context.Context, turn cognition.Turn) (<-chan 
 	}
 	if len(toolSchemas) > 0 {
 		payload["tools"] = toolSchemas
+		if c.RequireTool {
+			payload["tool_choice"] = "required"
+		}
 	}
 	ApplyOpenAICompatGeneration(payload, c.Family, model, c.Gen)
 	body, err := json.Marshal(payload)

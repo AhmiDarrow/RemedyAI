@@ -378,18 +378,36 @@ func (s *Server) handleStreamMessage(w http.ResponseWriter, r *http.Request) {
 
 	sink := newFrameSink(requestID, streamQueueSize)
 	turnReq := TurnRequest{
-		SessionID:     sid,
-		Prompt:        prompt,
-		Model:         sessModel,
-		Provider:      sessProvider,
-		ProjectPath:   projectPath,
-		PlanMode:      req.PlanMode,
-		ChatMode:      req.ChatMode,
-		Attachments:   attDicts,
-		History:       history,
-		UserMessageID: userMsgID,
+		SessionID:       sid,
+		Prompt:          prompt,
+		Model:           sessModel,
+		Provider:        sessProvider,
+		ProjectPath:     projectPath,
+		PlanMode:        req.PlanMode,
+		ChatMode:        req.ChatMode,
+		Attachments:     attDicts,
+		History:         history,
+		UserMessageID:   userMsgID,
+		VaultCalculator: s.protectedProfile && req.VaultCalculator,
 	}
-	go s.runDetachedStream(sid, claimEpoch, claimCtx, requestID, turnReq, sink)
+	if s.protectedProfile {
+		// A protected request owns its turn until logging and persistence end.
+		// This keeps the vault backup and lock barrier valid even on disconnect.
+		vaultCtx, cancel := context.WithCancel(claimCtx)
+		stop := context.AfterFunc(r.Context(), cancel)
+		done := make(chan struct{})
+		defer func() {
+			stop()
+			cancel()
+			<-done
+		}()
+		go func() {
+			defer close(done)
+			s.runDetachedStream(sid, claimEpoch, vaultCtx, requestID, turnReq, sink)
+		}()
+	} else {
+		go s.runDetachedStream(sid, claimEpoch, claimCtx, requestID, turnReq, sink)
+	}
 	handedOff = true
 	s.publishTurnStarted(sid, requestID, userMsgID)
 

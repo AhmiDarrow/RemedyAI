@@ -1,0 +1,176 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/cognition"
+	"github.com/AhmiDarrow/RemedyAI/native/go/providers"
+)
+
+// vaultLocalModel is read only from the Windows service's private profile.
+// It has no configured-provider, environment, proxy or cloud fallback.
+type vaultLocalModel struct {
+	Origin      string `json:"origin"`
+	Certificate string `json:"certificate"`
+	Model       string `json:"model"`
+}
+
+type vaultRunner struct {
+	adapter providers.OpenAICompat
+}
+
+func openVaultModel(home string) (*vaultRunner, error) {
+	file, err := os.Open(filepath.Join(home, "vault-local-model.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	var cfg vaultLocalModel
+	if err := json.NewDecoder(io.LimitReader(file, 32<<10)).Decode(&cfg); err != nil {
+		return nil, fmt.Errorf("read local vault model: %w", err)
+	}
+	base, err := url.Parse(cfg.Origin)
+	if err != nil || base.Scheme != "https" || base.User != nil || base.Port() == "" ||
+		(base.Path != "" && base.Path != "/") || base.RawQuery != "" || base.Fragment != "" ||
+		strings.TrimSpace(cfg.Model) == "" {
+		return nil, errors.New("vault model requires a loopback HTTPS origin and a model id")
+	}
+	ip := net.ParseIP(base.Hostname())
+	if ip == nil || !ip.IsLoopback() {
+		return nil, errors.New("vault model must use a loopback address")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM([]byte(cfg.Certificate)) {
+		return nil, errors.New("vault model requires a pinned TLS certificate")
+	}
+	client := &http.Client{
+		Timeout: 120 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots},
+			ResponseHeaderTimeout: 45 * time.Second,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("local vault model returned a redirect")
+		},
+	}
+	tool := map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":        "multiply",
+			"description": "Multiply two integers. Use it when asked to calculate a product.",
+			"parameters": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"left":  map[string]any{"type": "integer"},
+					"right": map[string]any{"type": "integer"},
+				},
+				"required":             []string{"left", "right"},
+				"additionalProperties": false,
+			},
+		},
+	}
+	return &vaultRunner{adapter: providers.OpenAICompat{
+		BaseURL: strings.TrimSuffix(base.String(), "/") + "/v1", Model: cfg.Model,
+		HTTPClient: client, Tools: []map[string]any{tool}, NCtx: 4096, LocalFit: true,
+		Gen: providers.GenerationOptions{MaxOutputTokens: 512},
+	}}, nil
+}
+
+func (runner *vaultRunner) RunTurn(parent context.Context, req TurnRequest, emit func(string) error) error {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
+	defer cancel()
+	var emission sync.Mutex
+	var emitErr error
+	safeEmit := func(token string) {
+		emission.Lock()
+		defer emission.Unlock()
+		if emitErr == nil {
+			emitErr = emit(token)
+			if emitErr != nil {
+				cancel()
+			}
+		}
+	}
+	model := &emittingModel{inner: vaultModelRounds{adapter: runner.adapter, requireTool: req.VaultCalculator}, emit: safeEmit}
+	engine := cognition.Engine{
+		Model: model, Tools: &emittingTools{inner: vaultTools{}, emit: safeEmit}, Policy: vaultTools{},
+		Config: cognition.Config{MaxIterations: 6, MaxToolCalls: 4, MaxLengthContinues: 1},
+	}
+	messages := append(historyMessages(req.History), cognition.UserText(req.Prompt))
+	outcome := engine.RunTurn(ctx, cognition.Turn{
+		System: "You are Remedy in the protected Studio. Respond to the current user. " +
+			"To multiply two integers, call multiply with integer arguments left and right. " +
+			"After the tool returns, give its result and do not call it again. /no_think",
+		Messages: messages,
+	})
+	if emitErr != nil {
+		return emitErr
+	}
+	if errors.Is(outcome.Err, context.DeadlineExceeded) && parent.Err() == nil {
+		return errors.New("the local vault model timed out")
+	}
+	return outcome.Err
+}
+
+type vaultModelRounds struct {
+	adapter     providers.OpenAICompat
+	requireTool bool
+}
+
+func (m vaultModelRounds) ContextWindow() int { return m.adapter.ContextWindow() }
+
+func (m vaultModelRounds) Stream(ctx context.Context, turn cognition.Turn) (<-chan cognition.ModelEvent, error) {
+	model := m.adapter
+	if turn.Iteration > 1 {
+		model.Tools = nil
+	} else if m.requireTool {
+		model.RequireTool = true
+	}
+	return model.Stream(ctx, turn)
+}
+
+// vaultTools has no project path, OS handle, network, shell, or vault token.
+// The service never loads the ordinary desktop tool registry.
+type vaultTools struct{}
+
+func (vaultTools) Decide(_ context.Context, call cognition.ToolCall) cognition.Decision {
+	if call.Name == "multiply" {
+		return cognition.Allow
+	}
+	return cognition.Deny
+}
+
+func (vaultTools) Execute(_ context.Context, call cognition.ToolCall) cognition.ToolResult {
+	result := cognition.ToolResult{ID: call.ID, Name: call.Name}
+	var args struct {
+		Left  *int64 `json:"left"`
+		Right *int64 `json:"right"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(call.Input)))
+	decoder.DisallowUnknownFields()
+	if call.Name != "multiply" || decoder.Decode(&args) != nil || args.Left == nil || args.Right == nil ||
+		*args.Left < -1_000_000_000 || *args.Left > 1_000_000_000 || *args.Right < -1_000_000_000 || *args.Right > 1_000_000_000 {
+		result.Err = "multiply requires two integers between -1000000000 and 1000000000"
+		return result
+	}
+	result.Output = []byte(strconv.FormatInt(*args.Left**args.Right, 10))
+	return result
+}
