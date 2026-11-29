@@ -779,7 +779,7 @@ func (s *Server) runDetachedStream(
 			var request map[string]any
 			if json.Unmarshal([]byte(strings.TrimPrefix(token, "@@vault_host_request:")), &request) == nil {
 				// The one-time response nonce is transport-only.
-				ts.signal("vault_host_request", request)
+				sink.push(streamFrame{Data: sseFrame("vault_host_request", request)})
 			}
 		case strings.HasPrefix(token, "@@status:"):
 			ts.status(strings.TrimSpace(token[len("@@status:"):]))

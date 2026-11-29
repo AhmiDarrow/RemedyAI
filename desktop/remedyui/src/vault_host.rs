@@ -164,6 +164,7 @@ fn git_status(workspace: &str, value: Value) -> Result<String, String> {
             "status",
             "--short",
             "--untracked-files=no",
+            "--ignore-submodules=all",
         ])
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
@@ -204,7 +205,7 @@ fn git_status(workspace: &str, value: Value) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-fn open_browser(value: Value) -> Result<String, String> {
+fn browser_url(value: Value) -> Result<Url, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Input {
@@ -219,6 +220,11 @@ fn open_browser(value: Value) -> Result<String, String> {
     {
         return Err("The browser tool requires an HTTPS site address.".into());
     }
+    Ok(url)
+}
+
+fn open_browser(value: Value) -> Result<String, String> {
+    let url = browser_url(value)?;
     let target: Vec<u16> = url.as_str().encode_utf16().chain([0]).collect();
     let status = unsafe {
         ShellExecuteW(
@@ -236,7 +242,7 @@ fn open_browser(value: Value) -> Result<String, String> {
     Ok("Opened the approved address in the signed-in user's browser.".into())
 }
 
-fn github_public_issue(value: Value) -> Result<String, String> {
+fn github_issue_url(value: Value) -> Result<(String, u32), String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Input {
@@ -260,10 +266,17 @@ fn github_public_issue(value: Value) -> Result<String, String> {
     if number == 0 || !component(&input.owner) || !component(&input.repository) {
         return Err("Invalid GitHub repository or issue number.".into());
     }
-    let url = format!(
-        "https://api.github.com/repos/{}/{}/issues/{number}",
-        input.owner, input.repository
-    );
+    Ok((
+        format!(
+            "https://api.github.com/repos/{}/{}/issues/{number}",
+            input.owner, input.repository
+        ),
+        number,
+    ))
+}
+
+fn github_public_issue(value: Value) -> Result<String, String> {
+    let (url, number) = github_issue_url(value)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
@@ -293,4 +306,68 @@ fn github_public_issue(value: Value) -> Result<String, String> {
     Ok(json!({"number":number, "title":short(&issue["title"], 512),
         "state":short(&issue["state"], 64), "body":short(&issue["body"], 4096)})
     .to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_workspace_read_enforces_the_selected_directory() {
+        let root =
+            std::env::temp_dir().join(format!("remedy-vault-host-test-{}", std::process::id()));
+        let workspace = root.join("workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::write(workspace.join("hello.txt"), "workspace evidence").unwrap();
+        let outside = root.join("outside.txt");
+        std::fs::write(&outside, "outside evidence").unwrap();
+        let workspace = workspace.to_str().unwrap();
+        assert_eq!(
+            read_workspace(workspace, json!({"path":"hello.txt"})).unwrap(),
+            "workspace evidence"
+        );
+        for path in [
+            "../outside.txt",
+            "hello.txt:secret",
+            outside.to_str().unwrap(),
+        ] {
+            assert!(read_workspace(workspace, json!({"path":path})).is_err());
+        }
+        std::fs::remove_file(outside).unwrap();
+        std::fs::remove_file(Path::new(workspace).join("hello.txt")).unwrap();
+        std::fs::remove_dir(workspace).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn host_browser_only_accepts_https_host_addresses() {
+        assert!(browser_url(json!({"url":"https://example.com/resource"})).is_ok());
+        for url in [
+            "file:///C:/private.txt",
+            "http://example.com",
+            "https://me:pass@example.com",
+            "https://127.0.0.1",
+        ] {
+            assert!(browser_url(json!({"url":url})).is_err());
+        }
+    }
+
+    #[test]
+    fn host_connector_constructs_only_a_public_issue_request() {
+        let address =
+            github_issue_url(json!({"owner":"example","repository":"test","number":"42"})).unwrap();
+        assert_eq!(
+            address,
+            (
+                "https://api.github.com/repos/example/test/issues/42".into(),
+                42
+            )
+        );
+        for repository in ["../user", "test%2fsettings", "test?other=1"] {
+            assert!(
+                github_issue_url(json!({"owner":"example","repository":repository,"number":"42"}))
+                    .is_err()
+            );
+        }
+    }
 }

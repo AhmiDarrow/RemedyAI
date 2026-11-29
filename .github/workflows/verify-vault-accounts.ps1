@@ -344,6 +344,9 @@ try {
         $logRoot = Join-Path $recoveryRoot "sessions/$($original.id)/turns"
         $records = Get-ChildItem -LiteralPath $logRoot -Filter '*.jsonl' |
             Get-Content | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }
+        if ($records | Where-Object { $_.event -eq 'vault_host_request' }) {
+            throw 'A one-time host approval request was persisted in the recovered profile.'
+        }
         $recorded = $records | Where-Object {
                 $_.t -eq 'message' -and ($_.blocks | Where-Object {
                     $_.type -eq 'tool_result' -and $_.name -eq 'multiply' -and

@@ -146,3 +146,86 @@ func TestVaultSeparateUnlockRevokesActiveRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestVaultHostReplyCanCompleteTurnWithBackupWaiting(t *testing.T) {
+	const passphrase = "disposable pending vault backup passphrase"
+	verifier, err := NewVerifier([]byte(passphrase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := "/api/sessions/session-a/host-tool-result/nonce"
+	turn, approval := make(chan struct{}), make(chan struct{})
+	gate, err := NewGate(verifier, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/turn":
+			close(turn)
+			select {
+			case <-approval:
+			case <-r.Context().Done():
+			}
+		case reply:
+			close(approval)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(gate)
+	defer server.Close()
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	client, err := NewClient(server.URL, cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	token, err := client.Unlock(ctx, []byte(passphrase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(path, bearer string) int {
+		res, err := client.Post(ctx, path, bearer, "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Error(err)
+			return 0
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	done := make(chan int, 1)
+	go func() { done <- post("/turn", token) }()
+	select {
+	case <-turn:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	// Queue a writer while the turn is holding the barrier's read lock.
+	backup := make(chan struct{})
+	go func() {
+		gate.leaseMu.Lock()
+		gate.leaseMu.Unlock()
+		close(backup)
+	}()
+	for gate.leaseMu.TryRLock() {
+		gate.leaseMu.RUnlock()
+		if ctx.Err() != nil {
+			t.Fatal("backup did not queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if code := post(reply, ""); code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized reply received status %d", code)
+	}
+	if code := post(reply, token); code != http.StatusNoContent {
+		t.Fatalf("pending reply received status %d", code)
+	}
+	if code := <-done; code != http.StatusNoContent {
+		t.Fatalf("turn received status %d", code)
+	}
+	select {
+	case <-backup:
+	case <-ctx.Done():
+		t.Fatal("backup could not enter barrier after the turn completed")
+	}
+}
