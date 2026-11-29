@@ -525,7 +525,7 @@ mod tests {
 
     #[test]
     fn history_opens_a_remote_turn_and_latest_restores_the_current_chat() {
-        use std::io::{Read, Write};
+        use std::io::{BufRead, BufReader, Write};
         use std::net::TcpListener;
         use std::time::{Duration, Instant};
 
@@ -535,7 +535,7 @@ mod tests {
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let worker_stop = stop.clone();
         let server = std::thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(6);
+            let deadline = Instant::now() + Duration::from_secs(15);
             while !worker_stop.load(std::sync::atomic::Ordering::Relaxed)
                 && Instant::now() < deadline
             {
@@ -544,9 +544,22 @@ mod tests {
                     continue;
                 };
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-                let mut request = [0; 2048];
-                let n = stream.read(&mut request).unwrap_or_default();
-                let line = String::from_utf8_lossy(&request[..n]);
+                // Finish reading the request before closing the socket. A
+                // partial read can cause Windows to reset the test response.
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                if !matches!(reader.read_line(&mut line), Ok(n) if n > 0) {
+                    continue;
+                }
+                let mut header = String::new();
+                loop {
+                    header.clear();
+                    if !matches!(reader.read_line(&mut header), Ok(n) if n > 0)
+                        || header == "\r\n"
+                    {
+                        break;
+                    }
+                }
                 let (status, body) = if line.contains("/history/older ") {
                     (
                         "200 OK",
@@ -579,7 +592,7 @@ mod tests {
                 .child(crate::chat::feed(ui, wire).layout(|l| l.height = Length::Percent(1.0)));
         });
         let wait_until = |app: &mut TestApp, done: &dyn Fn(&TestApp) -> bool| {
-            let deadline = Instant::now() + Duration::from_secs(2);
+            let deadline = Instant::now() + Duration::from_secs(5);
             while !done(app) && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(8));
                 app.frames(2);
