@@ -34,6 +34,7 @@ type vaultLocalModel struct {
 type vaultRunner struct {
 	adapter providers.OpenAICompat
 	tools   vaultTools
+	host    vaultHostTools
 }
 
 func openVaultModel(home string) (*vaultRunner, error) {
@@ -124,9 +125,15 @@ func (runner *vaultRunner) RunTurn(parent context.Context, req TurnRequest, emit
 			}
 		}
 	}
-	model := &emittingModel{inner: vaultModelRounds{adapter: runner.adapter, requireTool: req.VaultCalculator}, emit: safeEmit}
+	model := &emittingModel{inner: vaultModelRounds{adapter: runner.adapter, requireTool: req.VaultCalculator, hostTools: req.VaultHostTools}, emit: safeEmit}
+	toolset := vaultTurnTools{local: runner.tools, selection: req.VaultHostTools}
+	if req.VaultHostTools != "" {
+		toolset.host = &runner.host
+		toolset.sessionID = req.SessionID
+		toolset.emit = safeEmit
+	}
 	engine := cognition.Engine{
-		Model: model, Tools: &emittingTools{inner: runner.tools, emit: safeEmit}, Policy: runner.tools,
+		Model: model, Tools: &emittingTools{inner: toolset, emit: safeEmit}, Policy: toolset,
 		Config: cognition.Config{MaxIterations: 6, MaxToolCalls: 4, MaxLengthContinues: 1},
 	}
 	messages := append(historyMessages(req.History), cognition.UserText(req.Prompt))
@@ -148,6 +155,7 @@ func (runner *vaultRunner) RunTurn(parent context.Context, req TurnRequest, emit
 type vaultModelRounds struct {
 	adapter     providers.OpenAICompat
 	requireTool bool
+	hostTools   string
 }
 
 func (m vaultModelRounds) ContextWindow() int { return m.adapter.ContextWindow() }
@@ -159,8 +167,48 @@ func (m vaultModelRounds) Stream(ctx context.Context, turn cognition.Turn) (<-ch
 	} else if m.requireTool {
 		model.RequireTool = true
 		model.Tools = model.Tools[:1] // The desktop explicitly selected the calculator.
+	} else if m.hostTools != "" {
+		hostSchemas := []map[string]any{
+			vaultHostSchema("workspace_read", "Read a text file relative to the desktop-selected workspace.", "path"),
+			vaultHostSchema("workspace_git_status", "Run git status in the desktop-selected workspace."),
+			vaultHostSchema("browser_open", "Open an HTTPS address in the signed-in user browser.", "url"),
+			vaultHostSchema("github_public_issue", "Read a public GitHub issue by repository and issue number.", "owner", "repository", "number"),
+		}
+		if m.hostTools == "workspace_read" {
+			model.Tools = hostSchemas[:1]
+			model.RequireTool = true
+		} else {
+			model.Tools = append(append([]map[string]any(nil), model.Tools...), hostSchemas...)
+		}
 	}
 	return model.Stream(ctx, turn)
+}
+
+type vaultTurnTools struct {
+	local     vaultTools
+	host      *vaultHostTools
+	selection string
+	sessionID string
+	emit      func(string)
+}
+
+func (tools vaultTurnTools) allowsHost(name string) bool {
+	return tools.host != nil && ((tools.selection == "all" && isVaultHostTool(name)) ||
+		(tools.selection == "workspace_read" && name == "workspace_read"))
+}
+
+func (tools vaultTurnTools) Decide(ctx context.Context, call cognition.ToolCall) cognition.Decision {
+	if tools.allowsHost(call.Name) {
+		return cognition.Allow // The signed-in desktop asks the owner separately.
+	}
+	return tools.local.Decide(ctx, call)
+}
+
+func (tools vaultTurnTools) Execute(ctx context.Context, call cognition.ToolCall) cognition.ToolResult {
+	if tools.allowsHost(call.Name) {
+		return tools.host.execute(ctx, tools.sessionID, call, tools.emit)
+	}
+	return tools.local.Execute(ctx, call)
 }
 
 // vaultTools has no project path, OS handle, network, shell, or vault token.

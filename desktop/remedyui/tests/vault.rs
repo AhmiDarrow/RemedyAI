@@ -63,6 +63,22 @@ fn windows_vault_desktop_unlock_write_lock() {
     app.type_text("Use multiply with left 19 and right 23. After the tool result, answer only with the number. Test reference VAULT-TURN-ONLY-97C1.");
     assert!(app.press(Role::Button, "Send with calculator"));
     wait_for_turn(&mut app);
+    let workspace = std::env::var("REMEDY_VAULT_HOST_WORKSPACE").expect("ordinary host fixture");
+    app.find(Role::TextInput, "Host workspace path")
+        .expect("host workspace input")
+        .focus();
+    app.type_text(&workspace);
+    app.find(Role::TextInput, "Host tool request")
+        .expect("host tool composer")
+        .focus();
+    app.type_text("Call workspace_read with path fixture.txt. Report the line you read.");
+    assert!(app.press(Role::Button, "Read workspace with Studio"));
+    wait(&mut app, |app| {
+        app.find(Role::Button, "Approve host tool").is_some()
+    });
+    assert!(!turn_saved(&app), "the turn has to wait for host approval");
+    assert!(app.press(Role::Button, "Approve host tool"));
+    wait(&mut app, turn_saved);
     assert!(app.press(Role::Button, "Lock vault"));
     wait(&mut app, |app| {
         app.find(Role::PasswordInput, "Vault passphrase").is_some()
@@ -74,14 +90,14 @@ fn windows_vault_desktop_unlock_write_lock() {
     }));
 }
 
+fn turn_saved(app: &TestApp) -> bool {
+    app.reader_view()
+        .iter()
+        .any(|node| node.name.as_deref() == Some("Local Studio turn saved in the vault."))
+}
+
 fn wait_for_turn(app: &mut TestApp) {
-    wait(app, |app| {
-        app.reader_view().iter().any(|node| {
-            node.name
-                .as_deref()
-                .is_some_and(|text| text == "Local Studio turn saved in the vault.")
-        })
-    });
+    wait(app, turn_saved);
     assert!(
         app.reader_view().iter().any(|node| node
             .name

@@ -115,11 +115,17 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.active.CompareAndSwap(lease, nil)
 		w.WriteHeader(http.StatusNoContent)
 	default:
+		// A host-tool reply completes an existing read-barrier operation. It
+		// changes no profile state and must reach a turn while an export waits.
+		parts := strings.Split(r.URL.Path, "/")
+		hostReply := r.Method == http.MethodPost && r.URL.RawPath == "" &&
+			len(parts) == 6 && parts[0] == "" && parts[1] == "api" && parts[2] == "sessions" &&
+			parts[4] == "host-tool-result" && validHostReplySegment(parts[3]) && validHostReplySegment(parts[5])
 		if r.URL.Path == "/api/profile/backup" {
 			// Take a consistent snapshot across the database, attachments, and logs.
 			g.leaseMu.Lock()
 			defer g.leaseMu.Unlock()
-		} else {
+		} else if !hostReply {
 			g.leaseMu.RLock()
 			defer g.leaseMu.RUnlock()
 		}
@@ -134,6 +140,10 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer stop()
 		g.data.ServeHTTP(w, r.WithContext(ctx))
 	}
+}
+
+func validHostReplySegment(segment string) bool {
+	return segment != "" && segment != "." && segment != ".."
 }
 
 func (g *Gate) unlock(w http.ResponseWriter, r *http.Request) {

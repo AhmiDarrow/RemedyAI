@@ -394,6 +394,7 @@ func (s *Server) handleStreamMessage(w http.ResponseWriter, r *http.Request) {
 		History:         history,
 		UserMessageID:   userMsgID,
 		VaultCalculator: s.protectedProfile && req.VaultCalculator,
+		VaultHostTools:  protectedHostSelection(s.protectedProfile, req),
 	}
 	if s.protectedProfile {
 		// A protected request owns its turn until logging and persistence end.
@@ -773,6 +774,12 @@ func (s *Server) runDetachedStream(
 		case strings.HasPrefix(token, "@@model:"):
 			if name := parseAnsweringModelToken(token); name != nil {
 				answeredModel = name
+			}
+		case s.protectedProfile && strings.HasPrefix(token, "@@vault_host_request:"):
+			var request map[string]any
+			if json.Unmarshal([]byte(strings.TrimPrefix(token, "@@vault_host_request:")), &request) == nil {
+				// The one-time response nonce is transport-only.
+				ts.signal("vault_host_request", request)
 			}
 		case strings.HasPrefix(token, "@@status:"):
 			ts.status(strings.TrimSpace(token[len("@@status:"):]))

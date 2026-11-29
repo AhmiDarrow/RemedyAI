@@ -30,7 +30,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify encrypted recovery
         working-directory: native/go
-        run: go test -count=1 ./httpapi ./cli ./servelock ./livevault -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive|TestLock|TestVaultSeparateUnlock|TestVaultMemoryWrite|TestVaultStudioTurn'
+        run: go test -count=1 ./httpapi ./cli ./servelock ./livevault -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive|TestLock|TestVaultSeparateUnlock|TestVaultMemoryWrite|TestVaultStudioTurn|TestVaultHost'
       - name: Check out pinned CPU inference source
         uses: actions/checkout@v4
         with:

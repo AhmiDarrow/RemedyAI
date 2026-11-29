@@ -259,6 +259,7 @@ impl Vault {
         prompt: &str,
         calculator: bool,
         cancel: &std::sync::atomic::AtomicBool,
+        host: Option<&HostDispatch>,
     ) -> Result<Vec<Message>, String> {
         use std::io::BufRead;
         let route = format!(
@@ -272,7 +273,7 @@ impl Vault {
             .config()
             .timeout_global(Some(Duration::from_secs(135)))
             .build()
-            .send_json(json!({"message":prompt, "vault_calculator":calculator}))
+            .send_json(json!({"message":prompt, "vault_calculator":calculator, "vault_host_tools":host.map_or("", |h| h.selection)}))
             .map_err(network_error)?;
         let mut reader =
             std::io::BufReader::new(response.body_mut().with_config().limit(8 << 20).reader());
@@ -292,6 +293,62 @@ impl Vault {
                 break;
             }
             for frame in parser.push(&line) {
+                if frame.event == "vault_host_request" {
+                    let Some(host) = host else {
+                        return Err("Host tools were not enabled for this turn.".into());
+                    };
+                    let request: crate::vault_host::Request = serde_json::from_str(&frame.data)
+                        .map_err(|_| "The vault sent an invalid host approval request.")?;
+                    if request.id.len() != 36
+                        || !request
+                            .id
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() || b == b'-')
+                    {
+                        return Err("The vault sent an invalid host request ID.".into());
+                    }
+                    let (decide, choice) = mpsc::sync_channel(1);
+                    host.requests
+                        .send(HostApproval {
+                            request: request.clone(),
+                            workspace: host.workspace.clone(),
+                            decide,
+                        })
+                        .map_err(|_| "The local host approval was cancelled.")?;
+                    let approval_deadline = Instant::now() + Duration::from_secs(45);
+                    let confirmed = loop {
+                        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                            return Err("The protected Studio turn was cancelled.".into());
+                        }
+                        match choice.recv_timeout(Duration::from_millis(150)) {
+                            Ok(answer) => break answer,
+                            Err(mpsc::RecvTimeoutError::Timeout)
+                                if Instant::now() < approval_deadline => {}
+                            Err(mpsc::RecvTimeoutError::Timeout) => break false,
+                            Err(mpsc::RecvTimeoutError::Disconnected) => break false,
+                        }
+                    };
+                    let path = format!(
+                        "api/sessions/{}/host-tool-result/{}",
+                        crate::depth::api::query(id),
+                        request.id
+                    );
+                    if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                        return Err("The protected Studio turn was cancelled.".into());
+                    }
+                    let reply = if confirmed && Instant::now() < approval_deadline {
+                        crate::vault_host::execute(request, &host.workspace)
+                    } else {
+                        crate::vault_host::Reply::refused("The owner declined this host tool.")
+                    };
+                    self.post(
+                        &path,
+                        lease,
+                        serde_json::to_value(reply)
+                            .map_err(|_| "Could not encode the host result.")?,
+                    )?;
+                }
+
                 if frame.event == "error" {
                     return Err(crate::sse::error_text(&frame.data));
                 }
@@ -357,6 +414,33 @@ fn task<T: Send + 'static>(
 }
 
 #[derive(Clone)]
+struct HostApproval {
+    request: crate::vault_host::Request,
+    workspace: String,
+    decide: mpsc::SyncSender<bool>,
+}
+
+struct HostDispatch {
+    workspace: String,
+    selection: &'static str,
+    requests: mpsc::Sender<HostApproval>,
+}
+
+fn watch_host_requests(ui: &Ui, state: State, rx: mpsc::Receiver<HostApproval>) {
+    match rx.try_recv() {
+        Ok(request) => state.host_pending.set(Some(request)),
+        Err(mpsc::TryRecvError::Empty) => {}
+        Err(mpsc::TryRecvError::Disconnected) => return,
+    }
+    if state.lease.get().is_some() && state.busy.get() {
+        let next = ui.clone();
+        ui.after(Duration::from_millis(45), move || {
+            watch_host_requests(&next, state, rx)
+        });
+    }
+}
+
+#[derive(Clone)]
 struct State {
     vault: Vault,
     lease: Signal<Option<Lease>>,
@@ -366,6 +450,7 @@ struct State {
     feedback: Signal<String>,
     busy: Signal<bool>,
     turn_stop: Signal<Option<Arc<std::sync::atomic::AtomicBool>>>,
+    host_pending: Signal<Option<HostApproval>>,
 }
 
 impl State {
@@ -377,6 +462,7 @@ impl State {
             let vault = self.vault.clone();
             std::thread::spawn(move || vault.lock(lease));
         }
+        self.host_pending.set(None);
         self.lease.set(None);
         self.sessions.set(Vec::new());
         self.current.set(None);
@@ -384,7 +470,13 @@ impl State {
         self.feedback.set(String::new());
     }
 
-    fn send(&self, ui: &Ui, prompt: String, calculator: bool) {
+    fn send(
+        &self,
+        ui: &Ui,
+        prompt: String,
+        calculator: bool,
+        host: Option<(String, &'static str)>,
+    ) {
         let (Some(lease), Some(session)) = (self.lease.get(), self.current.get()) else {
             return;
         };
@@ -396,14 +488,33 @@ impl State {
             .set("Running the local model in the vault…".into());
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.turn_stop.set(Some(stop.clone()));
+        let host = host.map(|(workspace, selection)| {
+            let (requests, inbox) = mpsc::channel();
+            watch_host_requests(ui, self.clone(), inbox);
+            HostDispatch {
+                workspace,
+                selection,
+                requests,
+            }
+        });
         let vault = self.vault.clone();
         let state = self.clone();
         task(
             ui,
-            move || vault.run_turn(&lease, &session.id, &prompt, calculator, &stop),
+            move || {
+                vault.run_turn(
+                    &lease,
+                    &session.id,
+                    &prompt,
+                    calculator,
+                    &stop,
+                    host.as_ref(),
+                )
+            },
             move |result| {
                 state.busy.set(false);
                 state.turn_stop.set(None);
+                state.host_pending.set(None);
                 if state.lease.get().is_none() {
                     return;
                 }
@@ -462,6 +573,7 @@ fn workspace(ui: &Ui, vault: Vault) -> El {
         feedback: Signal::new(String::new()),
         busy: Signal::new(false),
         turn_stop: Signal::new(None),
+        host_pending: Signal::new(None),
     };
     let feedback = state.feedback;
     let has_lease = state.lease;
@@ -608,7 +720,9 @@ fn unlocked(ui: &Ui, state: State) -> El {
                 .child(sessions)
                 .child(transcript),
         )
+        .child(approval_panel(ui, state.clone()))
         .child(studio_input(ui, state.clone()))
+        .child(host_controls(ui, state.clone()))
         .child(note_input(ui, state))
 }
 
@@ -683,9 +797,86 @@ fn studio_input(ui: &Ui, state: State) -> El {
         .fill_width()
         .child(field.el().grow(1.0))
         .child(w::button(ui, "Send local turn", move || {
-            plain_state.send(&plain_ui, plain_input.value(), false);
+            plain_state.send(&plain_ui, plain_input.value(), false, None);
         }))
         .child(w::button(ui, "Send with calculator", move || {
-            state.send(&calculator_ui, calculator_input.value(), true);
+            state.send(&calculator_ui, calculator_input.value(), true, None);
         }))
+}
+
+fn host_controls(ui: &Ui, state: State) -> El {
+    let workspace = w::text_input(ui, "Host workspace path");
+    let input = workspace.clone();
+    let prompt = w::text_input(ui, "Host tool request");
+    let prompt_input = prompt.clone();
+    let file_root = input.clone();
+    let file_prompt = prompt_input.clone();
+    let file_state = state.clone();
+    let u = ui.clone();
+    let file_ui = u.clone();
+    w::column(ui)
+        .gap(6.0)
+        .fill_width()
+        .child(
+            w::row(ui)
+                .gap(8.0)
+                .child(workspace.el().grow(1.0))
+                .child(prompt.el().grow(2.0)),
+        )
+        .child(
+            w::row(ui)
+                .gap(8.0)
+                .child(w::button(ui, "Read workspace with Studio", move || {
+                    file_state.send(
+                        &file_ui,
+                        file_prompt.value(),
+                        false,
+                        Some((file_root.value(), "workspace_read")),
+                    );
+                }))
+                .child(w::button(ui, "Send with host tools", move || {
+                    state.send(
+                        &u,
+                        prompt_input.value(),
+                        false,
+                        Some((input.value(), "all")),
+                    );
+                })),
+        )
+}
+
+fn approval_panel(ui: &Ui, state: State) -> El {
+    let shown = state.host_pending;
+    let inner = ui.clone();
+    remedy_ui::view::show(
+        ui,
+        move || shown.get().is_some(),
+        move || {
+            let Some(request) = shown.get() else {
+                return w::column(&inner);
+            };
+            let detail = format!(
+                "{}\nWorkspace: {}\n{}",
+                request.request.name, request.workspace, request.request.args
+            );
+            let yes = request.decide.clone();
+            let no = request.decide;
+            w::column(&inner)
+                .gap(5.0)
+                .child(w::text(&inner, detail))
+                .child(
+                    w::row(&inner)
+                        .gap(8.0)
+                        .child(w::button(&inner, "Approve host tool", move || {
+                            let _ = yes.try_send(true);
+                            shown.set(None);
+                        }))
+                        .child(w::button(&inner, "Decline host tool", move || {
+                            let _ = no.try_send(false);
+                            shown.set(None);
+                        })),
+                )
+        },
+    )
+    .el()
 }

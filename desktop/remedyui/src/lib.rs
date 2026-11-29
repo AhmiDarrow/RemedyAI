@@ -55,6 +55,8 @@ mod usage;
 mod work;
 #[cfg(windows)]
 mod vault;
+#[cfg(windows)]
+mod vault_host;
 
 pub use diagnostics::DiagnosticsPanel;
 pub use fonts::{DEFAULT_CODE_FONT, DEFAULT_DISPLAY_FONT, DEFAULT_UI_FONT, Fonts};

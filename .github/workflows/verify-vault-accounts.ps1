@@ -158,6 +158,7 @@ if ($Mode -ne 'Run') {
     $env:REMEDY_VAULT_FIXTURE = '1'
     $env:REMEDY_HOME = Join-Path $fixture 'exports/ordinary-fallback'
     Start-Sleep -Milliseconds 1100
+    $env:REMEDY_VAULT_HOST_WORKSPACE = Join-Path $fixture 'host-workspace'
     & (Join-Path $fixture 'vault-desktop-test.exe') --ignored --exact windows_vault_desktop_unlock_write_lock
     Start-Sleep -Milliseconds 1100
 
@@ -239,6 +240,8 @@ try {
     Copy-Item -LiteralPath $PSCommandPath -Destination $probeScript
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-vault-model-fixture.ps1') -Destination $fixture
     'public fixture' | Set-Content -LiteralPath (Join-Path $fixture 'sentinel.txt')
+    $workspace = New-Item -ItemType Directory -Path (Join-Path $fixture 'host-workspace')
+    [IO.File]::WriteAllText((Join-Path $workspace.FullName 'fixture.txt'), 'INDIGO-42-READ')
     foreach ($relative in @($attachment, $turn)) {
         $null = New-Item -ItemType Directory -Path (Split-Path (Join-Path $source $relative))
     }
@@ -331,10 +334,17 @@ try {
         if (!$assistant) {
             throw 'The recovered Studio turn did not contain the local model reply and its calculator result.'
         }
+        $hostResult = $messages.messages | Where-Object {
+            $_.role -eq 'assistant' -and
+            ($_.tool_results | Where-Object { $_.name -eq 'workspace_read' -and $_.output -eq 'INDIGO-42-READ' })
+        }
+        if (!$hostResult) {
+            throw 'The recovered Studio turn did not contain the approved ordinary workspace read.'
+        }
         $logRoot = Join-Path $recoveryRoot "sessions/$($original.id)/turns"
-        $recorded = Get-ChildItem -LiteralPath $logRoot -Filter '*.jsonl' |
-            Get-Content | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json } |
-            Where-Object {
+        $records = Get-ChildItem -LiteralPath $logRoot -Filter '*.jsonl' |
+            Get-Content | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }
+        $recorded = $records | Where-Object {
                 $_.t -eq 'message' -and ($_.blocks | Where-Object {
                     $_.type -eq 'tool_result' -and $_.name -eq 'multiply' -and
                     ($_.content | Where-Object { $_.text -eq '437' })
@@ -343,13 +353,21 @@ try {
         if (!$recorded) {
             throw 'The encrypted export did not recover the protected Studio tool evidence.'
         }
+        if (!($records | Where-Object {
+            $_.t -eq 'message' -and ($_.blocks | Where-Object {
+                $_.type -eq 'tool_result' -and $_.name -eq 'workspace_read' -and
+                ($_.content | Where-Object { $_.text -eq 'INDIGO-42-READ' })
+            })
+        })) {
+            throw 'The encrypted export did not recover the approved host result in its turn log.'
+        }
     }
     foreach ($log in @('model.stderr', 'model.stdout')) {
-        if (Select-String -LiteralPath (Join-Path $fixture "local-model/$log") -SimpleMatch 'VAULT-TURN-ONLY-97C1' -Quiet) {
+        if (Select-String -LiteralPath (Join-Path $fixture "local-model/$log") -SimpleMatch -Pattern 'VAULT-TURN-ONLY-97C1', 'INDIGO-42-READ' -Quiet) {
             throw 'Protected Studio text was written to a plaintext model log.'
         }
     }
-    Write-Output 'Recovered the protected Studio model reply and calculator evidence without an ordinary profile or prompt logs.'
+    Write-Output 'Recovered the protected model replies, calculator result and approved workspace read without an ordinary profile or prompt logs.'
     Write-Output 'Live vault export recovered desktop notes, sessions, memory, attachments and turn logs.'
 } finally {
     foreach ($process in $modelProcesses) {

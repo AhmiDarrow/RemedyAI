@@ -55,10 +55,12 @@ type sendMessageRequest struct {
 	PlanMode        bool             `json:"plan_mode"`
 	ChatMode        bool             `json:"chat_mode"`
 	VaultCalculator bool             `json:"vault_calculator"`
+	VaultHostTools  string           `json:"vault_host_tools"`
 }
 
 // TurnRequest is what a TurnRunner receives for POST .../messages.
 type TurnRequest struct {
+	VaultHostTools  string
 	VaultCalculator bool
 	SessionID       string
 	Prompt          string
