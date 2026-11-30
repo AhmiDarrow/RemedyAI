@@ -249,7 +249,6 @@ pub fn app(app: &App) {
     });
     win.set_icon(Some(window_icon()));
     let (w2, c2) = (win.clone(), chrome);
-    let a_up = app.clone();
     app.on_tray(move |e| match e {
         TrayEvent::Activate | TrayEvent::Menu(TRAY_SHOW) => {
             w2.set_visible(true);
@@ -263,8 +262,7 @@ pub fn app(app: &App) {
         TrayEvent::Menu(TRAY_UPDATES) => {
             w2.set_visible(true);
             w2.focus();
-            c2.begin_check();
-            update::on_update_menu(&a_up);
+            update::press_check();
         }
         TrayEvent::Menu(TRAY_ABOUT) => {
             w2.set_visible(true);

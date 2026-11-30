@@ -37,19 +37,9 @@ sudo — the update screen gives you the GitHub download URL instead.
 
 ## Install an update
 
-Two-stage progress (by design):
+On Windows, open **Settings → About → Check for Updates**, then choose **Update & Relaunch**. Remedy downloads and verifies the signed installer, closes to apply it, and opens again. If an automatic check already downloaded the update, choose **Restart** in the ready notice. An automatic check leaves the current session open until you choose to install.
 
-1. **In-app** update screen shows **download** progress only.  
-2. When download finishes, **Remedy closes** (that screen closes with it).  
-3. A **new** **Remedy Install Progress** popup appears for silent install + relaunch  
-   (so you are not left on a blank desktop after the app exits).  
-   The host is a hidden PowerShell process — you should **not** see black CMD windows.  
-4. Update-mode uninstall keeps your **user data** (`/UPDATE` path).  
-5. App **relaunches once** when the pipeline succeeds (the installer does **not** also
-   auto-start - that used to open two Remedy windows); the install popup closes.  
-
-If download fails, use the release page manually:  
-https://github.com/AhmiDarrow/RemedyAI/releases
+Check the status in **Settings → About**. If installation fails, retry there or download the installer from [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases).
 
 ## What updates preserve
 

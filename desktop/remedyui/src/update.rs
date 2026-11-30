@@ -56,6 +56,7 @@ thread_local! {
     static LAST_NOTES: std::cell::RefCell<Option<Signal<String>>> = const { std::cell::RefCell::new(None) };
     static PENDING: std::cell::RefCell<Option<Release>> = const { std::cell::RefCell::new(None) };
     static STAGED: std::cell::RefCell<Option<(PathBuf, Release)>> = const { std::cell::RefCell::new(None) };
+    static INSTALL_WHEN_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static APP: std::cell::RefCell<Option<App>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -467,80 +468,103 @@ mod launch_check_tests {
 
 pub(crate) fn spawn_startup_check(app: &App) {
     bind_app(app);
-    if checks_disabled() || !launch_check_allowed() || BUSY.swap(true, Ordering::SeqCst) {
-        return;
+    if launch_check_allowed() {
+        spawn_check(app, true);
     }
-    let app2 = app.clone();
-    app.background(check_feed, move |result| finish_check(&app2, result));
 }
 
-/// Menu Install. Uses a release already checked, or checks and then installs.
+pub(crate) fn can_install_in_app() -> bool {
+    #[cfg(windows)]
+    { true }
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("APPIMAGE").is_some_and(|path| Path::new(&path).is_file())
+    }
+    #[cfg(target_os = "macos")]
+    { macos_app_bundle().is_some() }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    { false }
+}
+
+fn spawn_check(app: &App, background: bool) {
+    if checks_disabled() || BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if !background {
+        note_signal().set("Checking for updates…".into());
+    }
+    let owner = app.clone();
+    app.background(check_feed, move |result| finish_check(&owner, result, background));
+}
+
+pub(crate) fn press_check() {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            spawn_check(&app, false);
+        }
+    });
+}
+
+/// An explicit install click carries through a check or a download already in progress.
 pub(crate) fn install_from_menu(app: &App) {
-    if checks_disabled() {
+    if checks_disabled() || !can_install_in_app() {
         return;
     }
+    if STAGED.with(|s| s.borrow().is_some()) {
+        spawn_apply(app);
+        return;
+    }
+    INSTALL_WHEN_READY.with(|intent| intent.set(true));
     if PENDING.with(|p| p.borrow().is_some()) {
-        spawn_install(app);
-        return;
+        spawn_download(app);
+    } else {
+        spawn_check(app, false);
     }
-    if BUSY.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let app2 = app.clone();
-    app.background(check_feed, move |result| {
-        BUSY.store(false, Ordering::SeqCst);
-        match result {
-            Ok(Some(release)) => {
-                offer_signal().set(release.version.clone());
-                last_notes_signal().set(release.notes.clone());
-                note_signal().set(String::new());
-                PENDING.with(|p| *p.borrow_mut() = Some(release));
-                spawn_download(&app2);
-            }
-            Ok(None) => {
-                offer_signal().set(String::new());
-                PENDING.with(|p| *p.borrow_mut() = None);
-            }
-            Err(e) => note_signal().set(trim_note(&e)),
+}
+
+pub(crate) fn press_install() {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            install_from_menu(&app);
         }
     });
 }
 
 pub(crate) fn on_update_menu(app: &App) {
-    if checks_disabled() {
-        return;
-    }
-    if !ready_signal().get().is_empty() {
-        spawn_apply(app);
-        return;
-    }
     if offer_signal().get().is_empty() {
-        if BUSY.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        note_signal().set(String::new());
-        let app2 = app.clone();
-        app.background(check_feed, move |result| finish_check(&app2, result));
+        spawn_check(app, false);
     } else {
-        spawn_download(app);
+        install_from_menu(app);
     }
 }
 
-fn finish_check(_app: &App, result: Result<Option<Release>, String>) {
+fn finish_check(app: &App, result: Result<Option<Release>, String>, background: bool) {
     BUSY.store(false, Ordering::SeqCst);
     match result {
         Ok(Some(release)) => {
-            offer_signal().set(release.version.clone());
+            let version = release.version.clone();
+            offer_signal().set(version.clone());
             last_notes_signal().set(release.notes.clone());
-            note_signal().set(String::new());
             PENDING.with(|p| *p.borrow_mut() = Some(release));
-            spawn_download(_app);
+            if background {
+                note_signal().set(String::new());
+            } else {
+                note_signal().set(format!("Remedy {version} is available."));
+            }
+            if can_install_in_app() && (background || INSTALL_WHEN_READY.with(|intent| intent.get())) {
+                spawn_download(app);
+            }
         }
         Ok(None) => {
+            INSTALL_WHEN_READY.with(|intent| intent.set(false));
             offer_signal().set(String::new());
             PENDING.with(|p| *p.borrow_mut() = None);
+            if !background {
+                note_signal().set("You're up to date.".into());
+            }
         }
         Err(e) => {
+            INSTALL_WHEN_READY.with(|intent| intent.set(false));
             note_signal().set(trim_note(&e));
         }
     }
@@ -554,17 +578,9 @@ fn trim_note(e: &str) -> String {
     s
 }
 
-pub(crate) fn spawn_install(app: &App) {
-    if !ready_signal().get().is_empty() {
-        spawn_apply(app);
-    } else {
-        spawn_download(app);
-    }
-}
-
-/// Download and verify only. Restart / [`spawn_apply`] runs the installer.
+/// Download and verify, then install if the owner already requested it.
 pub(crate) fn spawn_download(app: &App) {
-    if checks_disabled() || BUSY.swap(true, Ordering::SeqCst) {
+    if checks_disabled() || !can_install_in_app() || BUSY.swap(true, Ordering::SeqCst) {
         return;
     }
     if STAGED.with(|s| s.borrow().is_some()) && !ready_signal().get().is_empty() {
@@ -580,26 +596,28 @@ pub(crate) fn spawn_download(app: &App) {
     note_signal().set(download_note(0, None));
     watch_download(app);
     let app2 = app.clone();
-    let version = release.version.clone();
-    let notes = release.notes.clone();
     app.background(
         move || download_and_stage(&release).map(|file| (file, release)),
-        move |result| match result {
-            Ok(staged) => {
-                BUSY.store(false, Ordering::SeqCst);
-                STAGED.with(|s| *s.borrow_mut() = Some(staged));
-                ready_signal().set(version);
-                ready_notes().set(short_notes(&notes));
-                last_notes_signal().set(notes);
-                note_signal().set(String::new());
-                let _ = app2;
-            }
-            Err(e) => {
-                BUSY.store(false, Ordering::SeqCst);
-                note_signal().set(trim_note(&e));
-            }
-        },
+        move |result| finish_download(result, || spawn_apply(&app2)),
     );
+}
+
+fn finish_download(result: Result<(PathBuf, Release), String>, apply: impl FnOnce()) {
+    BUSY.store(false, Ordering::SeqCst);
+    let install = INSTALL_WHEN_READY.with(|intent| intent.replace(false));
+    match result {
+        Ok((file, release)) => {
+            ready_signal().set(release.version.clone());
+            ready_notes().set(short_notes(&release.notes));
+            last_notes_signal().set(release.notes.clone());
+            STAGED.with(|s| *s.borrow_mut() = Some((file, release)));
+            note_signal().set(String::new());
+            if install {
+                apply();
+            }
+        }
+        Err(e) => note_signal().set(trim_note(&e)),
+    }
 }
 
 /// Apply a staged, verified installer and quit so the waiter can relaunch.
@@ -611,6 +629,7 @@ pub(crate) fn spawn_apply(app: &App) {
         BUSY.store(false, Ordering::SeqCst);
         return;
     };
+    note_signal().set("Installing update…".into());
     let app2 = app.clone();
     app.background(
         move || {
@@ -620,7 +639,10 @@ pub(crate) fn spawn_apply(app: &App) {
             Ok::<(), String>(())
         },
         move |result| match result {
-            Ok(()) => app2.quit(),
+            Ok(()) => {
+                crate::runtime::note_exiting();
+                app2.quit();
+            }
             Err(e) => {
                 BUSY.store(false, Ordering::SeqCst);
                 note_signal().set(trim_note(&e));
@@ -672,7 +694,7 @@ fn load_progress() -> (u64, Option<u64>) {
 fn watch_download(app: &App) {
     let app2 = app.clone();
     app.after(std::time::Duration::from_millis(200), move || {
-        if !BUSY.load(Ordering::SeqCst) {
+        if !BUSY.load(Ordering::SeqCst) || !note_signal().get().starts_with("Downloading") {
             return;
         }
         let (got, total) = load_progress();
@@ -1462,5 +1484,39 @@ mod tests {
                 c.is_file().then_some(c)
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod install_flow_tests {
+    use super::*;
+    use remedy_ui::testing::TestApp;
+    use std::cell::Cell;
+
+    #[test]
+    fn only_an_explicit_install_restarts_after_download() {
+        let _app = TestApp::window(|_, _| {});
+        let staged = || {
+            Ok((
+                PathBuf::from("signed-update-fixture"),
+                Release::new("9.0.0", FEED_URL),
+            ))
+        };
+        let installs = Cell::new(0);
+        finish_download(staged(), || installs.set(installs.get() + 1));
+        assert_eq!(installs.get(), 0);
+        assert_eq!(ready_signal().get(), "9.0.0");
+
+        INSTALL_WHEN_READY.with(|intent| intent.set(true));
+        finish_download(staged(), || installs.set(installs.get() + 1));
+        assert_eq!(installs.get(), 1);
+
+        INSTALL_WHEN_READY.with(|intent| intent.set(true));
+        finish_download(Err("signature verification failed".into()), || {
+            panic!("a failed download must never install")
+        });
+        finish_download(staged(), || installs.set(installs.get() + 1));
+        assert_eq!(installs.get(), 1, "a failed request must not arm a later restart");
+        STAGED.with(|s| *s.borrow_mut() = None);
     }
 }

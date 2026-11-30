@@ -2,13 +2,14 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-This build is **v2.1.21**.
+This build is **v2.1.22**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.1.22 — In-app update and relaunch](#2122---in-app-update-and-relaunch)
 - [2.1.21 — Full mode and approval fixes](#2121---full-mode-and-approval-fixes)
 - [2.1.20 — Release notes and local data safeguards](#2120---release-notes-and-local-data-safeguards)
 - [2.1.19 — Windows profile vault](#2119---windows-profile-vault)
@@ -53,6 +54,11 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.1.22 - In-app update and relaunch
+
+- **Update & Relaunch** in Settings → About now downloads, verifies, installs, and restarts Remedy in one action.
+- Automatic checks can prepare a signed update. Remedy waits for you to choose when to restart.
 
 ## 2.1.21 - Full mode and approval fixes
 

@@ -1,23 +1,23 @@
 {
-  "version": "v2.1.21",
-  "notes": "- Full mode runs routine shell commands such as builds and tests without repeated prompts. Sensitive commands and data-sharing actions still ask for approval.\n- Studio replaces a resolved approval card with the next pending action. Denying an action stops the waiting batch regardless of card order.",
-  "pub_date": "2026-11-30T04:21:33Z",
+  "version": "v2.1.22",
+  "notes": "- **Update & Relaunch** in Settings \u2192 About now downloads, verifies, installs, and restarts Remedy in one action.\n- Automatic checks can prepare a signed update. Remedy waits for you to choose when to restart.",
+  "pub_date": "2026-11-30T05:14:46Z",
   "platforms": {
     "windows-x86_64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.1.21/Remedy.Desktop_2.1.21_x64-setup.exe"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.1.22/Remedy.Desktop_2.1.22_x64-setup.exe"
     },
     "linux-x86_64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.1.21/Remedy.Desktop_2.1.21_amd64.AppImage"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.1.22/Remedy.Desktop_2.1.22_amd64.AppImage"
     },
     "darwin-aarch64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.1.21/Remedy.Desktop_2.1.21_aarch64.app.tar.gz"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.1.22/Remedy.Desktop_2.1.22_aarch64.app.tar.gz"
     },
     "darwin-x86_64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.1.21/Remedy.Desktop_2.1.21_x64.app.tar.gz"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.1.22/Remedy.Desktop_2.1.22_x64.app.tar.gz"
     }
   }
 }

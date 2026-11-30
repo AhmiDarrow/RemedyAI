@@ -4,6 +4,13 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.1.22] - 2026-11-29
+
+### Fixed
+
+- **Update & Relaunch** in Settings uses the signed in-app installer and restarts Remedy after applying the update.
+- An explicit install request carries through a download already running. Automatic checks prepare updates for a restart you control.
+
 ## [2.1.21] - 2026-11-29
 
 ### Fixed

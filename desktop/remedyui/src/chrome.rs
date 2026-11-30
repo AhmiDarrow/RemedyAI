@@ -683,14 +683,16 @@ impl Chrome {
     }
 
     pub fn install_update(self, ui: &Ui) {
-        let url = self.update_url.get();
-        if url.is_empty() || !self.update_available.get() {
+        if !self.update_available.get() {
             self.check_updates(ui);
             return;
         }
-        // Quiet background download. Restart on the ready notice applies it.
-        if let Some(app) = self.app() {
-            crate::update::install_from_menu(&app);
+        if crate::update::can_install_in_app() {
+            if let Some(app) = self.app() {
+                crate::update::install_from_menu(&app);
+            }
+        } else {
+            self.open_url("https://github.com/AhmiDarrow/RemedyAI/releases/latest");
         }
     }
 

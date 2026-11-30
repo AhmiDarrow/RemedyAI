@@ -983,19 +983,22 @@ fn help_links(ui: &Ui) -> El {
 }
 
 fn about(ui: &Ui, s: Settings) -> El {
-    let checking = Signal::new(false);
-    let info = Signal::new(Value::Null);
-    let status = Signal::new(String::new());
     form::block(ui, s, "about", move |ui, s| {
+        let offer = crate::update::offer_signal();
+        let note = crate::update::note_signal();
         let update = show(
             ui,
-            move || info.get().get("update_available").and_then(|v| v.as_bool()).unwrap_or(false),
+            move || !offer.get().is_empty(),
             {
                 let ui = ui.clone();
                 move || {
-                    form::stack(&ui)
-                        .child(form::action(&ui, "Update & Relaunch", "primary", move || open_installer(s, &info.get())))
-                        .child(form::hint(&ui, "Opens the installer page. This shell does not download or relaunch by itself."))
+                    if crate::update::can_install_in_app() {
+                        form::action(&ui, "Update & Relaunch", "primary", crate::update::press_install)
+                    } else {
+                        form::action(&ui, "Open Releases", "quiet", || {
+                            bits::open_http("https://github.com/AhmiDarrow/RemedyAI/releases/latest");
+                        })
+                    }
                 }
             },
         )
@@ -1016,63 +1019,17 @@ fn about(ui: &Ui, s: Settings) -> El {
             }))
             .child(form::hint(ui, "Opens the local WebUI in your browser. Tray → Show Remedy returns to the desktop."))
             .child(
-                w::button(ui, move || -> String { if checking.get() { "Checking for updates…".into() } else { "Check for Updates".into() } }, move || {
-                    check_updates(s, checking, info, status);
-                })
-                .variant("quiet")
-                .disabled(move || checking.get()),
+                w::button(ui, "Check for Updates", crate::update::press_check)
+                    .variant("quiet")
+                    .disabled(move || s.preview),
             )
-            .child(w::text(ui, move || status.get()).variant("small"))
+            .child(w::text(ui, move || note.get()).variant("small"))
             .child(update)
             .child(form::action(ui, "Report an issue on GitHub…", "quiet", move || bits::open_http(&issue_url(&s.version.get()))))
             .child(w::link(ui, "github.com/AhmiDarrow/RemedyAI/issues", || {
                 bits::open_http("https://github.com/AhmiDarrow/RemedyAI/issues");
             }))
     })
-}
-
-fn check_updates(s: Settings, checking: Signal<bool>, info: Signal<Value>, status: Signal<String>) {
-    if checking.get() {
-        return;
-    }
-    if s.preview {
-        status.set("Not available in this preview.".into());
-        return;
-    }
-    checking.set(true);
-    status.set("Contacting GitHub releases…".into());
-    let ver = s.version.get();
-    super::http::request(s, "GET", format!("updates/check?current={ver}"), None, move |out| {
-        checking.set(false);
-        match out {
-            Ok(v) => {
-                let latest = v.get("latest_desktop").and_then(|x| x.as_str()).unwrap_or("");
-                let err = v.get("error").and_then(|x| x.as_str()).unwrap_or("");
-                let available = v.get("update_available").and_then(|x| x.as_bool()).unwrap_or(false);
-                if !err.is_empty() && latest.is_empty() {
-                    status.set(err.to_string());
-                } else if available {
-                    status.set(format!("Update available: v{ver} → v{latest}"));
-                } else {
-                    status.set("You're up to date.".into());
-                }
-                info.set(v);
-            }
-            Err(e) => status.set(if e.is_empty() { "Could not check for updates.".into() } else { e }),
-        }
-    });
-}
-
-fn open_installer(s: Settings, info: &Value) {
-    let url = info.get("installer_url").and_then(|x| x.as_str()).filter(|u| !u.is_empty())
-        .or_else(|| info.get("release_url").and_then(|x| x.as_str()).filter(|u| !u.is_empty()))
-        .unwrap_or("");
-    if url.is_empty() {
-        s.banner.set("No installer link in the update response.".into());
-        return;
-    }
-    bits::open_http(url);
-    s.banner.set("Opened the installer page.".into());
 }
 
 fn issue_url(version: &str) -> String {
