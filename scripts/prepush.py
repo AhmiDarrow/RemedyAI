@@ -432,8 +432,9 @@ def _wsl_zig_build_command() -> str | None:
         return ""
     checkout_so = _wsl_path(ROOT / "native" / "zig" / "zig-out" / "lib" / "libremedy_core.so")
     build = (
-        f"zig build -Doptimize=ReleaseSafe --prefix {WSL_ZIG_PREFIX} "
-        f"--cache-dir {WSL_ZIG_PREFIX}-cache --global-cache-dir {WSL_ZIG_PREFIX}-global"
+        f"ZIG_LOCAL_CACHE_DIR={WSL_ZIG_PREFIX}-cache "
+        f"ZIG_GLOBAL_CACHE_DIR={WSL_ZIG_PREFIX}-global "
+        f"zig build -Doptimize=ReleaseSafe --prefix {WSL_ZIG_PREFIX}"
     )
     assert_abi = _wsl_zig_abi_assert()
     inner = (

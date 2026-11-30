@@ -6,6 +6,10 @@ All notable changes to Remedy are documented here.
 
 ## [2.1.18] - 2026-11-29
 
+### Desktop
+
+- Updated the desktop and RemedyConnect to RemedyUI 1.3.1.
+
 ### Security
 
 - Windows profile vaults use a separate service identity and unlock passphrase. Protected Studio writes sessions, memory, attachments, and turn logs to the registered profile, with encrypted export and recovery.
