@@ -4,6 +4,12 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.1.20] - 2026-11-29
+
+### Fixed
+
+- Synchronized What’s New, the owner’s manual, and the desktop and Web UI help. The release notes describe the Windows vault, protected Studio, and RemedyConnect changes.
+
 ## [2.1.19] - 2026-11-29
 
 ### Desktop

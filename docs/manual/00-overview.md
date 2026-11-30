@@ -22,7 +22,7 @@ project access scope).
 | **Home surface** | **Grove** (partner). **Studio** is one tap away (workbench). |
 | **Data home** | `~/.remedy` (config, memory, voice, Vault, skills; DPAPI on Windows) |
 | **Models** | *Your* provider keys or Ollama / RMB — continuity stays on disk |
-| **This build** | **v2.1.19** · [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases) |
+| **This build** | **v2.1.20** · [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases) |
 | **Install** | [Windows](01-install-windows.md) · [Linux](01-install-linux.md) · [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases/latest) · no desktop: `scripts/install.sh` / `scripts/install.ps1` |
 
 In-app: title-bar / tray → **About Remedy** · **Settings → About**.  

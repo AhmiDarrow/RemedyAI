@@ -2,13 +2,14 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-This build is **v2.1.19**.
+This build is **v2.1.20**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.1.20 — Updated in-app release notes](#2120---updated-in-app-release-notes)
 - [2.1.19 — Windows profile vault](#2119---windows-profile-vault)
 - [2.1.17 — Local data and approval safeguards](#2117---local-data-and-approval-safeguards)
 - [2.1.16 — Readable Grove side jobs](#2116---readable-grove-side-jobs)
@@ -51,6 +52,10 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.1.20 - Updated in-app release notes
+
+- What’s New and the owner’s manual now show the Windows profile vault, protected Studio and Alongside, and signed RemedyConnect changes in desktop and Web UI help.
 
 ## 2.1.19 - Windows profile vault
 
