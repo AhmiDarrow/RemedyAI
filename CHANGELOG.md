@@ -8,6 +8,10 @@ All notable changes to Remedy are documented here.
 
 ### Fixed
 
+- Protected Studio checks workspace reads against the same credential and private-profile rules as other workspace file tools.
+- The local API refuses protected requests if its authentication token is unavailable.
+- The desktop verifies staged updates again before installation and preserves the signature for rollback.
+- Corrected Help links for GitHub and the in-app manual. Updated Windows vault, Google permissions, WebUI access, and installer guidance.
 - Synchronized What’s New, the owner’s manual, and the desktop and Web UI help. The release notes describe the Windows vault, protected Studio, and RemedyConnect changes.
 
 ## [2.1.19] - 2026-11-29

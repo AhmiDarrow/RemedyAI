@@ -65,3 +65,26 @@ func TestAuthOnStillUsesTokenOnly(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 }
+
+// Missing token initialization and explicitly disabled authentication are
+// distinct states. A protected route must never run in the first state.
+func TestAuthOnWithoutTokenFailsClosed(t *testing.T) {
+	t.Setenv("REMEDY_API_AUTH", "1")
+	s := &Server{}
+	h := s.withAuth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for route, want := range map[string]int{
+		"/api/sessions":         http.StatusServiceUnavailable,
+		"/api/status":           http.StatusNoContent,
+		"/api/webhooks/example": http.StatusNoContent,
+		"/":                     http.StatusNoContent,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7400"+route, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("%s: status %d, want %d", route, rec.Code, want)
+		}
+	}
+}

@@ -7,6 +7,7 @@ are covered by loading scripts/check_docs.py as a module.
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
 import tomllib
@@ -68,6 +69,15 @@ def test_manual_covers_the_current_release() -> None:
     assert f"This build is **v{version}**." in whats_new
     assert any(line.startswith(f"## {version} - ") for line in whats_new.splitlines())
     assert f"[{version} — " in whats_new
+
+
+def test_manual_chapter_links_work_on_github() -> None:
+    manual = ROOT / "docs" / "manual"
+    for chapter in manual.glob("*.md"):
+        source = chapter.read_text(encoding="utf-8")
+        for target in re.findall(r"\]\((?:\./)?((?:[0-9]{2}-[\w-]+|computer-use-soak)(?:\.md)?)(?:#[^)]*)?\)", source):
+            assert (manual / target).is_file(), f"{chapter.name}: invalid chapter link {target}"
+
 
 def test_check_docs_full_passes() -> None:
     """Full aggregator must exit 0 on a clean tree (same gate as CI)."""

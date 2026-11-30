@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/sysres"
 )
 
 // The workspace.* and text.* tools used to run in the Python tool worker.
@@ -400,6 +403,61 @@ func locateWorkspaceFile(bound *boundFS, p, verb string) (located, error) {
 		return located{}, fmt.Errorf("%w: credential-looking files are not %s", ErrInvalidInput, verb)
 	}
 	return loc, nil
+}
+
+// ReadProtectedWorkspaceText reads a bounded plain-text preview in Protected
+// Studio. The desktop supplies the binding, and there is no default workspace.
+func ReadProtectedWorkspaceText(workspace, name string) (string, error) {
+	if !filepath.IsAbs(workspace) || filepath.Dir(workspace) == workspace {
+		return "", errors.New("select an absolute project folder below the drive root")
+	}
+	if !filepath.IsLocal(name) || strings.Contains(name, ":") ||
+		strings.Contains("/"+filepath.ToSlash(name)+"/", "/../") {
+		return "", errors.New("workspace paths must be relative and stay inside the selected project")
+	}
+	root, err := sysres.RealPath(workspace)
+	if err != nil {
+		return "", errors.New("could not open the workspace folder")
+	}
+	bound, err := openBoundFS(root, "project")
+	if err != nil {
+		return "", err
+	}
+	defer bound.Close()
+	loc, err := locateWorkspaceFile(bound, name, "readable")
+	if err != nil {
+		return "", err
+	}
+	file, err := bound.root.Open(loc.rel)
+	if err != nil {
+		return "", errors.New("could not open the workspace file")
+	}
+	defer file.Close()
+	actual, err := sysres.FileRealPath(file)
+	if err != nil || !pathWithin(actual, root) ||
+		toolPathProtection(actual, bound.profiles) != "" || pathHasCredentialPart(actual) {
+		return "", errors.New("could not verify a readable file inside the chosen workspace")
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("the workspace entry is not a regular file")
+	}
+	const limit = 24 << 10
+	body, err := io.ReadAll(io.LimitReader(file, limit+utf8.UTFMax))
+	if err != nil {
+		return "", errors.New("could not read the workspace file")
+	}
+	end := min(len(body), limit)
+	if end < len(body) {
+		for end > 0 && !utf8.RuneStart(body[end]) {
+			end--
+		}
+	}
+	body = body[:end]
+	if !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
+		return "", errors.New("the selected file is not UTF-8 text")
+	}
+	return string(body), nil
 }
 
 func execWorkspaceRead(_ context.Context, request Request) (Result, error) {

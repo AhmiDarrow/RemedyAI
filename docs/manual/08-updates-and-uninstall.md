@@ -2,7 +2,7 @@
 
 ## Check for updates
 
-Updates are in-app only. House rules `update_check = auto` (the default) runs the automatic checks below. `update_check = ask` turns those off; you can still check from the logo menu, Settings → About, or the tray. There is no forced nag.
+Check for updates in Remedy or download one from [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases). `update_check = auto` enables automatic checks. Choose `ask` for manual checks from the logo menu, Settings, or the tray.
 
 | Where | Action |
 |-------|--------|
@@ -13,9 +13,7 @@ Updates are in-app only. House rules `update_check = auto` (the default) runs th
 | Status bar | **Update** badge when available |
 | Background | Re-checks about every **30 minutes** while the app is open |
 
-The app queries **GitHub Releases** for this project only. Installs use the signed
-`latest.json` asset URL (must match) and a non-empty release signature field.
-Published desktop builds are **minisign**-signed in CI.
+The updater reads `latest.json` on the project’s GitHub release and verifies the downloaded installer or application archive against its **minisign** signature. Staged desktop updates are checked again at install time. Rollback uses the saved signature from a previous update.
 
 **Installer filename on the release:** `Remedy.Desktop_{version}_x64-setup.exe`
 (dots where the product name has spaces — e.g. `Remedy.Desktop_0.14.4_x64-setup.exe`).
@@ -26,7 +24,7 @@ That name must match the URL inside `latest.json` exactly.
 Logo menu / status bar **WebUI** / Settings → **Switch to WebUI**:
 
 1. Desktop window hides to the **tray** (server keeps running).  
-2. Browser opens `http://127.0.0.1:7400/` (same chat + local API).  
+2. Remedy opens the browser using a short-lived sign-in link to the same local profile and sessions.
 3. Tray → **Show Remedy** returns to the desktop shell.  
 
 **Windows title-bar ✕** hides to the tray (server stays up). Full **Quit** from
@@ -60,7 +58,7 @@ https://github.com/AhmiDarrow/RemedyAI/releases
 | `~/.remedy` config, memory, skills, auth | Old app binaries under install dir |
 | Your provider settings | Previous EXE/sidecar versions |
 
-Silent auto-update uninstalls **do not** show the wipe dialog and **keep** data.
+Silent updates keep user data. A Windows profile registered for the separate vault continues to use its service-owned files and independent unlock.
 
 ## Uninstall
 
@@ -83,14 +81,14 @@ Uninstall stops managed model processes before removing model files so their wei
 ## After uninstall
 
 - Reinstalling without wipe restores a clean app against existing `~/.remedy`.  
-- Full wipe + reinstall behaves like a true first run (Setup wizard).  
+- On a standard profile, full wipe followed by reinstall starts Setup again. A registered Windows vault keeps its own service files and registration. An administrator manages vault recovery or removal.
 
 ## Defender / Startup notes
 
 - Autostart uses **Startup folder** shortcuts only (not registry Run).  
 - Older builds that wrote Run keys are cleaned on install.  
-- See [Troubleshooting](09-troubleshooting) if Defender flagged a legacy build.
+- See [Troubleshooting](09-troubleshooting.md) if Defender flagged a legacy build.
 
 ## Related
 
-- [Install](01-install-windows) · [Security & data](04-security-and-data) · [What’s new](13-whats-new)
+- [Install](01-install-windows.md) · [Security & data](04-security-and-data.md) · [What’s new](13-whats-new.md)

@@ -3,7 +3,6 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
-    fs::File,
     io::{Read, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
@@ -15,7 +14,6 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, HANDLE},
         Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
-        Storage::FileSystem::{GetFinalPathNameByHandleW, VOLUME_NAME_DOS},
         System::Threading::{CREATE_NO_WINDOW, GetCurrentProcess, OpenProcessToken},
         UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
     },
@@ -46,10 +44,11 @@ impl Reply {
 
 pub(crate) fn execute(request: Request, workspace: &str) -> Reply {
     let outcome = ordinary_identity().and_then(|()| match request.name.as_str() {
-        "workspace_read" => read_workspace(workspace, request.args),
         "workspace_git_status" => git_status(workspace, request.args),
-        "workspace_write" | "workspace_edit" | "workspace_glob" | "workspace_grep"
-        | "sandbox_command" => workspace_worker(&request.name, workspace, request.args),
+        "workspace_read" | "workspace_write" | "workspace_edit" | "workspace_glob"
+        | "workspace_grep" | "sandbox_command" => {
+            workspace_worker(&request.name, workspace, request.args)
+        }
         "alongside_fetch" => preview_page(request.args),
         "browser_open" => open_browser(request.args),
         "github_public_issue" => github_public_issue(request.args),
@@ -106,47 +105,6 @@ fn workspace_root(raw: &str) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
-fn read_workspace(workspace: &str, value: Value) -> Result<String, String> {
-    use std::os::windows::io::AsRawHandle;
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Input {
-        path: String,
-    }
-    let input: Input = args(value)?;
-    let root = workspace_root(workspace)?;
-    let rel = Path::new(&input.path);
-    if rel.components().next().is_none() || rel.components().any(|part| {
-        !matches!(part, std::path::Component::Normal(name) if !name.to_string_lossy().contains(':'))
-    }) {
-        return Err("The file must be a relative path inside the chosen workspace.".into());
-    }
-    let file = File::open(root.join(rel)).map_err(|_| "Could not open the workspace file.")?;
-    // Verify where the *opened handle* points before reading any bytes.
-    let mut name = [0u16; 32768];
-    let len = unsafe {
-        GetFinalPathNameByHandleW(HANDLE(file.as_raw_handle()), &mut name, VOLUME_NAME_DOS)
-    };
-    if len == 0 || len as usize >= name.len() {
-        return Err("Could not verify the workspace file location.".into());
-    }
-    let actual =
-        String::from_utf16(&name[..len as usize]).map_err(|_| "Invalid workspace path.")?;
-    if !Path::new(&actual).starts_with(&root)
-        || !file
-            .metadata()
-            .map_err(|_| "Could not inspect the workspace file.")?
-            .is_file()
-    {
-        return Err("The opened file is outside the chosen workspace.".into());
-    }
-    let mut body = Vec::new();
-    file.take(24 << 10)
-        .read_to_end(&mut body)
-        .map_err(|_| "Could not read the workspace file.")?;
-    String::from_utf8(body).map_err(|_| "The selected file is not UTF-8 text.".into())
-}
-
 fn workspace_worker(tool: &str, workspace: &str, args: Value) -> Result<String, String> {
     let desktop =
         std::env::current_exe().map_err(|_| "Cannot locate the protected workspace worker.")?;
@@ -169,9 +127,15 @@ fn workspace_worker(tool: &str, workspace: &str, args: Value) -> Result<String, 
     let mut stdin = child.stdin.take().expect("piped worker stdin");
     let stdout = child.stdout.take().expect("piped worker stdout");
     let send = std::thread::spawn(move || stdin.write_all(&input));
+    // JSON can escape a text byte into as many as six bytes.
+    let output_limit = if tool == "workspace_read" {
+        6 * (24 << 10) + 3
+    } else {
+        24 << 10
+    };
     let capture = std::thread::spawn(move || {
         let mut retained = Vec::new();
-        let mut source = stdout.take((24 << 10) + 1);
+        let mut source = stdout.take(output_limit + 1);
         source.read_to_end(&mut retained).map(|_| retained)
     });
     let deadline = Instant::now() + Duration::from_secs(28);
@@ -191,7 +155,7 @@ fn workspace_worker(tool: &str, workspace: &str, args: Value) -> Result<String, 
         .join()
         .map_err(|_| "Workspace output capture failed.")?
         .map_err(|_| "Workspace output capture failed.")?;
-    if bytes.len() > 24 << 10 {
+    if bytes.len() as u64 > output_limit {
         return Err("The result exceeded the protected tool output limit.".into());
     }
     let response: Value =
@@ -202,6 +166,12 @@ fn workspace_worker(tool: &str, workspace: &str, args: Value) -> Result<String, 
             .and_then(Value::as_str)
             .unwrap_or("The workspace action failed.")
             .to_owned());
+    }
+    if tool == "workspace_read" {
+        return response
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "Invalid protected workspace text.".into());
     }
     Ok(response.to_string())
 }
@@ -393,33 +363,6 @@ fn github_public_issue(value: Value) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn host_workspace_read_enforces_the_selected_directory() {
-        let root =
-            std::env::temp_dir().join(format!("remedy-vault-host-test-{}", std::process::id()));
-        let workspace = root.join("workspace");
-        std::fs::create_dir_all(&workspace).unwrap();
-        std::fs::write(workspace.join("hello.txt"), "workspace evidence").unwrap();
-        let outside = root.join("outside.txt");
-        std::fs::write(&outside, "outside evidence").unwrap();
-        let workspace = workspace.to_str().unwrap();
-        assert_eq!(
-            read_workspace(workspace, json!({"path":"hello.txt"})).unwrap(),
-            "workspace evidence"
-        );
-        for path in [
-            "../outside.txt",
-            "hello.txt:secret",
-            outside.to_str().unwrap(),
-        ] {
-            assert!(read_workspace(workspace, json!({"path":path})).is_err());
-        }
-        std::fs::remove_file(outside).unwrap();
-        std::fs::remove_file(Path::new(workspace).join("hello.txt")).unwrap();
-        std::fs::remove_dir(workspace).unwrap();
-        std::fs::remove_dir(root).unwrap();
-    }
 
     #[test]
     #[ignore = "requires Git for Windows at its standard install location"]

@@ -192,20 +192,24 @@ impl Updater {
                     );
                     return;
                 }
-                if let Err(e) =
-                    inspect_installer(&dest).and_then(|_| verify_installer(&dest, &signature))
-                {
-                    let _ = std::fs::remove_file(&dest);
-                    report_fail(
-                        &waker,
-                        phase,
-                        error,
-                        started,
-                        message,
-                        with_manual(&e, &url),
-                    );
-                    return;
-                }
+                let verified = inspect_installer(&dest)
+                    .and_then(|_| open_installer_for_verification(&dest))
+                    .and_then(|file| verify_installer(file, &signature));
+                let _verified_file = match verified {
+                    Ok(file) => file,
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&dest);
+                        report_fail(
+                            &waker,
+                            phase,
+                            error,
+                            started,
+                            message,
+                            with_manual(&e, &url),
+                        );
+                        return;
+                    }
+                };
                 let phase_f = phase.clone();
                 let message_f = message.clone();
                 let _ = waker.post(move || {
@@ -431,7 +435,20 @@ fn decode_updater_signature(sig: &str) -> Result<Signature, String> {
     Signature::decode(text.trim()).map_err(|e| format!("updater signature parse: {e}"))
 }
 
-fn verify_installer(path: &Path, sig: &str) -> Result<(), String> {
+fn open_installer_for_verification(path: &Path) -> Result<File, String> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(windows::Win32::Storage::FileSystem::FILE_SHARE_READ.0);
+    }
+    options
+        .open(path)
+        .map_err(|e| format!("open installer for verify: {e}"))
+}
+
+fn verify_installer(mut file: File, sig: &str) -> Result<File, String> {
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(UPDATER_MINISIGN_PUBKEY_B64)
         .map_err(|e| format!("updater pubkey decode: {e}"))?;
@@ -443,10 +460,12 @@ fn verify_installer(path: &Path, sig: &str) -> Result<(), String> {
         .ok_or_else(|| "updater pubkey missing RW line".to_string())?;
     let pk = PublicKey::from_base64(pk_line).map_err(|e| format!("updater pubkey parse: {e}"))?;
     let signature = decode_updater_signature(sig)?;
-    let data = std::fs::read(path).map_err(|e| format!("read installer for verify: {e}"))?;
+    let mut data = Vec::new();
+    file.read_to_end(&mut data)
+        .map_err(|e| format!("read installer for verify: {e}"))?;
     pk.verify(&data, &signature, false)
         .map_err(|e| format!("installer signature mismatch: {e}"))?;
-    Ok(())
+    Ok(file)
 }
 
 fn handoff(path: &Path, url: &str) -> Result<(), String> {

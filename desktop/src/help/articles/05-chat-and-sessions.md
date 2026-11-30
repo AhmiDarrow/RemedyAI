@@ -285,7 +285,7 @@ Settings → **Appearance**: theme, text size (S–XL), density, **corners** (Sq
 
 ## Related
 
-- [Commands](11-reference-commands) · [Shortcuts](12-reference-shortcuts) · [Memory & harness](06-memory-and-harness)
+- [Commands](11-reference-commands.md) · [Shortcuts](12-reference-shortcuts.md) · [Memory & harness](06-memory-and-harness.md)
 
 ## Three-frame workspace
 

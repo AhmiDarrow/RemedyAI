@@ -149,4 +149,4 @@ CLI can enable Telegram / Discord / Slack gateways and load plugins — see repo
 
 ## Related
 
-- [Commands](11-reference-commands) · [Providers](03-providers-and-auth) · repo `docs/DESKTOP.md` for build details
+- [Commands](11-reference-commands.md) · [Providers](03-providers-and-auth.md) · repo `docs/DESKTOP.md` for build details

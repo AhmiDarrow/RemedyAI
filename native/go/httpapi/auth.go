@@ -92,12 +92,22 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		// No token configured ⇒ auth off (matches Python when api_key is empty).
+		if !pathNeedsAPIAuth(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if s.token == "" {
+			if AuthEnabled() {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+					"error":  "local_api_auth_unavailable",
+					"detail": "Remedy could not load or create the local API token.",
+				})
+				return
+			}
 			// Explicitly disabled auth (REMEDY_API_AUTH=0) leaves the Host and
 			// Origin as the only barrier: without this, any web page could
 			// drive the API via DNS rebinding or a no-cors POST.
-			if !AuthEnabled() && pathNeedsAPIAuth(r.URL.Path) && !sameMachineBrowserRequest(r) {
+			if !sameMachineBrowserRequest(r) {
 				writeJSON(w, http.StatusForbidden, map[string]string{
 					"error": "Forbidden",
 					"detail": "API auth is off (REMEDY_API_AUTH=0), so only loopback " +
@@ -105,10 +115,6 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 				})
 				return
 			}
-			next.ServeHTTP(w, r)
-			return
-		}
-		if !pathNeedsAPIAuth(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -138,4 +138,4 @@ Discover via CLI: `remedy skill discover ./path` · `remedy skill list`.
 
 ## Related
 
-- [Security & data](04-security-and-data) · [CLI & API](10-cli-and-api)
+- [Security & data](04-security-and-data.md) · [CLI & API](10-cli-and-api.md)

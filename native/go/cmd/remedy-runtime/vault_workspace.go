@@ -46,6 +46,16 @@ func runVaultWorkspace(input io.Reader, output io.Writer) error {
 	defer cancel()
 	var id string
 	switch request.Tool {
+	case "workspace_read":
+		var name string
+		if len(args) != 1 || json.Unmarshal(args["path"], &name) != nil {
+			return errors.New("workspace read accepts only a relative path")
+		}
+		text, err := tools.ReadProtectedWorkspaceText(request.Workspace, name)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(text)
 	case "workspace_write", "workspace_edit", "workspace_glob", "workspace_grep":
 		id = request.Tool[len("workspace_"):]
 		root := filepath.Clean(request.Workspace)

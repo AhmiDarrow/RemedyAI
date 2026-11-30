@@ -102,5 +102,5 @@ These figures live in memory and reset when Remedy restarts.
 - There is no per-provider calibration: one encoding is used for every model.
 - The figures are per session and are not kept across restarts.
 
-See also: [Continuity philosophy](16-continuity-philosophy) ·
-[Security & data](04-security-and-data)
+See also: [Continuity philosophy](16-continuity-philosophy.md) ·
+[Security & data](04-security-and-data.md)

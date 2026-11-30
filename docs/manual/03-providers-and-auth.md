@@ -153,4 +153,4 @@ If you see **Unauthorized**, Retry / re-open the app so the token reloads (commo
 
 ## Related
 
-- [Security & data](04-security-and-data) · [Troubleshooting](09-troubleshooting) · [CLI & API](10-cli-and-api)
+- [Security & data](04-security-and-data.md) · [Troubleshooting](09-troubleshooting.md) · [CLI & API](10-cli-and-api.md)

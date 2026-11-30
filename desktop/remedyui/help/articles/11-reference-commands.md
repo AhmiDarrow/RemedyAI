@@ -70,4 +70,4 @@ Type `/` in the composer for autocomplete. Commands also work via
 
 ## Related
 
-- [Memory & harness](06-memory-and-harness) · [Shortcuts](12-reference-shortcuts)
+- [Memory & harness](06-memory-and-harness.md) · [Shortcuts](12-reference-shortcuts.md)

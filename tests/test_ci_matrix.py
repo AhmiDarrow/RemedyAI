@@ -303,7 +303,10 @@ def test_github_runs_no_ci_and_publishes_nothing() -> None:
     assert set(package_triggers) == {"workflow_dispatch"}, "the RemedyUI package runs only by hand"
     assert package.get("permissions") == {"contents": "read"}, "the RemedyUI package is read-only"
     vault = yaml.safe_load((workflows / "vault-windows-verification.yml").read_text("utf-8"))
-    assert (vault.get(True) or vault.get("on")) == {"push": {"branches": ["vault-windows-verification"]}}
+    assert (vault.get(True) or vault.get("on")) == {
+        "push": {"branches": ["vault-windows-verification"], "tags": ["v[0-9]*"]},
+        "workflow_dispatch": None,
+    }
     assert vault.get("permissions") == {"contents": "read"}
 
 

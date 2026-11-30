@@ -23,7 +23,7 @@ You (goals, taste, judgment)
         └──────── learn / compress / remember ─────┘
 ```
 
-You should feel **Remedy**, not a network of agents. The runtime measures, trims and compacts the conversation in the background ([Context harness](17-nanoswarm)); nothing else competes for the microphone.
+You should feel **Remedy**, not a network of agents. The runtime measures, trims and compacts the conversation in the background ([Context harness](17-nanoswarm.md)); nothing else competes for the microphone.
 
 Continuity works with your selected provider. You can run an optional
 [RMB model](20-rmb-local-agent.md) locally.
@@ -86,9 +86,9 @@ You should return to progress, not a queue of clarifying questions.
 
 ## Related
 
-- [Memory & Memory Harness](06-memory-and-harness)  
-- [Partner Metabolism](19-metabolism) — turn tiers, evidence, governor, identity  
-- [Skills](07-skills)  
+- [Memory & Memory Harness](06-memory-and-harness.md)
+- [Partner Metabolism](19-metabolism.md) — turn tiers, evidence, governor, identity
+- [Skills](07-skills.md)
 - [Exact text and image descriptions](14-visual-decoder.md)
-- [Context harness and token counting](17-nanoswarm) — operator detail  
-- [Security & data](04-security-and-data)  
+- [Context harness and token counting](17-nanoswarm.md) — operator detail
+- [Security & data](04-security-and-data.md)

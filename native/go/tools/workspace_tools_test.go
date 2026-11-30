@@ -51,6 +51,46 @@ func writeFile(t *testing.T, path, body string) {
 	}
 }
 
+func TestProtectedWorkspaceTextUsesWorkspaceFilePolicy(t *testing.T) {
+	root := t.TempDir()
+	profile := filepath.Join(root, "assistant-profile")
+	t.Setenv("CODEX_HOME", profile)
+	if err := os.Mkdir(profile, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	large := strings.Repeat("a", (24<<10)-1)
+	for file, content := range map[string]string{
+		"notes.txt":  "hello\r\nworld",
+		"large.txt":  large + "🏡",
+		"binary.txt": "a\x00b",
+		".env":       "test credential",
+		filepath.Join("assistant-profile", "session.txt"): "test session",
+	} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, want := range map[string]string{"notes.txt": "hello\r\nworld", "large.txt": large} {
+		if got, err := ReadProtectedWorkspaceText(root, file); err != nil || got != want {
+			t.Errorf("read %s: got %d bytes, want %d, error %v", file, len(got), len(want), err)
+		}
+	}
+	for _, file := range []string{"../outside.txt", "notes.txt:stream", "missing.txt", ".", "binary.txt", ".env",
+		filepath.Join(root, "notes.txt"), filepath.Join("assistant-profile", "session.txt")} {
+		if _, err := ReadProtectedWorkspaceText(root, file); err == nil {
+			t.Errorf("unexpected read of %s", file)
+		}
+	}
+	t.Run("alias to private profile", func(t *testing.T) {
+		if err := os.Symlink(filepath.Join(profile, "session.txt"), filepath.Join(root, "link.txt")); err != nil {
+			t.Skipf("cannot create a file symlink: %v", err)
+		}
+		if _, err := ReadProtectedWorkspaceText(root, "link.txt"); err == nil {
+			t.Fatal("unexpected read through a link to the private profile")
+		}
+	})
+}
+
 func TestWorkspaceToolsAreGoAndKeepTheirIDs(t *testing.T) {
 	reg := workspaceReg(t)
 	for id := range goWorkspaceToolIDs {

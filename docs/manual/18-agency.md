@@ -160,6 +160,6 @@ Maintainer checklist: [computer-use-soak.md](computer-use-soak.md).
 
 ## Related
 
-- [How Remedy works (continuity)](16-continuity-philosophy)  
-- [Skills](07-skills)  
-- [Memory & harness](06-memory-and-harness)  
+- [How Remedy works (continuity)](16-continuity-philosophy.md)
+- [Skills](07-skills.md)
+- [Memory & harness](06-memory-and-harness.md)

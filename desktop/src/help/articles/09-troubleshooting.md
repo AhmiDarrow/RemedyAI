@@ -171,7 +171,7 @@ If the model still refuses, resend “use help_read on computer-use-soak”.
 ## Images in chat show “Loading…” / broken / blank
 
 Remedy does **not** depend on the LLM provider for image *display*. Models often
-write markdown like `![preview](assets/previews/hero_logo_color_on_dark.png)`. The desktop loads
+write a Markdown image reference with a path such as `assets/previews/hero_logo_color_on_dark.png`. The desktop loads
 those through the local API (`GET /api/media`) with your project path.
 
 | Check | Fix |
@@ -342,5 +342,5 @@ What a 0.41.5 client cannot fix by itself:
 
 ## Related
 
-- [First run](02-first-run) · [Providers](03-providers-and-auth) · [Updates](08-updates-and-uninstall)
+- [First run](02-first-run.md) · [Providers](03-providers-and-auth.md) · [Updates](08-updates-and-uninstall.md)
 

@@ -55,7 +55,7 @@ thread_local! {
     static READY_NOTES: std::cell::RefCell<Option<Signal<String>>> = const { std::cell::RefCell::new(None) };
     static LAST_NOTES: std::cell::RefCell<Option<Signal<String>>> = const { std::cell::RefCell::new(None) };
     static PENDING: std::cell::RefCell<Option<Release>> = const { std::cell::RefCell::new(None) };
-    static STAGED: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    static STAGED: std::cell::RefCell<Option<(PathBuf, Release)>> = const { std::cell::RefCell::new(None) };
     static APP: std::cell::RefCell<Option<App>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -313,6 +313,7 @@ pub(crate) struct WindowsWaiter<'a> {
     pub installer: &'a str,
     pub prior_dir: &'a str,
     pub expected_version: &'a str,
+    pub verified_sha256: &'a str,
     pub flag_path: &'a str,
     pub log_path: &'a str,
     pub boot_marker: &'a str,
@@ -332,6 +333,7 @@ $ownsFlag = {flag}
 $installer = {installer}
 $priorDir = {prior}
 $expectedVersion = {version}
+$verifiedHash = {verified_hash}
 $parentPid = {pid}
 $lock = Join-Path $env:TEMP 'RemedyDesktop-Update.lock'
 $code = 0
@@ -377,8 +379,16 @@ try {{
   $nsisArgs = @('/S', '/NCRC', '/UPDATE', '/NOAUTOLAUNCH')
   $nsisArgs += "/D=$priorDir"
   Set-Content -LiteralPath $ownsFlag -Value 'owned_by=update_script' -Encoding ASCII -ErrorAction Stop
-  Log ("Starting NSIS: $installer " + ($nsisArgs -join ' '))
-  $p = Start-Process -FilePath $installer -ArgumentList $nsisArgs -PassThru -WindowStyle Hidden -ErrorAction Stop
+  $payload = [IO.File]::Open($installer, 'Open', 'Read', 'Read')
+  try {{
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {{
+      $actualHash = [BitConverter]::ToString($sha.ComputeHash($payload)).Replace('-', '')
+    }} finally {{ $sha.Dispose() }}
+    if ($actualHash -ne $verifiedHash) {{ throw 'The verified update file changed before installation.' }}
+    Log ("Starting NSIS: $installer " + ($nsisArgs -join ' '))
+    $p = Start-Process -FilePath $installer -ArgumentList $nsisArgs -PassThru -WindowStyle Hidden -ErrorAction Stop
+  }} finally {{ $payload.Dispose() }}
   if (-not $p.WaitForExit(420000)) {{ throw 'Installer did not finish within seven minutes.' }}
   if ($p.ExitCode -ne 0) {{ throw "Installer exited with code $($p.ExitCode)." }}
   $launch = Join-Path $priorDir 'Remedy Desktop.exe'
@@ -402,6 +412,7 @@ exit $code
         installer = ps_quote(w.installer),
         prior = ps_quote(w.prior_dir),
         version = ps_quote(w.expected_version),
+        verified_hash = ps_quote(w.verified_sha256),
         pid = w.parent_pid,
     )
 }
@@ -572,11 +583,11 @@ pub(crate) fn spawn_download(app: &App) {
     let version = release.version.clone();
     let notes = release.notes.clone();
     app.background(
-        move || download_and_stage(&release),
+        move || download_and_stage(&release).map(|file| (file, release)),
         move |result| match result {
-            Ok(file) => {
+            Ok(staged) => {
                 BUSY.store(false, Ordering::SeqCst);
-                STAGED.with(|s| *s.borrow_mut() = Some(file));
+                STAGED.with(|s| *s.borrow_mut() = Some(staged));
                 ready_signal().set(version);
                 ready_notes().set(short_notes(&notes));
                 last_notes_signal().set(notes);
@@ -596,16 +607,18 @@ pub(crate) fn spawn_apply(app: &App) {
     if checks_disabled() || BUSY.swap(true, Ordering::SeqCst) {
         return;
     }
-    let Some(file) = STAGED.with(|s| s.borrow().clone()) else {
+    let Some((file, release)) = STAGED.with(|s| s.borrow().clone()) else {
         BUSY.store(false, Ordering::SeqCst);
         return;
     };
-    let version = ready_signal().get();
-    keep_current_as_previous();
-    keep_applied(&file, &version);
     let app2 = app.clone();
     app.background(
-        move || apply_verified(&file, &version),
+        move || {
+            apply_verified(&file, &release)?;
+            keep_current_as_previous();
+            keep_applied(&file, &release);
+            Ok::<(), String>(())
+        },
         move |result| match result {
             Ok(()) => app2.quit(),
             Err(e) => {
@@ -677,10 +690,17 @@ pub fn download_and_stage(release: &Release) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())
 }
 
-fn apply_verified(file: &Path, _expected_version: &str) -> Result<(), String> {
+fn apply_verified(file: &Path, release: &Release) -> Result<(), String> {
+    let data = std::fs::read(file).map_err(|e| format!("Cannot read the staged update: {e}"))?;
+    remedy_ui::update::verify(&updater_config(), release, &data).map_err(|e| e.to_string())?;
     #[cfg(windows)]
     {
-        return apply_windows(file, _expected_version);
+        use sha2::{Digest, Sha256};
+        let digest: String = Sha256::digest(&data)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        return apply_windows(file, &release.version, &digest);
     }
     #[cfg(target_os = "linux")]
     {
@@ -698,7 +718,7 @@ fn apply_verified(file: &Path, _expected_version: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn apply_windows(installer: &Path, expected_version: &str) -> Result<(), String> {
+fn apply_windows(installer: &Path, expected_version: &str, digest: &str) -> Result<(), String> {
     let meta = std::fs::metadata(installer).map_err(|e| format!("Cannot stat installer: {e}"))?;
     if meta.len() < 512 * 1024 {
         return Err(format!(
@@ -744,6 +764,7 @@ fn apply_windows(installer: &Path, expected_version: &str) -> Result<(), String>
         installer: &installer.to_string_lossy(),
         prior_dir: &prior,
         expected_version,
+        verified_sha256: digest,
         flag_path: &flag.to_string_lossy(),
         log_path: &log.to_string_lossy(),
         boot_marker: &boot_marker.to_string_lossy(),
@@ -1131,22 +1152,26 @@ fn keep_current_as_previous() {
     let previous = dir.join("previous-setup.bin");
     let current_ver = dir.join("current-version");
     let previous_ver = dir.join("previous-version");
+    let current_sig = dir.join("current-signature");
+    let previous_sig = dir.join("previous-signature");
     if current.exists() {
         let _ = std::fs::rename(&current, &previous);
         if current_ver.exists() {
             let _ = std::fs::rename(&current_ver, &previous_ver);
         }
+        if current_sig.exists() {
+            let _ = std::fs::rename(&current_sig, &previous_sig);
+        }
     }
 }
 
-fn keep_applied(file: &Path, version: &str) {
+fn keep_applied(file: &Path, release: &Release) {
     let dir = update_store();
     let _ = std::fs::create_dir_all(&dir);
     let dest = dir.join("current-setup.bin");
     let _ = std::fs::copy(file, &dest);
-    if !version.is_empty() {
-        let _ = std::fs::write(dir.join("current-version"), version);
-    }
+    let _ = std::fs::write(dir.join("current-version"), &release.version);
+    let _ = std::fs::write(dir.join("current-signature"), &release.signature);
 }
 
 /// Restore the last kept build, if one was saved when a newer update applied.
@@ -1156,7 +1181,12 @@ pub fn rollback() -> Result<(), String> {
     if !previous.exists() {
         return Err("No previous build is kept on this PC.".into());
     }
-    apply_verified(&previous, &previous_version().unwrap_or_default())
+    let version = previous_version().ok_or("The cached build has no version.")?;
+    let signature = std::fs::read_to_string(dir.join("previous-signature"))
+        .map_err(|_| "The cached build has no saved signature. Download that version from Releases.")?;
+    let mut release = Release::new(version, "");
+    release.signature = signature;
+    apply_verified(&previous, &release)
 }
 
 pub(crate) fn press_rollback() {
@@ -1306,6 +1336,7 @@ mod tests {
             installer: r"C:\Temp\Remedy.Desktop_1.0.0_x64-setup.exe",
             prior_dir: r"C:\Users\A\AppData\Local\Remedy Desktop",
             expected_version: "1.0.0",
+            verified_sha256: "fixture-hash",
             flag_path: r"C:\Temp\RemedyDesktop-UpdaterOwnsRelaunch.flag",
             log_path: r"C:\Temp\RemedyDesktop-Update.log",
             boot_marker: r"C:\Temp\RemedyDesktop-Update-Run-42-0.boot",

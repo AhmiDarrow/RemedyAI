@@ -2,7 +2,7 @@
 
 This page says what Remedy protects, which settings control it, and what each protection does not cover. It is written so you can decide for yourself; nothing here is hidden behind a default.
 
-Remedy runs on your PC with your account's rights. The main risk is not someone breaking in from outside. It is a **hidden instruction**: text in a web page, a file, an email or a message that tells the model to do something you did not ask for. The protections below are built around one rule: an instruction that did not come from you must not be able to act for you without you seeing it.
+Remedy runs on your PC with your account's rights. One risk is a **hidden instruction**: text in a web page, a file, an email or a message that tells the model to do something you did not ask for. Required approvals cover sensitive actions. The approval mode determines which routine actions can run automatically.
 
 ## Who counts as you
 
@@ -93,7 +93,7 @@ Default `128`. A request that says it is larger is refused with HTTP 413; one th
 - **Remedy's own secrets** (`.remedy/auth`): file tools never open them and searches never walk into them, including when your project folder is your home folder, in full access scope, and through Windows short names and alternate spellings.
 - **Other assistant profiles**: Remedy's built-in file tools skip account-level Codex and Claude profiles, including custom locations configured with `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. To share a chat, choose a text or Markdown export with **Import Session**. Shell commands and external programs still run with their own operating-system permissions.
 - **Local profile data**: Built-in file tools block the internal databases, their SQLite sidecars, backups, attachments, saved turn logs and memory state. Use the conversation, memory, or explicit export controls to work with that data.
-- **The local API** listens on `127.0.0.1` only, needs a token, and refuses token requests from other web sites. The RemedyUI desktop checks it is talking to Remedy's own runtime before sending the token; the Tauri desktop does not make that check yet, so a program that takes the API port before Remedy starts could receive the token from it.
+- **The local API** listens on `127.0.0.1` only, requires a token by default, and refuses protected requests if token initialization fails. It also refuses token requests from other web sites. The RemedyUI desktop checks it is talking to Remedy's own runtime before sending the token; the Tauri desktop does not make that check yet, so a program that takes the API port before Remedy starts could receive the token from it.
 - **Phone**: a new phone can be paired only from this PC or the home network. Removing a phone cuts it off on every path. A phone cannot change the model address, approval mode, access scope, project folder or the safeguards.
 - **Downloads Remedy makes herself** (voice and listening models) are checked against pinned checksums.
 
@@ -104,7 +104,7 @@ We would rather you read these here than find them out.
 - **Windows scratch sandbox.** A command with `sandbox: true` runs in a fresh AppContainer with its own scratch directory and no network capability. Workspace files remain outside the container. Ordinary host shell commands and external coding helpers need one-time approval in every mode. Host commands still run as your user and can reach what that account can reach.
 - **Full mode permits routine actions automatically.** A hidden instruction can still steer local actions that fall outside the required owner checkpoints.
 - **Ordinary reads can happen without a prompt.** In your own turns, Remedy may read project files automatically. Outbound browser, web and connector actions that could disclose their contents still need one-time approval. Model providers receive the context needed to answer your request.
-- **Other programs running as you** can read Remedy's profile with your account's file permissions. The native runtime stores saved chats and memory in unencrypted SQLite. The legacy `memory_encrypt` option does not encrypt them.
+- **Other programs running as you** can read the standard profile with your account's file permissions. The native runtime stores standard chats and memory in unencrypted SQLite. The legacy `memory_encrypt` option does not encrypt them. On Windows the optional profile vault uses a separate service identity and independent unlock.
 - **A messenger sender, once you set `messenger_tools` to `all`,** can read whatever Remedy can.
 
 ## Encrypted database backups
@@ -121,9 +121,17 @@ Run `remedy memory recover-profile <archive.age> <new-directory>` from the accou
 
 The registered Windows account opens Studio through the separate vault unlock. The vault service can run turns against a separately configured loopback HTTPS model with a pinned certificate. The calculator and protected memory search run within the service's limited tool set. You can enable host tools for an individual turn. Ask mode shows the arguments and waits for approval before each action. Sending in Full mode approves the listed host tools for that turn, including follow-up tool calls. A host-tool turn uses the current request and its own tool results to select actions. The Windows desktop runs the approved action as the signed-in, non-elevated user. The vault service saves the result with the protected turn.
 
-Protected Studio can read, write, edit, and search files in a chosen workspace. It can check Git status and run short commands in a Windows AppContainer with no project or network access. Alongside renders public pages as text without starting a browser profile. Protected Studio can also open an HTTPS address in the system browser and read a public GitHub issue. A browser visit or GitHub lookup can reveal its request to that service. The model can see the approved tool result during the turn. Protected Studio can connect read-only Gmail and Google Calendar through the system browser. Choose the account permissions in the Google panel. The service uses the vault profile’s secure credential store, and replies can save connector results in the protected turn history.
+Protected Studio can read, write, edit, and search files in a chosen workspace. Workspace reads apply the shared credential and private-profile checks and verify the opened file’s location before returning text. It can check Git status and run short commands in a Windows AppContainer with no project or network access. Alongside renders public pages as text without starting a browser profile. Protected Studio can also open an HTTPS address in the system browser and read a public GitHub issue. A browser visit or GitHub lookup can reveal its request to that service. The model can see the approved tool result during the turn. Protected Studio can connect read-only Gmail and Google Calendar through the system browser. Choose the account permissions in the Google panel. The service uses the vault profile’s secure credential store, and replies can save connector results in the protected turn history.
 
 The live profile uses SQLite and turn files under the dedicated Windows service identity and its directory permissions. The archive export is encrypted separately. Protected Studio uses its configured local model without consulting the ordinary provider settings or credentials.
+
+### Windows profile enrollment and recovery
+
+Enrollment uses an elevated operator and a dedicated `NT SERVICE\RemedyVault` service. Keep the desktop on your existing Windows sign-in. Use a private profile directory owned by Administrators or SYSTEM, with the service identity granted access. Place the service executable and TLS materials in administrator-controlled paths. Start the service against a restored copy of the standard profile and enroll its independent unlock passphrase before cutover.
+
+Quit Remedy and stop writes to the standard profile. The installed `vault-tools/activate-vault.ps1` takes the signed-in user’s SID, the legacy and holding-directory paths, the running service’s registered loopback HTTPS origin and certificate, both executable paths, and both passphrases as PowerShell secure strings. It verifies an encrypted backup and compares the restored data before registering the new profile. Keep the retained encrypted archive and backup passphrase available.
+
+The installed `remedy-vault backup <https-origin> <trusted-cert> <archive.age>` accepts the vault unlock and backup passphrases on standard input, on separate lines. Keep them out of the command line and shell history. Recover with `remedy memory recover-profile <archive.age> <new-directory>` under the Windows account that will own the recovered data. Recovery writes usable SQLite and profile files, so choose a fresh administrator-controlled location. An administrator can verify recovery and re-enroll the service against that private copy. The archive excludes credentials and service registration.
 
 ## Reporting a problem
 

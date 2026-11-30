@@ -23,7 +23,7 @@ The standard profile stores chats and memory in SQLite under your Windows accoun
 
 With v2.1.19, you can enroll a Windows profile in the separate-identity vault. Keep your Windows sign-in and unlock Remedy with a separate vault passphrase. A dedicated Windows service account controls the live SQLite database, attachments, and turn logs through Windows file permissions. Encrypted exports cover these records and can be recovered into a fresh private directory.
 
-Protected Studio uses a locally configured model. It can use scoped workspace tools, isolated scratch commands, public-page previews in Alongside, and read-only Google tools with the permissions you select. The vault setup tools are installed in `vault-tools`. Contact your Windows administrator for enrollment and keep the backup passphrase available for recovery. [Technical security guide](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/SECURITY.md#protected-studio-on-windows)
+Protected Studio uses a locally configured model. It can use scoped workspace tools, isolated scratch commands, public-page previews in Alongside, and read-only Google tools with the permissions you select. Vault enrollment requires a Windows administrator. The setup tools are installed in `vault-tools`. Quit Remedy before enrollment. The administrator verifies a recovered copy, then moves the old profile into a private holding directory before enabling the vault. The installed `remedy-vault backup` command exports sessions, memory, attachments, and turn logs. Keep the backup passphrase separately. An administrator can recover the archive into a fresh private directory and configure the service to use that profile. [Technical security guide](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/SECURITY.md#protected-studio-on-windows)
 
 ## What leaves your machine (30-second version)
 
@@ -32,10 +32,10 @@ Protected Studio uses a locally configured model. It can use scoped workspace to
 | **Yes → your LLM provider** | Chat text + **tool results** for that turn | Every cloud-model reply |
 | **Yes → Google (if connected)** | Mail/calendar API traffic | When PA tools run |
 | **Yes → messenger platforms** | Messages you enable | When channels are on |
-| **Yes → public web** | URLs you fetch | Only if `web_fetch` enabled |
+| **Yes → public web** | Addresses and search queries | Browser navigation, web tools, or a public-page preview in Alongside |
 | **Yes → GitHub** | Version check / update download | Update UI |
 | **No Remedy cloud** | No multi-tenant Remedy mailbox or chat cloud | — |
-| **Local only** | OAuth tokens, API keys, local VL inference | Stays on PC |
+| **Local only** | Credential storage and local model inference | Remedy uses credentials only with the corresponding service |
 
 **Outbound chat sanitization:** before each provider HTTP call, Remedy **redacts secret-like strings/keys** and **caps oversized tool payloads**. This reduces accidental key leakage; it does **not** remove mail subjects or code you asked the agent to handle.
 
@@ -58,13 +58,13 @@ API keys and OAuth tokens never leave as model input either way. Env override: `
 
 | Item | Where it goes |
 |------|----------------|
-| OAuth tokens | **This PC only** (`~/.remedy/auth/google.json`, DPAPI on Windows) |
-| Client secrets | Same auth dir — never in chat or model requests |
+| OAuth tokens | Encrypted locally using the platform credential store |
+| Client secrets | Local credential storage |
 | Mail/calendar **API** calls | This PC ↔ Google (official APIs) |
 | Mail/calendar **content in chat** | Tool results you trigger → **chosen LLM provider** (snippets preferred) |
 | Remedy cloud mailbox | **None** |
 
-**Consent:** **Connect** opens a dialog for **Privacy & AI** + account access (not a Settings wall). Disconnect clears local tokens. Drafts do not auto-send.
+**Consent:** Select the Google permissions you want and open sign-in in your system browser. Protected Studio offers read-only Gmail and Calendar access. Disconnect clears the local tokens.
 
 ## Computer-use (Browser rail)
 
@@ -94,13 +94,14 @@ Text in a web page, a file or a message can try to tell Remedy what to do. The s
 
 ## Local API protection
 
-- Default: API requires Bearer token (see [Providers & auth](03-providers-and-auth)).  
+- The local API requires a bearer token by default and refuses protected requests if token initialization fails. See [Providers & auth](03-providers-and-auth.md).
 - Bound to **127.0.0.1** — not exposed to your LAN by default.  
 - Token file is ACL-hardened (no “Everyone” write).  
 - Desktop prefers OS/IPC token; browser WebUI uses loopback bootstrap only.  
 - **Browser token bootstrap** (Settings → Security & power, or `http_bootstrap` / `REMEDY_HTTP_BOOTSTRAP`):  
-  - **On** (default) — browser Web UI can obtain the loopback token (full Web UI power). It is handed only to a program running as the same OS user (checked on Linux and Windows), or to a browser opened with the one-time link that `remedy serve` prints (`remedy open` makes a new one; required on macOS). Other accounts on a shared computer are refused.  
-  - **Off** — desktop IPC only (safer against lesser local processes; desktop app power unchanged).  
+  - The desktop sidecar disables automatic browser bootstrap by default. Open **WebUI** from the desktop to use a short-lived sign-in link.
+  - A standalone `remedy serve` enables loopback bootstrap by default. A browser must be running as your OS user (Windows and Linux) or use the one-time link from `remedy serve` or `remedy open`. Use the one-time link on macOS.
+  - Setting `REMEDY_HTTP_BOOTSTRAP=0` disables both paths. Protected Studio uses its own vault unlock.
 - CORS `*` is **refused** while auth is on.  
 - The local API (`remedy serve` / `:7400`) is loopback only. Non-loopback and wildcard binds are refused; `REMEDY_ALLOW_INSECURE_BIND` does not open `:7400`.  
 
@@ -112,7 +113,7 @@ computer-use poller and browser token bootstrap are refused on Connect. Pairing
 uses a 60-second QR on this PC; the phone is a remote, not another Remedy.
 Wildcard binds (`0.0.0.0` / `*` / `::`) are refused. An optional owner-run
 relay (`remedy connect-relay`) copies framed bytes and cannot decrypt them.
-See [RemedyConnect](29-remedy-connect).
+See [RemedyConnect](29-remedy-connect.md).
 
 ## Web tools (`web_fetch` / `web_search`)
 
@@ -205,4 +206,4 @@ Toggle from the status bar or **Ctrl+B**.
 
 ## Related
 
-- [Providers & auth](03-providers-and-auth) · [Skills](07-skills) · [Updates & uninstall](08-updates-and-uninstall) · [RemedyConnect](29-remedy-connect)
+- [Providers & auth](03-providers-and-auth.md) · [Skills](07-skills.md) · [Updates & uninstall](08-updates-and-uninstall.md) · [RemedyConnect](29-remedy-connect.md)

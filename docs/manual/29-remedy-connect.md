@@ -138,6 +138,6 @@ listening.
 
 ## Related
 
-- [Grove](22-grove) — partner home on this PC
-- [Security & data](04-security-and-data) — loopback API, checkpoints
-- [CLI & API](10-cli-and-api) — `remedy` commands
+- [Grove](22-grove.md) — partner home on this PC
+- [Security & data](04-security-and-data.md) — loopback API, checkpoints
+- [CLI & API](10-cli-and-api.md) — `remedy` commands

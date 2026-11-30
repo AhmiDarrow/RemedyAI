@@ -136,8 +136,8 @@ Older builds could write root keys after TOML `[table]` sections, breaking parse
 2. Write **scalars before tables** on every save  
 3. Completing setup rewrites a healthy `config.toml`  
 
-See [Troubleshooting](09-troubleshooting) if save still fails.
+See [Troubleshooting](09-troubleshooting.md) if save still fails.
 
 ## Related
 
-- [Providers & auth](03-providers-and-auth) · [Security & data](04-security-and-data)
+- [Providers & auth](03-providers-and-auth.md) · [Security & data](04-security-and-data.md)

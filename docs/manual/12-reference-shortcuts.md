@@ -34,4 +34,4 @@ Open from the title-bar wordmark: New session, Settings, Memory, Skills, Diagnos
 
 ## Related
 
-- [Chat & sessions](05-chat-and-sessions) · [Overview](00-overview)
+- [Chat & sessions](05-chat-and-sessions.md) · [Overview](00-overview.md)

@@ -102,7 +102,7 @@ GOAL  →  PLAN  →  DRIVE  →  HANDOFF (sometimes)  →  DONE
 
 Tell Remedy a goal and any constraints that matter. She can browse, use local apps, and prepare forms or an order. Ask to **take me along** if you want to follow in the embedded browser. Remedy pauses for payment, credentials, protected submissions, sends, and deletions. Sign-in checks and CAPTCHAs may also need your help.
 
-See [Personal assistant](21-personal-assistant) · [Vault](23-vault).
+See [Personal assistant](21-personal-assistant.md) · [Vault](23-vault.md).
 
 ---
 
@@ -110,7 +110,7 @@ See [Personal assistant](21-personal-assistant) · [Vault](23-vault).
 
 **Grove** is the partner home (default). **Studio** is the workbench. The same status bar lives on both. She speaks and hears on this PC. A small native helper, `remedy-voice`, runs the speech models (sherpa-onnx). The models download once, when you first use voice. No Python is needed.
 
-See [Grove](22-grove).
+See [Grove](22-grove.md).
 
 ---
 
@@ -126,7 +126,7 @@ Icon rails open real tools on this PC — not separate apps to juggle.
 | **Scratch** | Session-linked notes |
 | **Computer** | Optional desktop/computer-use path (navigate, click, type) with host bridge + safety |
 
-Sessions, Settings, and these tools live on the left/right rails. See [Chat & sessions](05-chat-and-sessions).
+Sessions, Settings, and these tools live on the left/right rails. See [Chat & sessions](05-chat-and-sessions.md).
 
 ---
 
@@ -153,7 +153,7 @@ See [Exact text and image descriptions](14-visual-decoder.md), [RMB setup](20-rm
 | **L2** | Review / implement / files / shell / browse | Full tools, evidence ledger, shadow on high-blast |
 | **L3** | Work alone / full suite / partitionable work | Deep agency + force-spread muscle |
 
-Also: evidence/decision currency, machine map, Action IR, Time Crystal, skill genome, quality governor, portable encrypted identity export. Operator: `/harness` · **F1 → Partner Metabolism** · [19-metabolism](19-metabolism).
+Also: evidence/decision currency, machine map, Action IR, Time Crystal, skill genome, quality governor, portable encrypted identity export. Operator: `/harness` · **F1 → Partner Metabolism** · [19-metabolism](19-metabolism.md).
 
 ---
 
@@ -201,35 +201,35 @@ You → Grove / Studio (chat + Files / Terminal / Browser / Scratch)
 
 | Chapter | Topic |
 |---------|--------|
-| [How Remedy works](16-continuity-philosophy) | Continuity philosophy |
-| [Grove](22-grove) | Partner home (default surface) |
-| [RemedyConnect](29-remedy-connect) | Phone remote for this PC (default off) |
-| [Personal assistant](21-personal-assistant) | Reminders, mail, calendar, life tasks |
-| [Vault](23-vault) | Cards and credentials |
-| [Hive](28-hive) | Silent daughters |
-| [Research](27-research) | Papers, analysis, citations |
-| [Game dev](26-game-dev) | Godot, web, Bevy, Pygame, Love2D studio |
+| [How Remedy works](16-continuity-philosophy.md) | Continuity philosophy |
+| [Grove](22-grove.md) | Partner home (default surface) |
+| [RemedyConnect](29-remedy-connect.md) | Phone remote for this PC (default off) |
+| [Personal assistant](21-personal-assistant.md) | Reminders, mail, calendar, life tasks |
+| [Vault](23-vault.md) | Cards and credentials |
+| [Hive](28-hive.md) | Silent daughters |
+| [Research](27-research.md) | Papers, analysis, citations |
+| [Game dev](26-game-dev.md) | Godot, web, Bevy, Pygame, Love2D studio |
 | [Exact text and image descriptions](14-visual-decoder.md) | Text from files, browser pages, and app accessibility trees |
-| [RMB](20-rmb-local-agent) | Local llama.cpp chat |
-| [Context harness](17-nanoswarm) | Context window and token counting (operators) |
-| [Install (Windows)](01-install-windows) | Installer & SmartScreen |
-| [Install (Linux)](01-install-linux) | `.deb` / AppImage / WSLg |
-| [First run](02-first-run) | Setup wizard |
-| [Providers & auth](03-providers-and-auth) | Keys, OAuth, Ollama |
-| [Security & data](04-security-and-data) | Tokens, scope, approvals |
-| [Chat & sessions](05-chat-and-sessions) | UI, rails, Plan/Build |
-| [Memory & harness](06-memory-and-harness) | `/harness`, Progress |
-| [Coding agency](18-agency) | Build-class tools |
-| [Skills](07-skills) | Trust, Library |
-| [Updates & uninstall](08-updates-and-uninstall) | Updates, wipe |
-| [Troubleshooting](09-troubleshooting) | When things fail |
-| [CLI & API](10-cli-and-api) | Power users |
-| [Commands](11-reference-commands) | Slash reference |
-| [Shortcuts](12-reference-shortcuts) | Keyboard |
-| [What’s new](13-whats-new) | Recent changes |
-| [Free providers](15-free-providers) | Free / demo options |
-| [Telephony](24-telephony) | Phase 0 bench |
-| [Coordination](25-coordination) | Several sessions, one repo |
+| [RMB](20-rmb-local-agent.md) | Local llama.cpp chat |
+| [Context harness](17-nanoswarm.md) | Context window and token counting (operators) |
+| [Install (Windows)](01-install-windows.md) | Installer & SmartScreen |
+| [Install (Linux)](01-install-linux.md) | `.deb` / AppImage / WSLg |
+| [First run](02-first-run.md) | Setup wizard |
+| [Providers & auth](03-providers-and-auth.md) | Keys, OAuth, Ollama |
+| [Security & data](04-security-and-data.md) | Tokens, scope, approvals |
+| [Chat & sessions](05-chat-and-sessions.md) | UI, rails, Plan/Build |
+| [Memory & harness](06-memory-and-harness.md) | `/harness`, Progress |
+| [Coding agency](18-agency.md) | Build-class tools |
+| [Skills](07-skills.md) | Trust, Library |
+| [Updates & uninstall](08-updates-and-uninstall.md) | Updates, wipe |
+| [Troubleshooting](09-troubleshooting.md) | When things fail |
+| [CLI & API](10-cli-and-api.md) | Power users |
+| [Commands](11-reference-commands.md) | Slash reference |
+| [Shortcuts](12-reference-shortcuts.md) | Keyboard |
+| [What’s new](13-whats-new.md) | Recent changes |
+| [Free providers](15-free-providers.md) | Free / demo options |
+| [Telephony](24-telephony.md) | Phase 0 bench |
+| [Coordination](25-coordination.md) | Several sessions, one repo |
 
 ---
 

@@ -9,7 +9,7 @@ you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
-- [2.1.20 — Updated in-app release notes](#2120---updated-in-app-release-notes)
+- [2.1.20 — Release notes and local data safeguards](#2120---release-notes-and-local-data-safeguards)
 - [2.1.19 — Windows profile vault](#2119---windows-profile-vault)
 - [2.1.17 — Local data and approval safeguards](#2117---local-data-and-approval-safeguards)
 - [2.1.16 — Readable Grove side jobs](#2116---readable-grove-side-jobs)
@@ -53,9 +53,13 @@ you gave her, and waits for you before money, send, or delete.
 
 Earlier notes follow on this page, newest first.
 
-## 2.1.20 - Updated in-app release notes
+## 2.1.20 - Release notes and local data safeguards
 
 - What’s New and the owner’s manual now show the Windows profile vault, protected Studio and Alongside, and signed RemedyConnect changes in desktop and Web UI help.
+- Protected Studio refuses workspace reads of private assistant profiles and credential files.
+- The local API refuses protected requests if it cannot load or create its token.
+- Desktop updates are checked again before installation. New cached installers retain their signatures for rollback.
+- The Owner’s Manual now explains when browser sign-in is available and how Windows vault backup and recovery work.
 
 ## 2.1.19 - Windows profile vault
 
@@ -1005,7 +1009,7 @@ GitHub tag **v0.21.1**.
 ## 0.20.0 - Partner metabolism + always-ready
 
 The “so” leap: a **Partner Metabolism OS** under one voice, plus desktop chrome that
-stays ready on this PC. Full detail: [19-metabolism](19-metabolism) · `CHANGELOG.md` ·
+stays ready on this PC. Full detail: [19-metabolism](19-metabolism.md) · `CHANGELOG.md` ·
 PyPI **`remedy-ai==0.20.0`** · GitHub tag **v0.20.0**.
 
 - **Turn tiers L0–L3** — L0 instant local answers (model / skills / version / whoami);

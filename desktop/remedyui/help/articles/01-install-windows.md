@@ -14,9 +14,8 @@
 2. Download the **`Remedy.Desktop_*_x64-setup.exe`** installer (not source zips).
 3. Prefer the latest signed **Remedy.Desktop_*** release (see What’s new for the current version).
 
-> **SmartScreen / Windows Security**  
-> Solo builds may not be Authenticode-signed yet. If Windows says **Unknown publisher**, use **More info → Run anyway**.  
-> Rarely, Defender’s ML may mislabel a **new** install (generic “trojan” names, or **Execution.A!ml** on a first launch). That is a **false positive** — download **only** from this GitHub repo’s Releases, then **Protection history → Allow on this device** if needed. **0.23.2+** names the UI `Remedy Desktop.exe` (not generic `app.exe`). In-app updates are **minisign**-verified.
+> **Windows publisher prompt**
+> In-app updates verify a minisign signature. A manually downloaded installer may still show **Unknown publisher** because Windows checks Authenticode separately. Use the installer linked from this project’s Releases page. If Windows Security flags a download, check the release and report the detection before installing.
 
 ## Install steps
 
@@ -27,7 +26,7 @@
    - Optional: **Run Remedy Desktop** (recommended on first install)
 4. Interactive installs **do not** auto-launch before that finish page (so you can choose).
 
-Silent/passive/update installs may relaunch automatically.
+Silent and passive installs may launch Remedy after installation. Use `/S /NOAUTOLAUNCH` for an unattended install that should leave Remedy closed.
 
 ## Without the desktop app (optional)
 
@@ -84,4 +83,4 @@ In setup finish or **Settings**:
 
 ## Related
 
-- [First run](02-first-run) · [Updates & uninstall](08-updates-and-uninstall) · [Troubleshooting](09-troubleshooting)
+- [First run](02-first-run.md) · [Updates & uninstall](08-updates-and-uninstall.md) · [Troubleshooting](09-troubleshooting.md)

@@ -88,7 +88,7 @@ snapshot. Background continuity also:
 - Learns lightly per project folder (e.g. compress a bit earlier next time)  
 
 You should not need to manage this. For philosophy, see
-[How Remedy works (continuity)](16-continuity-philosophy).
+[How Remedy works (continuity)](16-continuity-philosophy.md).
 
 ## Living memory (the organism)
 
@@ -145,4 +145,4 @@ remedy handoff create "title" "content"
 
 ## Related
 
-- [How Remedy works](16-continuity-philosophy) · [Chat & sessions](05-chat-and-sessions) · [CLI & API](10-cli-and-api) · [Security & data](04-security-and-data)
+- [How Remedy works](16-continuity-philosophy.md) · [Chat & sessions](05-chat-and-sessions.md) · [CLI & API](10-cli-and-api.md) · [Security & data](04-security-and-data.md)

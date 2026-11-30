@@ -3,6 +3,7 @@
 package sysres
 
 import (
+	"os"
 	"strings"
 
 	"golang.org/x/sys/windows"
@@ -26,6 +27,26 @@ func RealPath(p string) (string, error) {
 		return "", err
 	}
 	defer windows.CloseHandle(h)
+	return handleRealPath(h)
+}
+
+// FileRealPath resolves the path of the file already opened by the caller.
+func FileRealPath(file *os.File) (string, error) {
+	handle, err := file.SyscallConn()
+	if err != nil {
+		return "", err
+	}
+	var name string
+	var pathErr error
+	if err := handle.Control(func(h uintptr) {
+		name, pathErr = handleRealPath(windows.Handle(h))
+	}); err != nil {
+		return "", err
+	}
+	return name, pathErr
+}
+
+func handleRealPath(h windows.Handle) (string, error) {
 	buf := make([]uint16, windows.MAX_PATH)
 	for {
 		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
