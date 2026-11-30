@@ -31,25 +31,20 @@ jobs:
       - name: Verify encrypted recovery
         working-directory: native/go
         run: go test -count=1 ./httpapi ./cli ./servelock ./livevault -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive|TestLock|TestVaultSeparateUnlock|TestVaultMemoryWrite|TestVaultStudioTurn|TestVaultHost'
-      - name: Check out pinned CPU inference source
-        uses: actions/checkout@v4
-        with:
-          repository: ggml-org/llama.cpp
-          ref: 84250b88eeceb457539fa0b2ce7a420e2100d098
-          path: .fixture/llama
-          persist-credentials: false
-      - name: Build the local CPU model host
+      - name: Fetch the verified Windows CPU model host
         shell: pwsh
         run: |
-          $configure = cmake -S .fixture/llama -B "$env:RUNNER_TEMP/llama-build" -A x64 -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=ON "-DOPENSSL_ROOT_DIR=$env:ProgramFiles/OpenSSL"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Write-Output $configure
-          if (($configure -join "`n") -notmatch 'OpenSSL found:') { throw 'The local model build requires OpenSSL.' }
-          cmake --build "$env:RUNNER_TEMP/llama-build" --config Release --target llama-server --parallel 4
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $binary = Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/llama-build" -Recurse -Filter llama-server.exe | Select-Object -First 1
-          if (!$binary) { throw 'No local model host was built.' }
-          "REMEDY_VAULT_FIXTURE_LLAMA=$($binary.FullName)" >> $env:GITHUB_ENV
+          # b12849 corresponds to source commit 84250b88eeceb457539fa0b2ce7a420e2100d098.
+          $archive = Join-Path $env:RUNNER_TEMP 'llama-b12849-win-cpu.zip'
+          $destination = Join-Path $env:RUNNER_TEMP 'llama-b12849'
+          Invoke-WebRequest 'https://github.com/ggml-org/llama.cpp/releases/download/b12849/llama-b12849-bin-win-cpu-x64.zip' -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne 'F4F4BEAA5B104515164F2B54DB88C69CD8110E5946381201B1021F02611C3DE9') {
+            throw 'Unexpected model host archive digest.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $destination
+          $binary = Join-Path $destination 'llama-server.exe'
+          if (!(Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'No local model host was extracted.' }
+          "REMEDY_VAULT_FIXTURE_LLAMA=$binary" >> $env:GITHUB_ENV
       - name: Fetch verified public model weights
         shell: pwsh
         run: |

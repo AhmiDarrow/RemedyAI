@@ -336,7 +336,10 @@ impl Vault {
                     let payload: Value = serde_json::from_str(&frame.data)
                         .map_err(|_| "The vault turn returned invalid status.")?;
                     if payload["status"] != "ok" {
-                        return Err("The protected Studio turn did not complete.".into());
+                        return Err(payload["error"]
+                            .as_str()
+                            .unwrap_or("The protected Studio turn did not complete.")
+                            .to_owned());
                     }
                     done = true;
                 }
@@ -400,17 +403,22 @@ struct HostApproval {
     decide: mpsc::SyncSender<bool>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum HostAccess {
     WorkspaceRead,
+    WorkspaceReadFull,
     Ask,
     Full,
 }
 
 impl HostAccess {
+    fn preapproved(self) -> bool {
+        matches!(self, Self::Full | Self::WorkspaceReadFull)
+    }
+
     fn selection(self) -> &'static str {
         match self {
-            Self::WorkspaceRead => "workspace_read",
+            Self::WorkspaceRead | Self::WorkspaceReadFull => "workspace_read",
             Self::Ask | Self::Full => "all",
         }
     }
@@ -428,7 +436,7 @@ impl HostDispatch {
         request: &crate::vault_host::Request,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<bool, String> {
-        if self.access == HostAccess::Full {
+        if self.access.preapproved() {
             return Ok(true);
         }
         let requests = self
@@ -514,7 +522,7 @@ impl State {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.turn_stop.set(Some(stop.clone()));
         let host = host.map(|(workspace, access)| {
-            let requests = if access == HostAccess::Full {
+            let requests = if access.preapproved() {
                 None
             } else {
                 let (requests, inbox) = mpsc::channel();
@@ -836,18 +844,22 @@ fn studio_input(ui: &Ui, state: State) -> El {
 
 fn host_controls(ui: &Ui, state: State) -> El {
     let workspace = w::text_input(ui, "Host workspace path");
-    let input = workspace.clone();
     let prompt = w::text_input(ui, "Host tool request");
-    let prompt_input = prompt.clone();
-    let file_root = input.clone();
-    let file_prompt = prompt_input.clone();
-    let file_state = state.clone();
-    let ask_state = state.clone();
-    let ask_workspace = input.clone();
-    let ask_prompt = prompt_input.clone();
-    let ask_ui = ui.clone();
-    let u = ui.clone();
-    let file_ui = u.clone();
+    let mut actions = w::wrap(ui).gap(8.0);
+    for (label, access) in [
+        ("Read workspace with Studio", HostAccess::WorkspaceRead),
+        ("Read in Full mode", HostAccess::WorkspaceReadFull),
+        ("Send and ask", HostAccess::Ask),
+        ("Send in Full mode", HostAccess::Full),
+    ] {
+        let u = ui.clone();
+        let state = state.clone();
+        let workspace = workspace.clone();
+        let prompt = prompt.clone();
+        actions = actions.child(w::button(ui, label, move || {
+            state.send(&u, prompt.value(), false, Some((workspace.value(), access)));
+        }));
+    }
     w::column(ui)
         .gap(6.0)
         .fill_width()
@@ -857,32 +869,9 @@ fn host_controls(ui: &Ui, state: State) -> El {
                 .child(workspace.el().grow(1.0))
                 .child(prompt.el().grow(2.0)),
         )
-        .child(
-            w::row(ui)
-                .gap(8.0)
-                .child(w::button(ui, "Read workspace with Studio", move || {
-                    file_state.send(
-                        &file_ui,
-                        file_prompt.value(),
-                        false,
-                        Some((file_root.value(), HostAccess::WorkspaceRead)),
-                    );
-                }))
-                .child(w::button(ui, "Send and ask", move || {
-                    ask_state.send(&ask_ui, ask_prompt.value(), false, Some((ask_workspace.value(), HostAccess::Ask)));
-                }))
-                .child(w::button(ui, "Send in Full mode", move || {
-                    state.send(
-                        &u,
-                        prompt_input.value(),
-                        false,
-                        Some((input.value(), HostAccess::Full)),
-                    );
-                })),
-        )
-        .child(w::text(ui, "Full mode allows workspace reads, Git status, browser opens, and public GitHub lookups for this turn. Browser and GitHub requests leave this device."))
+        .child(actions)
+        .child(w::text(ui, "Full mode approves the selected tools for this turn. Browser and GitHub requests leave this device."))
 }
-
 fn approval_panel(ui: &Ui, state: State) -> El {
     let shown = state.host_pending;
     let inner = ui.clone();

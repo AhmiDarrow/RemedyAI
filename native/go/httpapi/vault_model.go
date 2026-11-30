@@ -140,7 +140,7 @@ func (runner *vaultRunner) RunTurn(parent context.Context, req TurnRequest, emit
 	outcome := engine.RunTurn(ctx, cognition.Turn{
 		System: "You are Remedy in the protected Studio. Respond to the current user. " +
 			"To multiply two integers, call multiply with integer arguments left and right. " +
-			"To find previously saved notes, call search_vault_memory. After a tool returns, answer the user. /no_think",
+			"To find previously saved notes, call search_vault_memory. For a host action, use the appropriate tool and ground your answer in its result. Continue using tools as needed to finish the request. /no_think",
 		Messages: messages,
 	})
 	if emitErr != nil {
@@ -148,6 +148,14 @@ func (runner *vaultRunner) RunTurn(parent context.Context, req TurnRequest, emit
 	}
 	if errors.Is(outcome.Err, context.DeadlineExceeded) && parent.Err() == nil {
 		return errors.New("the local vault model timed out")
+	}
+	if outcome.Err == nil && req.VaultHostTools != "" {
+		for _, result := range outcome.Results {
+			if toolset.allowsHost(result.Name) {
+				return nil
+			}
+		}
+		return errors.New("the local model did not use a host tool for this request")
 	}
 	return outcome.Err
 }
@@ -178,7 +186,11 @@ func (m vaultModelRounds) Stream(ctx context.Context, turn cognition.Turn) (<-ch
 			model.Tools = hostSchemas[:1]
 			model.RequireTool = true
 		} else {
-			model.Tools = append(append([]map[string]any(nil), model.Tools...), hostSchemas...)
+			model.Tools = hostSchemas
+			model.RequireTool = turn.Iteration == 1
+			if model.RequireTool {
+				turn.System += " The next response must call a provided host tool for the current request. A result from a previous request cannot replace a new tool call."
+			}
 		}
 	}
 	return model.Stream(ctx, turn)
