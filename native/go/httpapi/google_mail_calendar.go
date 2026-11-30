@@ -194,7 +194,11 @@ func gmailRequest(ctx context.Context, homeDir, method, path string, q url.Value
 }
 
 func calendarRequest(ctx context.Context, homeDir, method, path string, q url.Values, body map[string]any) (map[string]any, error) {
-	return googleAPIRequest(ctx, homeDir, googleCalendarEvents, googleCalendarAPI, "RemedyDesktop-Google-Calendar/1.0", "Calendar", method, path, q, body)
+	permission := googleCalendarEvents
+	if method == http.MethodGet && googleMailCalendarAvailable(homeDir, googleCalendarRead) {
+		permission = googleCalendarRead
+	}
+	return googleAPIRequest(ctx, homeDir, permission, googleCalendarAPI, "RemedyDesktop-Google-Calendar/1.0", "Calendar", method, path, q, body)
 }
 
 // pyStr is str(v or "") for JSON-decoded values.
@@ -376,7 +380,7 @@ func calendarTimes(o any, fallback string) string {
 }
 
 func toolCalendarListGoogle(ctx context.Context, homeDir string, input map[string]any) (map[string]any, error) {
-	if !googleMailCalendarAvailable(homeDir, googleCalendarEvents) {
+	if !googleMailCalendarAvailable(homeDir, googleCalendarEvents) && !googleMailCalendarAvailable(homeDir, googleCalendarRead) {
 		return map[string]any{"ok": false, "events": []any{}, "count": 0, "error": googleNoCalMsg}, nil
 	}
 	days, err := pyIntOr(input["days"], 7)

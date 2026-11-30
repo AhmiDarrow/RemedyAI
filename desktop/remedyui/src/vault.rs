@@ -50,13 +50,7 @@ struct Message {
     role: String,
     content: String,
     #[serde(default)]
-    tool_results: Vec<ToolEvidence>,
-}
-
-#[derive(Clone, Deserialize)]
-struct ToolEvidence {
-    name: String,
-    output: String,
+    tool_results: Value,
 }
 
 #[derive(Clone, Deserialize)]
@@ -266,6 +260,19 @@ impl Vault {
             .send_json(value)
             .map_err(network_error)?;
         Ok(())
+    }
+
+    fn google_post(&self, route: &str, lease: &Lease, value: Value) -> Result<Value, String> {
+        self.agent
+            .post(self.url(route))
+            .header("Authorization", lease.authorization())
+            .send_json(value)
+            .map_err(network_error)?
+            .body_mut()
+            .with_config()
+            .limit(32 << 10)
+            .read_json()
+            .map_err(|_| "The protected connector sent an invalid response.".into())
     }
 
     fn run_turn(
@@ -508,6 +515,7 @@ struct State {
     host_pending: Signal<Option<HostApproval>>,
     alongside: Signal<bool>,
     alongside_page: Signal<Option<AlongsidePage>>,
+    google_panel: Signal<bool>,
 }
 
 impl State {
@@ -521,6 +529,7 @@ impl State {
         }
         self.host_pending.set(None);
         self.alongside.set(false);
+        self.google_panel.set(false);
         self.alongside_page.set(None);
         self.lease.set(None);
         self.sessions.set(Vec::new());
@@ -582,9 +591,13 @@ impl State {
                             .iter()
                             .rev()
                             .take_while(|message| message.role != "user")
-                            .flat_map(|message| message.tool_results.iter().rev())
-                            .find(|result| result.name == "alongside_fetch")
-                            .and_then(|result| serde_json::from_str(&result.output).ok());
+                            .flat_map(|message| {
+                                message.tool_results.as_array().into_iter().flatten().rev()
+                            })
+                            .find(|result| result["name"] == "alongside_fetch")
+                            .and_then(|result| {
+                                serde_json::from_str(result["output"].as_str()?).ok()
+                            });
                         if let Some(page) = page {
                             state.alongside_page.set(Some(page));
                             state.alongside.set(true);
@@ -622,6 +635,8 @@ impl State {
                 match result {
                     Ok(transcript) => {
                         state.current.set(Some(session));
+                        state.alongside_page.set(None);
+                        state.alongside.set(false);
                         state.transcript.set(transcript);
                         state.feedback.set(String::new());
                     }
@@ -645,6 +660,7 @@ fn workspace(ui: &Ui, vault: Vault) -> El {
         host_pending: Signal::new(None),
         alongside: Signal::new(false),
         alongside_page: Signal::new(None),
+        google_panel: Signal::new(false),
     };
     let feedback = state.feedback;
     let has_lease = state.lease;
@@ -754,6 +770,9 @@ fn unlocked(ui: &Ui, state: State) -> El {
     let sessions = w::scroll(ui).grow(1.0).child(list);
 
     let active_alongside = state.alongside;
+    let show_google = state.google_panel;
+    let google_state = state.clone();
+    let google_ui = ui.clone();
     let studio_state = state.clone();
     let studio_ui = ui.clone();
     let browser_state = state.clone();
@@ -776,6 +795,9 @@ fn unlocked(ui: &Ui, state: State) -> El {
                 .child(w::button(ui, "Studio", move || active_alongside.set(false)))
                 .child(w::button(ui, "Alongside", move || {
                     active_alongside.set(true)
+                }))
+                .child(w::button(ui, "Google", move || {
+                    show_google.set(!show_google.get())
                 })),
         )
         .child(
@@ -784,6 +806,14 @@ fn unlocked(ui: &Ui, state: State) -> El {
                 .grow(1.0)
                 .child(sessions)
                 .child(content),
+        )
+        .child(
+            remedy_ui::view::show(
+                ui,
+                move || show_google.get(),
+                move || google_panel(&google_ui, google_state.clone()),
+            )
+            .el(),
         )
         .child(approval_panel(ui, state.clone()))
         .child(studio_input(ui, state.clone()))
@@ -890,6 +920,88 @@ fn alongside_panel(ui: &Ui, state: State) -> El {
         )
 }
 
+fn google_panel(ui: &Ui, state: State) -> El {
+    let client = w::text_input(ui, "Google desktop client ID");
+    let secret = w::secret_input(ui, "Google desktop client secret");
+    let mail = Signal::new(false);
+    let calendar = Signal::new(false);
+    let consent = Signal::new(false);
+    let client_input = client.clone();
+    let secret_input = secret.clone();
+    let owner = state.clone();
+    let connect_ui = ui.clone();
+    let disconnect_ui = ui.clone();
+    w::column(ui).gap(6.0).fill_width()
+        .child(w::text(ui, "Connect Google in your system browser. Selected data can be read by your local model and saved with protected turns."))
+        .child(w::row(ui).gap(8.0).fill_width()
+            .child(client.el().grow(1.0))
+            .child(secret.el().grow(1.0)))
+        .child(w::wrap(ui).gap(8.0)
+            .child(w::check(ui, "Read Gmail", mail))
+            .child(w::check(ui, "Read Calendar", calendar))
+            .child(w::check(ui, "I allow the selected account access", consent)))
+        .child(w::row(ui).gap(8.0)
+            .child(w::button(ui, "Connect Google", move || {
+                let Some(lease) = owner.lease.get() else { return };
+                if owner.busy.get() {
+                    return;
+                }
+                let permissions: Vec<_> = [(mail.get(), "mail_read"),(calendar.get(), "calendar_read")]
+                    .into_iter().filter_map(|(enabled, scope)| enabled.then_some(scope)).collect();
+                if permissions.is_empty() || !consent.get() {
+                    owner.feedback.set("Select a read permission and allow account access.".into());
+                    return;
+                }
+                let id = client_input.value();
+                let password = Zeroizing::new(secret_input.take_secret().expose().to_owned());
+                let vault = owner.vault.clone();
+                let state = owner.clone();
+                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                owner.turn_stop.set(Some(stop.clone()));
+                owner.busy.set(true);
+                owner.feedback.set("Finish Google sign-in in your system browser.".into());
+                task(&connect_ui, move || {
+                    if !id.trim().is_empty() {
+                        let mut app = json!({"client_id":id.trim()});
+                        if !password.is_empty() {
+                            app["client_secret"] = json!(password.as_str());
+                        }
+                        vault.google_post("api/vault/google/app", &lease, app)?;
+                    }
+                    let start = vault.google_post("api/vault/google/start", &lease,
+                        json!({"permissions":permissions,"consent":true}))?;
+                    let address = start["auth_url"].as_str().ok_or("Google sign-in link was missing.")?;
+                    let state = start["state"].as_str().ok_or("Google sign-in state was missing.")?;
+                    crate::vault_host::open_google_sign_in(address)?;
+                    let deadline = Instant::now() + Duration::from_secs(230);
+                    while Instant::now() < deadline && !stop.load(std::sync::atomic::Ordering::Acquire) {
+                        let status = vault.google_post("api/vault/google/finish", &lease, json!({"state":state}))?;
+                        if status["status"] == "connected" { return Ok(()); }
+                        std::thread::sleep(Duration::from_secs(2));
+                    }
+                    Err("Google sign-in expired or the vault was locked.".into())
+                }, move |result| {
+                    state.busy.set(false);
+                    state.turn_stop.set(None);
+                    if state.lease.get().is_some() {
+                        state.feedback.set(result.err().unwrap_or_else(|| "Google connected for the selected read permissions.".into()));
+                    }
+                });
+            }))
+            .child(w::button(ui, "Disconnect Google", move || {
+                let Some(lease) = state.lease.get() else { return };
+                if state.busy.get() { return; }
+                state.busy.set(true);
+                let vault = state.vault.clone();
+                let owner = state.clone();
+                task(&disconnect_ui, move || vault.post("api/vault/google/disconnect", &lease,json!({})), move |result| {
+                    owner.busy.set(false);
+                    if owner.lease.get().is_some() {
+                        owner.feedback.set(result.err().unwrap_or_else(|| "Google disconnected.".into()));
+                    }
+                });
+            })))
+}
 fn note_input(ui: &Ui, state: State) -> El {
     let field = w::text_input(ui, "Session note");
     let input = field.clone();

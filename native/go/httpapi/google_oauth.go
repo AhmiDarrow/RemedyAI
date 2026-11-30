@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -241,19 +243,27 @@ func googlePKCEPair() (verifier, challenge string, err error) {
 	return verifier, challenge, nil
 }
 
+func rejectGoogleRedirect(_ *http.Request, _ []*http.Request) error {
+	return errors.New("Google endpoint returned a redirect")
+}
+
 func googleHTTPForm(endpoint string, form map[string]string) (map[string]any, error) {
+	return googleHTTPFormContext(context.Background(), endpoint, form)
+}
+
+func googleHTTPFormContext(ctx context.Context, endpoint string, form map[string]string) (map[string]any, error) {
 	values := url.Values{}
 	for k, v := range form {
 		values.Set(k, v)
 	}
-	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(values.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(values.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "RemedyDesktop-Google-OAuth/1.0")
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: rejectGoogleRedirect}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -278,14 +288,18 @@ func googleHTTPForm(endpoint string, form map[string]string) (map[string]any, er
 }
 
 func googleHTTPGetJSON(endpoint, bearer string) (map[string]any, error) {
-	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	return googleHTTPGetJSONContext(context.Background(), endpoint, bearer)
+}
+
+func googleHTTPGetJSONContext(ctx context.Context, endpoint, bearer string) (map[string]any, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "RemedyDesktop-Google-OAuth/1.0")
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: rejectGoogleRedirect}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -339,6 +353,10 @@ func startGoogleOAuth(homeDir, redirectURI string, permissions []string) (map[st
 	if ok, reason := googleConsentOK(homeDir); !ok {
 		return nil, permissionError{reason}
 	}
+	return buildGoogleOAuth(homeDir, redirectURI, permissions)
+}
+
+func buildGoogleOAuth(homeDir, redirectURI string, permissions []string) (map[string]any, error) {
 	app := loadGoogleAppConfig(homeDir)
 	if !app.configured() {
 		return nil, fmt.Errorf("Google sign-in is not configured for this Remedy build (set REMEDY_GOOGLE_OAUTH_CLIENT_ID).")
@@ -426,7 +444,11 @@ func googlePendingStatus(state string) map[string]any {
 	}
 }
 
-func completeGoogleOAuth(homeDir, code, state string) (_ googleTokens, resultErr error) {
+func completeGoogleOAuth(homeDir, code, state string) (googleTokens, error) {
+	return completeGoogleOAuthContext(context.Background(), homeDir, code, state)
+}
+
+func completeGoogleOAuthContext(ctx context.Context, homeDir, code, state string) (_ googleTokens, resultErr error) {
 	now := float64(time.Now().UnixNano()) / 1e9
 	googlePendingMu.Lock()
 	purgeGooglePendingLocked(now)
@@ -489,7 +511,7 @@ func completeGoogleOAuth(homeDir, code, state string) (_ googleTokens, resultErr
 	if strings.TrimSpace(app.ClientSecret) != "" {
 		form["client_secret"] = app.ClientSecret
 	}
-	data, err := googleHTTPForm(googleTokenEndpoint, form)
+	data, err := googleHTTPFormContext(ctx, googleTokenEndpoint, form)
 	if err != nil {
 		return googleTokens{}, err
 	}
@@ -514,7 +536,7 @@ func completeGoogleOAuth(homeDir, code, state string) (_ googleTokens, resultErr
 		Scope:          grantedScope,
 		RequestedScope: requestedScope,
 	}
-	if info, err := googleHTTPGetJSON(googleUserInfoEndpoint, access); err == nil {
+	if info, err := googleHTTPGetJSONContext(ctx, googleUserInfoEndpoint, access); err == nil {
 		tokens.Email = strings.TrimSpace(fmt.Sprint(nilToEmpty(info["email"])))
 	}
 	googleTokenMu.Lock()
@@ -525,6 +547,9 @@ func completeGoogleOAuth(homeDir, code, state string) (_ googleTokens, resultErr
 	googlePendingMu.Unlock()
 	if !active {
 		return googleTokens{}, fmt.Errorf("Google sign-in was canceled. Start Connect again from Settings.")
+	}
+	if err := ctx.Err(); err != nil {
+		return googleTokens{}, err
 	}
 	if err := saveGoogleTokens(appHome, tokens); err != nil {
 		return googleTokens{}, err

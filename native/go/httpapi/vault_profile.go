@@ -37,12 +37,22 @@ func OpenVaultProfile(home string) (http.Handler, func() error, error) {
 	}
 	s := &Server{homeDir: home, sessions: store, turns: newTurnHub(), claims: newStreamClaims(), protectedProfile: true}
 	mux := http.NewServeMux()
+	google := &vaultGoogle{home: home}
+	mux.HandleFunc("POST /api/vault/google/start", google.start)
+	mux.HandleFunc("POST /api/vault/google/finish", google.finish)
+	mux.HandleFunc("GET /api/vault/google", s.handleGoogleStatus)
+	mux.HandleFunc("POST /api/vault/google/app", func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		s.handleGoogleSaveApp(w, r)
+	})
+	mux.HandleFunc("POST /api/vault/google/disconnect", s.handleGoogleDisconnect)
 	mux.HandleFunc("GET /api/sessions", s.handleListSessions)
 	mux.HandleFunc("GET /api/sessions/{id}", s.handleGetSession)
 	mux.HandleFunc("GET /api/sessions/{id}/messages", s.handleListMessages)
 	if runner != nil {
 		mux.HandleFunc("POST /api/sessions/{id}/host-tool-result/{call}", runner.host.receive)
 		runner.tools.store = store
+		runner.tools.home = home
 		s.runner = runner
 	}
 	mux.HandleFunc("POST /api/sessions/{id}/messages/stream", func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +77,7 @@ func OpenVaultProfile(home string) (http.Handler, func() error, error) {
 	mux.HandleFunc("POST /api/memory/notes", s.handleVaultMemoryNote)
 	mux.HandleFunc("POST /api/sessions/{id}/turns/{request_id}/record", s.handleVaultTurnRecord)
 	mux.HandleFunc("POST /api/profile/backup", s.handleVaultBackup)
-	return mux, store.Close, nil
+	return mux, func() error { google.close(); return store.Close() }, nil
 }
 
 // handleVaultNote appends a user note through the same SQLite session store as

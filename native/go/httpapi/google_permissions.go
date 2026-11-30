@@ -9,12 +9,14 @@ const (
 	googleMailRead       = "mail_read"
 	googleMailSend       = "mail_send"
 	googleCalendarEvents = "calendar_events"
+	googleCalendarRead   = "calendar_read"
 )
 
 var googlePermissionScopes = map[string]string{
 	googleMailRead:       "https://www.googleapis.com/auth/gmail.readonly",
 	googleMailSend:       "https://www.googleapis.com/auth/gmail.send",
 	googleCalendarEvents: "https://www.googleapis.com/auth/calendar.events",
+	googleCalendarRead:   "https://www.googleapis.com/auth/calendar.events.readonly",
 }
 
 func googleRequestedScopes(permissions []string) (string, error) {

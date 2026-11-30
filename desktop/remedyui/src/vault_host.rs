@@ -294,6 +294,17 @@ pub(crate) fn preview_page(value: Value) -> Result<String, String> {
     workspace_worker("alongside_fetch", "", json!({"url":url.as_str()}))
 }
 
+pub(crate) fn open_google_sign_in(address: &str) -> Result<(), String> {
+    let uri = browser_url(json!({"url":address}))?;
+    if uri.host_str() != Some("accounts.google.com")
+        || uri.port_or_known_default() != Some(443)
+        || uri.path() != "/o/oauth2/v2/auth"
+    {
+        return Err("The protected Google sign-in address is invalid.".into());
+    }
+    open_browser(json!({"url":address})).map(|_| ())
+}
+
 fn open_browser(value: Value) -> Result<String, String> {
     let url = browser_url(value)?;
     let target: Vec<u16> = url.as_str().encode_utf16().chain([0]).collect();

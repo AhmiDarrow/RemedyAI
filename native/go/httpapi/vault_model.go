@@ -134,7 +134,11 @@ func (runner *vaultRunner) RunTurn(parent context.Context, req TurnRequest, emit
 			}
 		}
 	}
-	model := &emittingModel{inner: vaultModelRounds{adapter: runner.adapter, requireTool: req.VaultCalculator, hostTools: req.VaultHostTools}, emit: safeEmit}
+	adapter := runner.adapter
+	if !req.VaultCalculator && req.VaultHostTools == "" {
+		adapter.Tools = append(append([]map[string]any(nil), adapter.Tools...), runner.tools.googleSchemas()...)
+	}
+	model := &emittingModel{inner: vaultModelRounds{adapter: adapter, requireTool: req.VaultCalculator, hostTools: req.VaultHostTools}, emit: safeEmit}
 	toolset := vaultTurnTools{local: runner.tools, selection: req.VaultHostTools}
 	if req.VaultHostTools != "" {
 		toolset.host = &runner.host
@@ -246,17 +250,26 @@ func (tools vaultTurnTools) Execute(ctx context.Context, call cognition.ToolCall
 
 // vaultTools has no project path, OS handle, network, shell, or vault token.
 // The service never loads the ordinary desktop tool registry.
-type vaultTools struct{ store *sessionStore }
+type vaultTools struct {
+	store *sessionStore
+	home  string
+}
 
-func (vaultTools) Decide(_ context.Context, call cognition.ToolCall) cognition.Decision {
+func (tools vaultTools) Decide(_ context.Context, call cognition.ToolCall) cognition.Decision {
+	if tools.googlePermission(call.Name) {
+		return cognition.Allow
+	}
 	if call.Name == "multiply" || call.Name == "search_vault_memory" {
 		return cognition.Allow
 	}
 	return cognition.Deny
 }
 
-func (tools vaultTools) Execute(_ context.Context, call cognition.ToolCall) cognition.ToolResult {
+func (tools vaultTools) Execute(ctx context.Context, call cognition.ToolCall) cognition.ToolResult {
 	result := cognition.ToolResult{ID: call.ID, Name: call.Name}
+	if call.Name == "vault_gmail_list" || call.Name == "vault_calendar_list" {
+		return tools.googleRead(ctx, call, result)
+	}
 	if call.Name == "search_vault_memory" {
 		return tools.memoryLookup(call, result)
 	}

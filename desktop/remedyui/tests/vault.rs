@@ -118,6 +118,11 @@ fn windows_vault_desktop_unlock_write_lock() {
                 .is_some_and(|name| name.contains("Desktop note written after vault cutover"))
         })
     });
+    assert!(app.press(Role::Button, "Google"));
+    wait(&mut app, |app| {
+        app.find(Role::Button, "Connect Google").is_some()
+    });
+    assert!(app.press(Role::Button, "Google"));
     assert!(app.press(Role::Button, "Lock vault"));
     wait(&mut app, |app| {
         app.find(Role::PasswordInput, "Vault passphrase").is_some()

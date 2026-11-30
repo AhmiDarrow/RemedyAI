@@ -4,6 +4,14 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.1.18] - 2026-11-29
+
+### Security
+
+- Windows profile vaults use a separate service identity and unlock passphrase. Protected Studio writes sessions, memory, attachments, and turn logs to the registered profile, with encrypted export and recovery.
+- Protected Studio can read, edit, and search a chosen workspace and run scratch commands in Windows AppContainer. Full mode authorizes the selected actions for one turn. Ask mode reviews each action.
+- The protected Alongside pane previews public pages without creating a browser profile. Gmail and Calendar linking use the system browser, selected read-only permissions, and encrypted token storage.
+
 ## [2.1.17] - 2026-11-29
 
 ### Security
