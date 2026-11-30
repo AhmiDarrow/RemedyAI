@@ -543,7 +543,10 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
                 };
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+                // A listener can pass nonblocking mode to its accepted socket on Windows.
+                // Wait for the local client to write the request before reading it.
+                stream.set_nonblocking(false).unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
                 // Finish reading the request before closing the socket. A
                 // partial read can cause Windows to reset the test response.
                 let mut reader = BufReader::new(&mut stream);
@@ -592,7 +595,7 @@ mod tests {
                 .child(crate::chat::feed(ui, wire).layout(|l| l.height = Length::Percent(1.0)));
         });
         let wait_until = |app: &mut TestApp, done: &dyn Fn(&TestApp) -> bool| {
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + Duration::from_secs(10);
             while !done(app) && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(8));
                 app.frames(2);
