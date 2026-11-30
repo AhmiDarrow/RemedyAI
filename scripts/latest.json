@@ -1,6 +1,6 @@
 {
   "version": "v2.1.20",
-  "notes": "Remedy Desktop v2.1.20 \u2014 Windows installer, Linux AppImage, and macOS app",
+  "notes": "- What\u2019s New and the owner\u2019s manual now show the Windows profile vault, protected Studio and Alongside, and signed RemedyConnect changes in desktop and Web UI help.\n- Protected Studio refuses workspace reads of private assistant profiles and credential files.\n- The local API refuses protected requests if it cannot load or create its token.\n- Desktop updates are checked again before installation. New cached installers retain their signatures for rollback.\n- The Owner\u2019s Manual now explains when browser sign-in is available and how Windows vault backup and recovery work.",
   "pub_date": "2026-11-30T02:43:41Z",
   "platforms": {
     "windows-x86_64": {

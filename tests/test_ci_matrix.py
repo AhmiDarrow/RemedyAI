@@ -1,8 +1,8 @@
 """Keep the local CI gate and the release pipeline aligned with what Remedy ships.
 
-There is no CI on GitHub: scripts/prepush.py runs the full matrix on the owner's
-machine, GitHub only builds and signs release packages (desktop-release.yml),
-and scripts/release_local.py publishes.
+The local pre-push gate runs the full matrix. GitHub builds and signs the
+packages and verifies the Windows vault. The owner publishes from the local
+release script.
 """
 
 from __future__ import annotations
@@ -434,6 +434,18 @@ def test_runtime_assets_publish_on_a_companion_prerelease() -> None:
     notes = rl.main_notes("1.2.0", False)
     assert "Which file do I need?" in notes and "right-click" in notes and "scripts/install.sh" in notes and "pip install" not in notes
     assert "Experimental pre-release" in rl.main_notes("1.2.0", True)
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
+    highlights = rl.release_highlights(version)
+    assert highlights
+    assert highlights in rl.main_notes(version, False)
+    manifest = rl.build_latest_json(
+        version=version, installer_asset="a.exe", windows_sig="w", appimage="a.AppImage",
+        linux_sig="l", darwin={
+            "darwin-aarch64": {"url_name": "arm.tar.gz", "signature": "m"},
+            "darwin-x86_64": {"url_name": "intel.tar.gz", "signature": "m"},
+        }, pub_date="x",
+    )
+    assert manifest["notes"] == highlights
     run_main = source[source.index("def main(") :]
     assert "if not args.dry_run:\n            publish_releases(" in run_main
 

@@ -1,9 +1,8 @@
 """Publish a Remedy release from this machine.
 
-There is no CI on GitHub. The full matrix runs here (``scripts/prepush.py``),
-and GitHub only builds and signs the release packages (``desktop-release.yml``,
-on a ``v*`` tag push), because the updater signing key lives there as a secret
-and Linux / macOS packages need their own runners. This script does the rest,
+The full test matrix runs here (``scripts/prepush.py``). GitHub builds and
+signs tagged packages and verifies the Windows vault on a disposable runner.
+The updater signing key and the platform-specific build runners are on GitHub. This script does the rest,
 exactly as the old GitHub release job did:
 
     uv run python scripts/release_local.py v0.72.0 --dry-run   # check, stage, no publishing
@@ -143,6 +142,23 @@ def safe_asset_name(name: str) -> str:
     return name.replace(" ", ".")
 
 
+def release_highlights(version: str) -> str:
+    """Use the owner's manual for both the updater and the public release."""
+    manual = (ROOT / "docs" / "manual" / "13-whats-new.md").read_text(encoding="utf-8")
+    heading = re.compile(rf"^## {re.escape(version)} - .+$")
+    body = []
+    in_version = False
+    for line in manual.splitlines():
+        if line.startswith("## "):
+            if in_version:
+                break
+            in_version = bool(heading.fullmatch(line))
+            continue
+        if in_version:
+            body.append(line)
+    return "\n".join(body).strip()
+
+
 def build_latest_json(
     *,
     version: str,
@@ -171,7 +187,7 @@ def build_latest_json(
         platforms[key] = {"signature": info["signature"], "url": f"{base}/{runtime_tag}/{info['url_name']}"}
     return {
         "version": f"v{version}",
-        "notes": f"Remedy Desktop v{version} — Windows installer, Linux AppImage, and macOS app",
+        "notes": release_highlights(version) or f"Remedy Desktop v{version}",
         "pub_date": pub_date,
         "platforms": platforms,
     }
@@ -509,9 +525,11 @@ def main_notes(version: str, prerelease: bool) -> str:
         if prerelease else ""
     )
     v = version
+    highlights = release_highlights(version)
+    highlights_section = f"### What’s new\n\n{highlights}\n\n" if highlights else ""
     return f"""## Remedy Desktop v{v}
 
-{pre}### Which file do I need?
+{pre}{highlights_section}### Which file do I need?
 
 | Your computer | Download |
 | --- | --- |
@@ -572,7 +590,7 @@ def publish_releases(version: str, sha: str, main: Path, runtime: Path, prerelea
     mnotes.write_text(main_notes(version, prerelease), encoding="utf-8")
     cmd = [
         "gh", "release", "create", f"v{version}", "-R", repo, "--verify-tag",
-        "--title", f"Remedy Desktop v{version}", "--notes-file", str(mnotes), "--generate-notes",
+        "--title", f"Remedy Desktop v{version}", "--notes-file", str(mnotes),
     ]
     if prerelease:
         cmd += ["--prerelease", "--latest=false"]
