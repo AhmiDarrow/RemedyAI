@@ -65,6 +65,13 @@ func resolveServeAddr(listen string, serve bool) string {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--vault-workspace" {
+		if err := runVaultWorkspace(os.Stdin, os.Stdout); err != nil {
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"worker_error": err.Error()})
+			os.Exit(1)
+		}
+		return
+	}
 	// The normal sidecar and CLI cannot reopen the old plaintext profile
 	// once this Windows account has an administrator-registered vault.
 	if len(os.Args) != 2 || (os.Args[1] != "--probe" && os.Args[1] != "--version") {

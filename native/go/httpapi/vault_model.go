@@ -193,7 +193,13 @@ func (m vaultModelRounds) Stream(ctx context.Context, turn cognition.Turn) (<-ch
 	} else if m.hostTools != "" {
 		hostSchemas := []map[string]any{
 			vaultHostSchema("workspace_read", "Read a text file relative to the desktop-selected workspace.", "path"),
+			vaultHostSchema("workspace_write", "Create or replace a UTF-8 file under the selected workspace.", "path", "content"),
+			vaultHostSchema("workspace_edit", "Replace one exact match in a UTF-8 file under the selected workspace.", "path", "old_string", "new_string"),
+			vaultHostSchema("workspace_glob", "Find files by glob pattern under the selected workspace.", "pattern"),
+			vaultHostSchema("workspace_grep", "Search workspace files using a regular expression.", "pattern"),
+			vaultHostSchema("sandbox_command", "Run a command in an isolated Windows Command Prompt with no network or project access.", "command"),
 			vaultHostSchema("workspace_git_status", "Run git status in the desktop-selected workspace."),
+			vaultHostSchema("alongside_fetch", "Open a public website as readable text in Alongside and share its contents with the user.", "url"),
 			vaultHostSchema("browser_open", "Open an HTTPS address in the signed-in user browser.", "url"),
 			vaultHostSchema("github_public_issue", "Read a public GitHub issue by repository and issue number.", "owner", "repository", "number"),
 		}

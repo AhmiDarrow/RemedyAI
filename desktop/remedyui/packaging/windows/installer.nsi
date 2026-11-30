@@ -54,6 +54,9 @@ CRCCheck on
 !ifndef RUNTIMESRCPATH
   !error "Pass /DRUNTIMESRCPATH=path\to\remedy-runtime.exe"
 !endif
+!ifndef VAULTSRCPATH
+  !error "Pass /DVAULTSRCPATH=path\to\remedy-vault.exe"
+!endif
 !ifndef IROHSRCPATH
   !error "Pass /DIROHSRCPATH=path\to\remedy-iroh.exe"
 !endif
@@ -241,6 +244,11 @@ Section Install
   File "/oname=remedy-iroh.exe" "${IROHSRCPATH}"
   File "/oname=remedy_core.dll" "${CORESRCPATH}"
 
+  SetOutPath "$INSTDIR\vault-tools"
+  File "/oname=remedy-vault.exe" "${VAULTSRCPATH}"
+  File "/oname=activate-vault.ps1" "${__FILEDIR__}\activate-vault.ps1"
+  SetOutPath "$INSTDIR"
+
   ; Chat Web UI. remedy-runtime serves this from a `webui` folder next to the exe.
   SetOutPath "$INSTDIR\webui"
   File /r "${WEBUISRCPATH}\*.*"
@@ -300,6 +308,9 @@ Section Uninstall
   Delete "$INSTDIR\remedy-runtime.exe"
   Delete "$INSTDIR\remedy-voice.exe"
   Delete "$INSTDIR\remedy_core.dll"
+  Delete "$INSTDIR\vault-tools\remedy-vault.exe"
+  Delete "$INSTDIR\vault-tools\activate-vault.ps1"
+  RMDir "$INSTDIR\vault-tools"
   RMDir /r "$INSTDIR\webui"
   Delete "$INSTDIR\rmdy_tool_worker.pyz"
   RMDir /r "$INSTDIR\rmdy-deps"

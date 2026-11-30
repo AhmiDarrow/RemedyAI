@@ -47,7 +47,8 @@ $repoRoot = Split-Path -Parent $desktop
 $outDirEarly = Join-Path $manifestDir "target\packaging"
 New-Item -ItemType Directory -Force -Path $outDirEarly | Out-Null
 $Runtime = Join-Path $outDirEarly "remedy-runtime.exe"
-if (-not $SkipBuild -or -not (Test-Path -LiteralPath $Runtime)) {
+$VaultTool = Join-Path $outDirEarly "remedy-vault.exe"
+if (-not $SkipBuild -or -not (Test-Path -LiteralPath $Runtime) -or -not (Test-Path -LiteralPath $VaultTool)) {
     $go = Get-Command go -ErrorAction SilentlyContinue
     if (-not $go) { throw "go is required to build remedy-runtime.exe" }
     $goMod = Join-Path $repoRoot "native\go"
@@ -55,6 +56,8 @@ if (-not $SkipBuild -or -not (Test-Path -LiteralPath $Runtime)) {
     try {
         & $go.Source build -trimpath -ldflags "-s -w" -o $Runtime ./cmd/remedy-runtime
         if ($LASTEXITCODE -ne 0) { throw "go build remedy-runtime failed ($LASTEXITCODE)" }
+        & $go.Source build -trimpath -ldflags "-s -w" -o $VaultTool ./cmd/remedy-vault
+        if ($LASTEXITCODE -ne 0) { throw "go build remedy-vault failed ($LASTEXITCODE)" }
     } finally {
         Pop-Location
     }
@@ -118,6 +121,7 @@ $wipe = To-NsisPath (Join-Path $desktop "remedyui\packaging\windows\uninstall_wi
 $icon = To-NsisPath (Join-Path $desktop "remedyui\assets\icons\icon.ico")
 $binaryNsis = (Resolve-Path -LiteralPath $Binary).Path
 $runtimeNsis = (Resolve-Path -LiteralPath $Runtime).Path
+$vaultNsis = (Resolve-Path -LiteralPath $VaultTool).Path
 $voiceNsis = (Resolve-Path -LiteralPath $Voice).Path
 $irohNsis = (Resolve-Path -LiteralPath $Iroh).Path
 $coreNsis = (Resolve-Path -LiteralPath $Core).Path
@@ -232,7 +236,7 @@ Copy-Item -Path (Join-Path $dist "*") -Destination $webuiStage -Recurse -Force
 Assert-WebUIComplete $webuiStage
 $webuiNsis = (Resolve-Path -LiteralPath $webuiStage).Path
 
-& $makensis.Source "/V2" "/DVERSION=$version" "/DOUTFILE=$outNsis" "/DMAINBINARYSRCPATH=$binaryNsis" "/DRUNTIMESRCPATH=$runtimeNsis" "/DVOICESRCPATH=$voiceNsis" "/DIROHSRCPATH=$irohNsis" "/DCORESRCPATH=$coreNsis" "/DWEBUISRCPATH=$webuiNsis" "/DHOOKS=$hooks" "/DUNINSTALL_OPTIONS=$options" "/DUNINSTALL_WIPE=$wipe" "/DINSTALLERICON=$icon" $nsi
+& $makensis.Source "/V2" "/DVERSION=$version" "/DOUTFILE=$outNsis" "/DMAINBINARYSRCPATH=$binaryNsis" "/DRUNTIMESRCPATH=$runtimeNsis" "/DVAULTSRCPATH=$vaultNsis" "/DVOICESRCPATH=$voiceNsis" "/DIROHSRCPATH=$irohNsis" "/DCORESRCPATH=$coreNsis" "/DWEBUISRCPATH=$webuiNsis" "/DHOOKS=$hooks" "/DUNINSTALL_OPTIONS=$options" "/DUNINSTALL_WIPE=$wipe" "/DINSTALLERICON=$icon" $nsi
 if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
 if (-not (Test-Path -LiteralPath $out)) { throw "makensis did not write $out" }
 

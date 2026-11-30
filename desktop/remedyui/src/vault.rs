@@ -49,6 +49,22 @@ struct Message {
     id: String,
     role: String,
     content: String,
+    #[serde(default)]
+    tool_results: Vec<ToolEvidence>,
+}
+
+#[derive(Clone, Deserialize)]
+struct ToolEvidence {
+    name: String,
+    output: String,
+}
+
+#[derive(Clone, Deserialize)]
+struct AlongsidePage {
+    #[serde(default)]
+    title: String,
+    final_url: String,
+    content: String,
 }
 
 pub(crate) fn open_if_registered(app: &App) -> bool {
@@ -490,6 +506,8 @@ struct State {
     busy: Signal<bool>,
     turn_stop: Signal<Option<Arc<std::sync::atomic::AtomicBool>>>,
     host_pending: Signal<Option<HostApproval>>,
+    alongside: Signal<bool>,
+    alongside_page: Signal<Option<AlongsidePage>>,
 }
 
 impl State {
@@ -502,6 +520,8 @@ impl State {
             std::thread::spawn(move || vault.lock(lease));
         }
         self.host_pending.set(None);
+        self.alongside.set(false);
+        self.alongside_page.set(None);
         self.lease.set(None);
         self.sessions.set(Vec::new());
         self.current.set(None);
@@ -558,6 +578,17 @@ impl State {
                 }
                 match result {
                     Ok(messages) => {
+                        let page = messages
+                            .iter()
+                            .rev()
+                            .take_while(|message| message.role != "user")
+                            .flat_map(|message| message.tool_results.iter().rev())
+                            .find(|result| result.name == "alongside_fetch")
+                            .and_then(|result| serde_json::from_str(&result.output).ok());
+                        if let Some(page) = page {
+                            state.alongside_page.set(Some(page));
+                            state.alongside.set(true);
+                        }
                         state.transcript.set(messages);
                         state
                             .feedback
@@ -612,6 +643,8 @@ fn workspace(ui: &Ui, vault: Vault) -> El {
         busy: Signal::new(false),
         turn_stop: Signal::new(None),
         host_pending: Signal::new(None),
+        alongside: Signal::new(false),
+        alongside_page: Signal::new(None),
     };
     let feedback = state.feedback;
     let has_lease = state.lease;
@@ -720,6 +753,45 @@ fn unlocked(ui: &Ui, state: State) -> El {
     );
     let sessions = w::scroll(ui).grow(1.0).child(list);
 
+    let active_alongside = state.alongside;
+    let studio_state = state.clone();
+    let studio_ui = ui.clone();
+    let browser_state = state.clone();
+    let browser_ui = ui.clone();
+    let content = remedy_ui::view::show(
+        ui,
+        move || active_alongside.get(),
+        move || alongside_panel(&browser_ui, browser_state.clone()),
+    )
+    .fallback(move || studio_transcript(&studio_ui, studio_state.clone()))
+    .el()
+    .grow(2.0);
+    w::column(ui)
+        .gap(10.0)
+        .grow(1.0)
+        .child(
+            w::row(ui)
+                .gap(8.0)
+                .child(w::button(ui, "Lock vault", move || lock.lock()))
+                .child(w::button(ui, "Studio", move || active_alongside.set(false)))
+                .child(w::button(ui, "Alongside", move || {
+                    active_alongside.set(true)
+                })),
+        )
+        .child(
+            w::row(ui)
+                .gap(16.0)
+                .grow(1.0)
+                .child(sessions)
+                .child(content),
+        )
+        .child(approval_panel(ui, state.clone()))
+        .child(studio_input(ui, state.clone()))
+        .child(host_controls(ui, state.clone()))
+        .child(note_input(ui, state))
+}
+
+fn studio_transcript(ui: &Ui, state: State) -> El {
     let session = state.current;
     let view = w::column(ui)
         .gap(8.0)
@@ -742,26 +814,80 @@ fn unlocked(ui: &Ui, state: State) -> El {
             )
         },
     );
-    let transcript = w::scroll(ui).grow(2.0).child(view);
+    w::scroll(ui).grow(1.0).child(view)
+}
+
+fn alongside_panel(ui: &Ui, state: State) -> El {
+    let address = w::text_input(ui, "Public HTTPS address");
+    let entry = address.clone();
+    let action_ui = ui.clone();
+    let page = state.alongside_page;
     w::column(ui)
-        .gap(10.0)
-        .grow(1.0)
+        .gap(8.0)
+        .fill_width()
+        .child(w::text(ui, "Alongside"))
         .child(
             w::row(ui)
                 .gap(8.0)
-                .child(w::button(ui, "Lock vault", move || lock.lock())),
+                .fill_width()
+                .child(address.el().grow(1.0))
+                .child(w::button(ui, "Open page", move || {
+                    if state.busy.get() || state.lease.get().is_none() {
+                        return;
+                    }
+                    let url = entry.value();
+                    let owner = state.clone();
+                    state.busy.set(true);
+                    state.feedback.set("Opening the public page…".into());
+                    task(
+                        &action_ui,
+                        move || {
+                            crate::vault_host::preview_page(json!({"url":url})).and_then(|body| {
+                                serde_json::from_str::<AlongsidePage>(&body)
+                                    .map_err(|_| "The page result could not be displayed.".into())
+                            })
+                        },
+                        move |result| {
+                            owner.busy.set(false);
+                            if owner.lease.get().is_none() {
+                                return;
+                            }
+                            match result {
+                                Ok(page) => {
+                                    owner.alongside_page.set(Some(page));
+                                    owner.feedback.set(String::new());
+                                }
+                                Err(error) => owner.feedback.set(error),
+                            }
+                        },
+                    );
+                })),
         )
         .child(
-            w::row(ui)
-                .gap(16.0)
-                .grow(1.0)
-                .child(sessions)
-                .child(transcript),
+            w::scroll(ui).grow(1.0).child(
+                w::column(ui)
+                    .gap(8.0)
+                    .fill_width()
+                    .child(w::text(ui, move || {
+                        page.get().map_or_else(
+                            || {
+                                "Open a public page here, or ask Remedy to open it in Alongside."
+                                    .into()
+                            },
+                            |p| {
+                                if p.title.is_empty() {
+                                    p.final_url
+                                } else {
+                                    format!("{}\n{}", p.title, p.final_url)
+                                }
+                            },
+                        )
+                    }))
+                    .child(w::text(ui, move || {
+                        page.get().map_or_else(String::new, |p| p.content)
+                    })),
+            ),
         )
-        .child(approval_panel(ui, state.clone()))
-        .child(studio_input(ui, state.clone()))
-        .child(host_controls(ui, state.clone()))
-        .child(note_input(ui, state))
 }
 
 fn note_input(ui: &Ui, state: State) -> El {
@@ -870,7 +996,7 @@ fn host_controls(ui: &Ui, state: State) -> El {
                 .child(prompt.el().grow(2.0)),
         )
         .child(actions)
-        .child(w::text(ui, "Full mode approves the selected tools for this turn. Browser and GitHub requests leave this device."))
+        .child(w::text(ui, "Full mode approves the selected tools for this turn, including workspace edits and isolated commands. Browser and GitHub requests leave this device."))
 }
 fn approval_panel(ui: &Ui, state: State) -> El {
     let shown = state.host_pending;

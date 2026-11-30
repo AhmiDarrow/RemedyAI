@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
     fs::File,
-    io::Read,
+    io::{Read, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -48,6 +48,9 @@ pub(crate) fn execute(request: Request, workspace: &str) -> Reply {
     let outcome = ordinary_identity().and_then(|()| match request.name.as_str() {
         "workspace_read" => read_workspace(workspace, request.args),
         "workspace_git_status" => git_status(workspace, request.args),
+        "workspace_write" | "workspace_edit" | "workspace_glob" | "workspace_grep"
+        | "sandbox_command" => workspace_worker(&request.name, workspace, request.args),
+        "alongside_fetch" => preview_page(request.args),
         "browser_open" => open_browser(request.args),
         "github_public_issue" => github_public_issue(request.args),
         _ => Err("The protected desktop did not advertise this host tool.".into()),
@@ -144,6 +147,65 @@ fn read_workspace(workspace: &str, value: Value) -> Result<String, String> {
     String::from_utf8(body).map_err(|_| "The selected file is not UTF-8 text.".into())
 }
 
+fn workspace_worker(tool: &str, workspace: &str, args: Value) -> Result<String, String> {
+    let desktop =
+        std::env::current_exe().map_err(|_| "Cannot locate the protected workspace worker.")?;
+    let worker = desktop.with_file_name("remedy-runtime.exe");
+    let binding = if matches!(tool, "sandbox_command" | "alongside_fetch") {
+        PathBuf::new()
+    } else {
+        workspace_root(workspace)?
+    };
+    let input = serde_json::to_vec(&json!({"tool":tool, "workspace":binding, "args":args}))
+        .map_err(|_| "Could not encode the workspace request.")?;
+    let mut child = Command::new(worker)
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .arg("--vault-workspace")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "Could not start the protected workspace worker.")?;
+    let mut stdin = child.stdin.take().expect("piped worker stdin");
+    let stdout = child.stdout.take().expect("piped worker stdout");
+    let send = std::thread::spawn(move || stdin.write_all(&input));
+    let capture = std::thread::spawn(move || {
+        let mut retained = Vec::new();
+        let mut source = stdout.take((24 << 10) + 1);
+        source.read_to_end(&mut retained).map(|_| retained)
+    });
+    let deadline = Instant::now() + Duration::from_secs(28);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("The protected workspace worker did not finish in time.".into());
+            }
+        }
+    };
+    let _ = send.join();
+    let bytes = capture
+        .join()
+        .map_err(|_| "Workspace output capture failed.")?
+        .map_err(|_| "Workspace output capture failed.")?;
+    if bytes.len() > 24 << 10 {
+        return Err("The result exceeded the protected tool output limit.".into());
+    }
+    let response: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid protected workspace response.")?;
+    if !status.success() {
+        return Err(response
+            .get("worker_error")
+            .and_then(Value::as_str)
+            .unwrap_or("The workspace action failed.")
+            .to_owned());
+    }
+    Ok(response.to_string())
+}
+
 fn git_for_windows() -> Option<PathBuf> {
     std::env::var_os("ProgramFiles")
         .map(PathBuf::from)
@@ -224,6 +286,12 @@ fn browser_url(value: Value) -> Result<Url, String> {
         return Err("The browser tool requires an HTTPS site address.".into());
     }
     Ok(url)
+}
+
+pub(crate) fn preview_page(value: Value) -> Result<String, String> {
+    ordinary_identity()?;
+    let url = browser_url(value)?;
+    workspace_worker("alongside_fetch", "", json!({"url":url.as_str()}))
 }
 
 fn open_browser(value: Value) -> Result<String, String> {

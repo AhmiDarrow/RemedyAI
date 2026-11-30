@@ -159,6 +159,23 @@ if ($Mode -ne 'Run') {
     $env:REMEDY_HOME = Join-Path $fixture 'exports/ordinary-fallback'
     Start-Sleep -Milliseconds 1100
     $env:REMEDY_VAULT_HOST_WORKSPACE = Join-Path $fixture 'host-workspace'
+    $workspaceRoot = $env:REMEDY_VAULT_HOST_WORKSPACE
+    function Invoke-ProtectedFixtureTool($tool, $arguments) {
+        $inputJSON = @{ tool = $tool; workspace = $workspaceRoot; args = $arguments } | ConvertTo-Json -Compress
+        ($inputJSON | & $runtime --vault-workspace) | ConvertFrom-Json
+    }
+    $write = Invoke-ProtectedFixtureTool 'workspace_write' @{ path = 'probe.txt'; content = 'fixture original' }
+    $edit = Invoke-ProtectedFixtureTool 'workspace_edit' @{ path = 'probe.txt'; old_string = 'fixture original'; new_string = 'fixture edited' }
+    if (!$write.created -or $edit.replacements -ne 1 -or (Get-Content -Raw -LiteralPath (Join-Path $workspaceRoot 'probe.txt')) -ne 'fixture edited') {
+        throw 'The standard user could not create and edit an approved workspace file.'
+    }
+    $glob = Invoke-ProtectedFixtureTool 'workspace_glob' @{ pattern = 'probe.txt' }
+    if ($glob.count -ne 1) { throw 'The protected workspace search did not find the created file.' }
+    $sandbox = Invoke-ProtectedFixtureTool 'sandbox_command' @{ command = 'echo vault-sandbox-fixture' }
+    if ($sandbox.exit_code -ne 0 -or $sandbox.stdout.Trim() -ne 'vault-sandbox-fixture' -or $sandbox.shell -notlike '*AppContainer*') {
+        throw 'The protected command did not run in an AppContainer.'
+    }
+    Write-Output 'Verified workspace write, edit, search and isolated commands under the registered user.'
     & (Join-Path $fixture 'vault-desktop-test.exe') --ignored --exact windows_vault_desktop_unlock_write_lock --nocapture 2>&1 |
         Tee-Object -FilePath (Join-Path $fixture 'exports/desktop-test.log')
     Start-Sleep -Milliseconds 1100
@@ -212,6 +229,7 @@ $exportRoot = Join-Path $fixture "exports"
 try {
     $null = New-Item -ItemType Directory -Path $fixture, $source, $output, $exportRoot
     go -C (Join-Path $PSScriptRoot '../../native/go') build -o $runtime ./cmd/remedy-runtime
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../native/zig/zig-out/bin/remedy_core.dll') -Destination $fixture
     go -C (Join-Path $PSScriptRoot '../../native/go') build -o (Join-Path $fixture 'remedy-vault.exe') ./cmd/remedy-vault
     $cargoOutput = cargo test --locked --manifest-path (Join-Path $PSScriptRoot '../../desktop/remedyui/Cargo.toml') --test vault --no-run --message-format=json
     $artifact = $cargoOutput | ForEach-Object { $_ | ConvertFrom-Json } |
@@ -275,6 +293,7 @@ try {
         }
         if ($kind -eq 'reader') {
             icacls $exportRoot /grant ('*{0}:(OI)(CI)M' -f $sid)
+            icacls $workspace.FullName /grant ('*{0}:(OI)(CI)M' -f $sid)
             $hold = Join-Path $fixture 'legacy-hold'
             $activate = Join-Path $PSScriptRoot '../../desktop/remedyui/packaging/windows/activate-vault.ps1'
             & $activate -LegacyProfile $source -HoldDirectory $hold -UserSid $sid -Origin $listenURL `

@@ -99,13 +99,25 @@ fn windows_vault_desktop_unlock_write_lock() {
     prompt.focus();
     app.key(KeyEvent::press(Key::char('a')).with_modifiers(Modifiers::CTRL));
     app.type_text("Call workspace_read with path full.txt. Report the line you read.");
-    assert!(app.press(Role::Button, "Send in Full mode"));
+    assert!(app.press(Role::Button, "Read in Full mode"));
     println!("Requested the Full mode workspace read");
     wait(&mut app, |app| {
         assert!(app.find(Role::Button, "Approve host tool").is_none());
         turn_saved(app)
     });
     println!("Full mode workspace read finished without approval");
+    assert!(app.press(Role::Button, "Alongside"));
+    wait(&mut app, |app| {
+        app.find(Role::TextInput, "Public HTTPS address").is_some()
+    });
+    assert!(app.press(Role::Button, "Studio"));
+    wait(&mut app, |app| {
+        app.reader_view().iter().any(|node| {
+            node.name
+                .as_deref()
+                .is_some_and(|name| name.contains("Desktop note written after vault cutover"))
+        })
+    });
     assert!(app.press(Role::Button, "Lock vault"));
     wait(&mut app, |app| {
         app.find(Role::PasswordInput, "Vault passphrase").is_some()

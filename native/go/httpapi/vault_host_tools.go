@@ -35,7 +35,7 @@ type vaultHostTools struct {
 
 func isVaultHostTool(name string) bool {
 	switch name {
-	case "workspace_read", "workspace_git_status", "browser_open", "github_public_issue":
+	case "workspace_read", "workspace_write", "workspace_edit", "workspace_glob", "workspace_grep", "sandbox_command", "alongside_fetch", "workspace_git_status", "browser_open", "github_public_issue":
 		return true
 	default:
 		return false
@@ -57,7 +57,7 @@ func vaultHostSchema(name, description string, fields ...string) map[string]any 
 
 func (host *vaultHostTools) execute(ctx context.Context, sessionID string, call cognition.ToolCall, emit func(string)) cognition.ToolResult {
 	result := cognition.ToolResult{ID: call.ID, Name: call.Name}
-	if !isVaultHostTool(call.Name) || len(call.Input) > 4096 {
+	if !isVaultHostTool(call.Name) || len(call.Input) > 32<<10 {
 		result.Err = "this host tool request is outside the supported scope"
 		return result
 	}

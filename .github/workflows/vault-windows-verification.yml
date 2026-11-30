@@ -28,6 +28,12 @@ jobs:
           go-version-file: native/go/go.mod
           cache: false
       - uses: dtolnay/rust-toolchain@stable
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+      - name: Build the Windows command sandbox
+        working-directory: native/zig
+        run: zig build -Doptimize=ReleaseSafe
       - name: Verify encrypted recovery
         working-directory: native/go
         run: go test -count=1 ./httpapi ./cli ./servelock ./livevault -run 'TestEncryptedBackup|TestCLIStoreBackup|TestProfileArchive|TestLock|TestVaultSeparateUnlock|TestVaultMemoryWrite|TestVaultStudioTurn|TestVaultHost'

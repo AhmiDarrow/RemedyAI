@@ -153,6 +153,23 @@ func RegisterShellTools(registry *Registry) error {
 // bash
 // ---------------------------------------------------------------------------
 
+type vaultSandboxSigningKey struct{}
+
+// ExecuteVaultSandbox runs a foreground scratch command with a one-time
+// signing key held only in this process. The caller supplies no spawn options.
+func ExecuteVaultSandbox(ctx context.Context, command string) (Result, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return Result{}, err
+	}
+	defer clear(key)
+	input, err := json.Marshal(map[string]any{"command": command, "sandbox": true, "timeout_ms": 20000})
+	if err != nil {
+		return Result{}, err
+	}
+	return executeBash(context.WithValue(ctx, vaultSandboxSigningKey{}, key), Request{Input: input})
+}
+
 func executeBash(ctx context.Context, request Request) (Result, error) {
 	var body struct {
 		Command    string            `json:"command"`

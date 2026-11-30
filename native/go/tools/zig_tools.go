@@ -1951,10 +1951,13 @@ func spawnAuthorized(ctx context.Context, spec shellSpawnSpec) (core.PipedProces
 	if spawnNamesSecret(spec.argv, spec.cwd) {
 		return core.PipedProcess{}, fmt.Errorf("%w: the command names a path that leads into the auth secrets folder", ErrInvalidInput)
 	}
-	home := resolveToolHome()
-	key, err := secret.EnsureHostSigningKey(home)
-	if err != nil {
-		return core.PipedProcess{}, fmt.Errorf("shell spawn signing key: %w", err)
+	key, _ := ctx.Value(vaultSandboxSigningKey{}).([]byte)
+	if !spec.sandbox || len(key) == 0 {
+		var err error
+		key, err = secret.EnsureHostSigningKey(resolveToolHome())
+		if err != nil {
+			return core.PipedProcess{}, fmt.Errorf("shell spawn signing key: %w", err)
+		}
 	}
 	if err := core.EnsureSigningKey(key); err != nil {
 		return core.PipedProcess{}, err
