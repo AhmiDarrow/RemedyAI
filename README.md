@@ -26,6 +26,8 @@
 
 **Grove** is home for errands, reminders, and conversation. In **Alongside**, Remedy opens pages in the app so you can browse together, compare local options, and follow what she finds. Connect mail and calendar to draft replies and organize your schedule. **Studio** is the workbench for building and editing. The Android companion pairs with your PC. Desktop voice supports speaking and listening, and the telephony bench exercises simulated and local loopback calls. Payments, sending messages, and entering credentials require your approval. [Personal assistant](docs/manual/21-personal-assistant.md) · [Grove and Alongside](docs/manual/22-grove.md) · [Telephony](docs/manual/24-telephony.md)
 
+**2.1.21 hotfix.** Full mode runs routine build and test commands without repeated prompts. Studio now advances through queued approvals. [What’s new](docs/manual/13-whats-new.md)
+
 **2.1.20 updates.** What’s New and the Owner’s Manual are current in desktop and Web Help. Protected workspace reads use the shared file safeguards, the local API requires its configured authentication, and the updater rechecks staged downloads. [What’s new](docs/manual/13-whats-new.md)
 
 **Windows profile vault.** Remedy 2.1.19 adds an opt-in vault with a separate Windows service identity, an independent unlock passphrase, and encrypted profile backups. [Security & data](docs/manual/04-security-and-data.md#windows-profile-vault) · [What’s new](docs/manual/13-whats-new.md)

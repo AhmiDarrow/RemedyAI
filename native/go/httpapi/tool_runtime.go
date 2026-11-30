@@ -387,7 +387,15 @@ func (p *RegistryPolicy) Decide(_ context.Context, call cognition.ToolCall) cogn
 		return cognition.Deny
 	}
 	if p.ProtectOutbound {
-		if destination := transferDestination(call, p.livePageContext()); destination != "" {
+		live := p.livePageContext()
+		destination := transferDestination(call, live)
+		name := toolNameDotted(call.Name)
+		// Full is prior consent for ordinary shell work by the owner.
+		// Credential and payment commands still use a one-time checkpoint.
+		fullShell := (name == "bash" || name == "shell.exec") &&
+			!p.ForceAsk && !p.Conservative && OriginIsOwner(p.Origin) &&
+			p.approvalMode() == "full" && !classifySensitiveComputer(call, live)
+		if destination != "" && !fullShell {
 			if len(call.Input) > toolCommandPreviewLimit {
 				return cognition.Deny
 			}

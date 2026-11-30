@@ -23,7 +23,7 @@ A turn from outside asks before every change, whatever the approval mode, never 
 - **Auto**: routine work inside your project runs without asking. The safeguards below still ask, and so does handing a mission to another coding agent (delegate), because that agent's own commands and web fetches are outside Remedy's checks.
 - **Full**: routine actions run without asking. Owner checkpoints still apply.
 
-In every mode, the owner must approve payments, credentials, sending mail or messages, sensitive settings, unsandboxed commands, external helpers, and data-carrying web and connector tools. The card shows the request and the destination Remedy can identify. Browser controls can submit data that is already present in the page.
+In every mode, the owner must approve payments, credentials, sending mail or messages, sensitive settings, external helpers, and data-carrying web and connector tools. The card shows the request and the destination Remedy can identify. Browser controls can submit data that is already present in the page.
 
 Approving **Just this once** covers the one call you were shown. An approval is tied to the whole request, not to the part that fits on the card.
 
@@ -33,7 +33,7 @@ Each of these only ever adds a question. None of them lets through what the appr
 
 ### Shell commands and external helpers
 
-The Windows scratch sandbox can run Command Prompt commands with no network or project access. A command that needs the real project, a host toolchain, WSL, or a coding helper requires one-time approval. The legacy `shell_in_auto` option cannot waive that checkpoint. Built-in file editing in the selected project keeps its existing Ask and Auto behavior.
+The Windows scratch sandbox runs Command Prompt commands without network or project access. Full mode authorizes routine host shell commands for owner turns within the configured access scope. Ask, Auto, and the Conservative trust profile still require approval for unsandboxed commands. Sensitive shell actions and external coding helpers require one-time approval. Built-in file editing in the selected project keeps its existing Ask and Auto behavior.
 
 ### Approval for web requests
 
@@ -101,7 +101,7 @@ Default `128`. A request that says it is larger is refused with HTTP 413; one th
 
 We would rather you read these here than find them out.
 
-- **Windows scratch sandbox.** A command with `sandbox: true` runs in a fresh AppContainer with its own scratch directory and no network capability. Workspace files remain outside the container. Ordinary host shell commands and external coding helpers need one-time approval in every mode. Host commands still run as your user and can reach what that account can reach.
+- **Windows scratch sandbox.** A command with `sandbox: true` runs in a fresh AppContainer with its own scratch directory and no network capability. Workspace files remain outside the container. Full mode authorizes routine host shell commands from the owner. External coding helpers still require one-time approval. Host commands still run as your user and can reach what that account can reach.
 - **Full mode permits routine actions automatically.** A hidden instruction can still steer local actions that fall outside the required owner checkpoints.
 - **Ordinary reads can happen without a prompt.** In your own turns, Remedy may read project files automatically. Outbound browser, web and connector actions that could disclose their contents still need one-time approval. Model providers receive the context needed to answer your request.
 - **Other programs running as you** can read the standard profile with your account's file permissions. The native runtime stores standard chats and memory in unencrypted SQLite. The legacy `memory_encrypt` option does not encrypt them. On Windows the optional profile vault uses a separate service identity and independent unlock.

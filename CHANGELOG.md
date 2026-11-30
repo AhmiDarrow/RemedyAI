@@ -4,6 +4,13 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.1.21] - 2026-11-29
+
+### Fixed
+
+- Full mode honors the owner’s approval for routine shell work while preserving sensitive and external data checkpoints.
+- Studio advances to the next approval card when the current one resolves. A denial stops the waiting tool batch promptly.
+
 ## [2.1.20] - 2026-11-29
 
 ### Fixed

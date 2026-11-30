@@ -60,7 +60,7 @@ func TestOutboundApprovalRecognizesShortFetchesAndConnectorCalls(t *testing.T) {
 	}
 }
 
-func TestHostShellNeedsApprovalAndSandboxHasNoProjectBinding(t *testing.T) {
+func TestFullAllowsOrdinaryOwnerShellAndKeepsCheckpoints(t *testing.T) {
 	reg, err := NewDefaultToolRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -68,9 +68,29 @@ func TestHostShellNeedsApprovalAndSandboxHasNoProjectBinding(t *testing.T) {
 	q := newApprovalQueue()
 	q.SetMode("full")
 	policy := &RegistryPolicy{Registry: reg, Approvals: q, SessionID: "fixture", ProtectOutbound: true}
-	host := cognition.ToolCall{ID: "host", Name: "bash", Input: []byte(`{"command":"echo fixture"}`)}
-	if policy.Decide(context.Background(), host) != cognition.Ask {
-		t.Fatal("host shell should ask even in Full mode")
+	ctx := context.Background()
+	host := cognition.ToolCall{ID: "host", Name: "bash", Input: []byte(`{"command":"cargo fmt --check && cargo clippy --all-targets && cargo test --release","background":true}`)}
+	if got := policy.Decide(ctx, host); got != cognition.Allow {
+		t.Fatalf("ordinary shell work in Full: %v", got)
+	}
+	policy.ForceAsk = true
+	if got := policy.Decide(ctx, host); got != cognition.Ask {
+		t.Fatalf("untrusted shell work in Full: %v", got)
+	}
+	policy.ForceAsk = false
+	policy.Conservative = true
+	if got := policy.Decide(ctx, host); got != cognition.Ask {
+		t.Fatalf("conservative shell work in Full: %v", got)
+	}
+	policy.Conservative = false
+	sensitive := cognition.ToolCall{ID: "sensitive", Name: "shell.exec", Input: []byte(`{"argv":["mysql","--password=fixture"]}`)}
+	if got := policy.Decide(ctx, sensitive); got != cognition.Ask {
+		t.Fatalf("credential command in Full: %v", got)
+	}
+	item := enqueueToolApprovalWithTransfer(q, reg, policy.SessionID, sensitive, "", "", "", true)
+	q.Resolve(item.ID, true, "once")
+	if policy.Decide(ctx, sensitive) != cognition.Allow || policy.Decide(ctx, sensitive) != cognition.Ask {
+		t.Fatal("sensitive shell approval must resume the matching action exactly once")
 	}
 	isolated := cognition.ToolCall{ID: "scratch", Name: "bash", Input: []byte(`{"command":"echo fixture","sandbox":true}`)}
 	if policy.Decide(context.Background(), isolated) != cognition.Allow {
@@ -79,6 +99,10 @@ func TestHostShellNeedsApprovalAndSandboxHasNoProjectBinding(t *testing.T) {
 	bound := bindToolInput(isolated, toolBinding{Root: t.TempDir(), Scope: "project"})
 	if strings.Contains(string(bound.Input), `"cwd"`) || strings.Contains(string(bound.Input), `"write_roots"`) {
 		t.Fatalf("sandboxed command inherited a project binding: %s", bound.Input)
+	}
+	q.SetMode("auto")
+	if got := policy.Decide(ctx, host); got != cognition.Ask {
+		t.Fatalf("unsandboxed shell work in Auto: %v", got)
 	}
 	alias := cognition.ToolCall{ID: "ambiguous", Name: "bash", Input: []byte(`{"command":"echo fixture","sandbox":false,"Sandbox":true}`)}
 	if policy.Decide(context.Background(), alias) != cognition.Ask {

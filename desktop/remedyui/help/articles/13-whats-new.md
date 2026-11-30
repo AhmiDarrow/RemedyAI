@@ -2,13 +2,14 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-This build is **v2.1.20**.
+This build is **v2.1.21**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.1.21 — Full mode and approval fixes](#2121---full-mode-and-approval-fixes)
 - [2.1.20 — Release notes and local data safeguards](#2120---release-notes-and-local-data-safeguards)
 - [2.1.19 — Windows profile vault](#2119---windows-profile-vault)
 - [2.1.17 — Local data and approval safeguards](#2117---local-data-and-approval-safeguards)
@@ -52,6 +53,11 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.1.21 - Full mode and approval fixes
+
+- Full mode runs routine shell commands such as builds and tests without repeated prompts. Sensitive commands and data-sharing actions still ask for approval.
+- Studio replaces a resolved approval card with the next pending action. Denying an action stops the waiting batch regardless of card order.
 
 ## 2.1.20 - Release notes and local data safeguards
 

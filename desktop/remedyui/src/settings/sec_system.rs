@@ -277,7 +277,7 @@ fn shell_hint(mode: &str) -> &'static str {
 
 fn approval_hint(mode: &str) -> &'static str {
     match mode {
-        "full" => "Full allows routine actions within your access scope. Sensitive actions and host commands still need your approval.",
+        "full" => "Full allows routine actions and shell commands within your access scope. Sensitive actions still need your approval.",
         "auto" => "Auto allows routine work within your project without repeated prompts. Access outside it stays restricted.",
         _ => "Ask lets you review higher-impact actions before they run.",
     }

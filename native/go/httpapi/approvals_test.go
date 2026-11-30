@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -231,6 +232,36 @@ func TestWaitAllDeniedDoesNotHangOnDuplicateIDs(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("WaitAll hung on duplicate ids")
+	}
+}
+
+func TestWaitAllLaterDenialUnblocksImmediately(t *testing.T) {
+	q := newApprovalQueue()
+	sid := "later-denial"
+	first := q.Enqueue("bash", "first", "test", &sid, "")
+	later := q.Enqueue("bash", "later", "test", &sid, "")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		ok, err := q.WaitAll(ctx, []string{first.ID, later.ID})
+		if ok {
+			err = errors.New("denied batch reported as approved")
+		}
+		result <- err
+	}()
+	deadline := time.Now().Add(time.Second)
+	for !q.HasWaiter(later.ID) && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	q.Resolve(later.ID, false, "once")
+	select {
+	case err := <-result:
+		if err != nil || len(q.ListPending(sid)) != 0 {
+			t.Fatalf("denial should clear the batch: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("denying the later card left the turn waiting on the first")
 	}
 }
 

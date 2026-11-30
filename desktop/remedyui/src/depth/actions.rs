@@ -1696,7 +1696,8 @@ pub fn resolve_approval(studio: &Studio, id: &str, approve: bool, scope: &str) {
     let Ok(wake) = waker() else {
         return;
     };
-    api::spawn_json(&client, Request::post(&path).json(&body), move |out| {
+    let request = Request::post(&path).json(&body).timeout(Duration::from_secs(10));
+    api::spawn_json(&client, request, move |out| {
         let _ = wake.post(move || {
             // A failed answer leaves the question up: Remedy is still waiting on it.
             if out.is_err() {

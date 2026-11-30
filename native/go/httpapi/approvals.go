@@ -48,6 +48,7 @@ type pendingApproval struct {
 }
 
 type approvalResolveResult struct {
+	id       string
 	approved bool
 }
 
@@ -417,7 +418,7 @@ func (q *approvalQueue) signalWaiterLocked(id string, approve bool) {
 	delete(q.waiters, id)
 	for _, ch := range chans {
 		select {
-		case ch <- approvalResolveResult{approved: approve}:
+		case ch <- approvalResolveResult{id: id, approved: approve}:
 		default:
 		}
 	}
@@ -445,52 +446,45 @@ func (q *approvalQueue) WaitAll(ctx context.Context, ids []string) (bool, error)
 	if len(ids) == 0 {
 		return true, nil
 	}
-	type waitSlot struct {
-		id string
-		ch chan approvalResolveResult
-	}
-	var waiting []waitSlot
-	// release removes only this call's own registrations: another turn
-	// waiting on a shared item must keep its place.
-	release := func() {
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		for _, slot := range waiting {
-			q.removeWaiterLocked(slot.id, slot.ch)
-		}
-	}
+	// Every resolution goes to the same buffered channel so a denial
+	// unblocks the turn immediately, regardless of the order of the cards.
+	resolved := make(chan approvalResolveResult, len(ids))
+	waiting := make([]string, 0, len(ids))
 	q.mu.Lock()
 	for _, id := range ids {
 		item := q.items[id]
-		if item == nil {
+		if item == nil || item.Status == "denied" {
+			for _, prior := range waiting {
+				q.removeWaiterLocked(prior, resolved)
+			}
 			q.mu.Unlock()
-			release()
-			return false, fmt.Errorf("approval %s not found", id)
-		}
-		switch item.Status {
-		case "approved":
-			continue
-		case "denied":
-			q.mu.Unlock()
-			release()
+			if item == nil {
+				return false, fmt.Errorf("approval %s not found", id)
+			}
+			q.denyRemaining(ids, id)
 			return false, nil
-		default:
-			ch := make(chan approvalResolveResult, 1)
-			q.waiters[id] = append(q.waiters[id], ch)
-			waiting = append(waiting, waitSlot{id: id, ch: ch})
 		}
+		if item.Status == "approved" {
+			continue
+		}
+		q.waiters[id] = append(q.waiters[id], resolved)
+		waiting = append(waiting, id)
 	}
 	q.mu.Unlock()
-
-	for _, slot := range waiting {
+	defer func() {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		for _, id := range waiting {
+			q.removeWaiterLocked(id, resolved)
+		}
+	}()
+	for range waiting {
 		select {
 		case <-ctx.Done():
-			release()
 			return false, ctx.Err()
-		case res := <-slot.ch:
+		case res := <-resolved:
 			if !res.approved {
-				q.denyRemaining(ids, slot.id)
-				release()
+				q.denyRemaining(ids, res.id)
 				return false, nil
 			}
 		}

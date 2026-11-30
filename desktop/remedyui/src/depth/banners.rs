@@ -12,6 +12,7 @@ use crate::tokens;
 use crate::studio::{Studio, WorkMode};
 use remedy_ui::core::Insets;
 use remedy_ui::layout::{Align, Length};
+use remedy_ui::reactive::Signal;
 use remedy_ui::style::StylePatch;
 use remedy_ui::widgets as w;
 use remedy_ui::{show, El, Ui};
@@ -89,24 +90,34 @@ pub fn library(ui: &Ui, studio: Studio) -> El {
 }
 
 fn approval(ui: &Ui, studio: Studio) -> El {
+    let rows = Signal::new(Vec::<Approval>::new());
+    let selected = rows.clone();
+    let list = rows.clone();
     let st = studio.clone();
     let u = ui.clone();
-    show(
+    let host = show(
         ui,
+        move || !selected.with(Vec::is_empty),
         move || {
-            let sid = st.active.get().unwrap_or_default();
-            visible_approval(&st.depth, &sid).is_some()
+            let ui = u.clone();
+            let studio = studio.clone();
+            w::for_each(
+                &w::column(&u),
+                list.clone(),
+                |card: &Approval| card.id.clone(),
+                move |card| approval_card(&ui, studio.clone(), card),
+            )
         },
-        move || approval_card(&u, studio.clone()),
     )
-    .el()
+    .el();
+    let _ = host.clone().bind(move || {
+        let sid = st.active.get().unwrap_or_default();
+        let _ = rows.try_set(visible_approval(&st.depth, &sid).into_iter().collect());
+    });
+    host
 }
 
-fn approval_card(ui: &Ui, studio: Studio) -> El {
-    let sid = studio.active.get().unwrap_or_default();
-    let Some(card) = visible_approval(&studio.depth, &sid) else {
-        return w::column(ui);
-    };
+fn approval_card(ui: &Ui, studio: Studio, card: &Approval) -> El {
     let summary = if card.summary.is_empty() {
         card.tool.clone()
     } else {
@@ -125,7 +136,7 @@ fn approval_card(ui: &Ui, studio: Studio) -> El {
         .child(scope_button(
                 ui,
                 studio.clone(),
-                &card,
+                card,
                 "approval-once",
                 "once",
                 true,
@@ -134,14 +145,14 @@ fn approval_card(ui: &Ui, studio: Studio) -> El {
         actions = actions.child(scope_button(
                 ui,
                 studio.clone(),
-                &card,
+                card,
                 "approval-session",
                 "session",
                 true,
         )).child(scope_button(
                 ui,
                 studio.clone(),
-                &card,
+                card,
                 "approval-always",
                 "always",
                 true,
@@ -150,7 +161,7 @@ fn approval_card(ui: &Ui, studio: Studio) -> El {
     shell.child(actions.child(scope_button(
                 ui,
                 studio,
-                &card,
+                card,
                 "approval-deny",
                 "once",
                 false,
@@ -564,4 +575,44 @@ fn card_shell(ui: &Ui, title: &str, body: &str) -> El {
         col = col.child(w::text(ui, body));
     }
     col
+}
+
+#[cfg(test)]
+mod approval_tests {
+    use super::*;
+    use remedy_ui::testing::TestApp;
+
+    #[test]
+    fn resolving_a_card_replaces_it_without_hiding_the_banner() {
+        let studio = Studio::preview();
+        let card = |id: &str, summary: &str| Approval {
+            id: id.into(),
+            session_id: String::new(),
+            tool: "bash".into(),
+            summary: summary.into(),
+            transfer_details: String::new(),
+            sensitive: true,
+            blocking: true,
+            origin: String::new(),
+        };
+        let first = card("first", "First approval fixture");
+        let second = card("second", "Second approval fixture");
+        studio.depth.approvals.set(vec![first, second.clone()]);
+        let mut app = TestApp::window({
+            let studio = studio.clone();
+            move |ui, _| {
+                ui.root().child(approval(ui, studio.clone()));
+            }
+        });
+        app.frames(2);
+        let names = |app: &TestApp| {
+            app.reader_view().into_iter().filter_map(|node| node.name).collect::<Vec<_>>()
+        };
+        assert!(names(&app).iter().any(|name| name.contains("First approval fixture")));
+        studio.depth.approvals.set(vec![second]);
+        app.frames(2);
+        let shown = names(&app);
+        assert!(shown.iter().any(|name| name.contains("Second approval fixture")), "{shown:?}");
+        assert!(!shown.iter().any(|name| name.contains("First approval fixture")), "{shown:?}");
+    }
 }
