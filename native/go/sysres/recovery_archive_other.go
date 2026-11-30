@@ -1,9 +1,9 @@
 //go:build !windows && !linux && !darwin
 
-package httpapi
+package sysres
 
 import "errors"
 
-func publishRecoveryDirectory(_, _ string) error {
+func PublishRecoveryDirectory(_, _ string) error {
 	return errors.New("atomic profile recovery is unavailable on this platform")
 }

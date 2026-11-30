@@ -1,4 +1,4 @@
-package httpapi
+package sysres
 
 import (
 	"os"
@@ -6,7 +6,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func publishRecoveryDirectory(source, destination string) error {
+func PublishRecoveryDirectory(source, destination string) error {
 	if err := unix.RenamexNp(source, destination, unix.RENAME_EXCL); err != nil {
 		return &os.LinkError{Op: "publish recovered profile", Old: source, New: destination, Err: err}
 	}

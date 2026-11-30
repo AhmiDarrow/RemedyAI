@@ -28,7 +28,7 @@ var externalOwners = map[string]string{
 	"golang.org/x/sys":                         "state,secret,gateway,core,servelock,parentwatch,sysres",
 	"github.com/ebitengine/purego":             "core",
 	"github.com/santhosh-tekuri/jsonschema/v6": "tools",
-	"golang.org/x/crypto":                      "connect",
+	"golang.org/x/crypto":                      "connect,secret",
 	"modernc.org/sqlite":                       "httpapi",
 	"filippo.io/age":                           "httpapi",
 	"github.com/zalando/go-keyring":            "httpapi",

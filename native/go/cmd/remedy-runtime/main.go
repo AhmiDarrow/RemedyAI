@@ -17,10 +17,10 @@ import (
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/cli"
 	"github.com/AhmiDarrow/RemedyAI/native/go/httpapi"
-	"github.com/AhmiDarrow/RemedyAI/native/go/livevault"
 	"github.com/AhmiDarrow/RemedyAI/native/go/parentwatch"
 	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 	"github.com/AhmiDarrow/RemedyAI/native/go/servelock"
+	"github.com/AhmiDarrow/RemedyAI/native/go/sysres"
 )
 
 const (
@@ -75,7 +75,7 @@ func main() {
 	// The normal sidecar and CLI cannot reopen the old plaintext profile
 	// once this Windows account has an administrator-registered vault.
 	if len(os.Args) != 2 || (os.Args[1] != "--probe" && os.Args[1] != "--version") {
-		if registered, err := livevault.RegisteredForCurrentUser(); registered || err != nil {
+		if registered, err := sysres.VaultRegisteredForCurrentUser(); registered || err != nil {
 			fmt.Fprintln(os.Stderr, "This Windows account uses Remedy Vault. Open the vault from Remedy Desktop.")
 			os.Exit(1)
 		}

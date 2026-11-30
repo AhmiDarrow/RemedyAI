@@ -1,7 +1,7 @@
-package main
+package sysres
 
 import "golang.org/x/sys/windows"
 
-func vaultWorkspaceUser() bool {
+func StandardWindowsProcess() bool {
 	return !windows.GetCurrentProcessToken().IsElevated()
 }

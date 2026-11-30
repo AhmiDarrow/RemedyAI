@@ -1,4 +1,4 @@
-package livevault
+package sysres
 
 import (
 	"errors"
@@ -8,9 +8,9 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// RegisteredForCurrentUser checks the administrator-controlled opt-in. A
+// VaultRegisteredForCurrentUser checks the administrator-controlled opt-in. A
 // present registration blocks the old runtime even if its value is invalid.
-func RegisteredForCurrentUser() (bool, error) {
+func VaultRegisteredForCurrentUser() (bool, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return false, err

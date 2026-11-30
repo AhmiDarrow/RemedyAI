@@ -1,6 +1,6 @@
 //go:build windows
 
-package httpapi
+package sysres
 
 import (
 	"crypto/rand"
@@ -21,7 +21,7 @@ func recoverySecurityDescriptor(inheritance string) (*windows.SECURITY_DESCRIPTO
 	return windows.SecurityDescriptorFromString("D:P(A;" + inheritance + ";FA;;;" + user.User.Sid.String() + ")(A;" + inheritance + ";FA;;;SY)")
 }
 
-func createRecoveryFile(dir string) (*os.File, error) {
+func CreateRecoveryFile(dir string) (*os.File, error) {
 	sd, err := recoverySecurityDescriptor("")
 	if err != nil {
 		return nil, err
@@ -44,7 +44,7 @@ func createRecoveryFile(dir string) (*os.File, error) {
 	return os.NewFile(uintptr(handle), path), nil
 }
 
-func publishRecoveryFile(source, destination string) error {
+func PublishRecoveryFile(source, destination string) error {
 	from, err := windows.UTF16PtrFromString(source)
 	if err != nil {
 		return err
@@ -60,7 +60,7 @@ func publishRecoveryFile(source, destination string) error {
 	return err
 }
 
-func createProfileRecoveryDir(dir string) (string, error) {
+func CreateProfileRecoveryDir(dir string) (string, error) {
 	sd, err := recoverySecurityDescriptor("OICI")
 	if err != nil {
 		return "", err
@@ -82,6 +82,6 @@ func createProfileRecoveryDir(dir string) (string, error) {
 	return path, nil
 }
 
-func publishRecoveryDirectory(source, destination string) error {
-	return publishRecoveryFile(source, destination)
+func PublishRecoveryDirectory(source, destination string) error {
+	return PublishRecoveryFile(source, destination)
 }

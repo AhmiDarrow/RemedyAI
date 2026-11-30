@@ -10,13 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AhmiDarrow/RemedyAI/native/go/sysres"
 	"github.com/AhmiDarrow/RemedyAI/native/go/tools"
 )
 
 // runVaultWorkspace is a one-shot worker invoked by the desktop under the
 // current Windows user. It opens no server, database, provider or vault lease.
 func runVaultWorkspace(input io.Reader, output io.Writer) error {
-	if !vaultWorkspaceUser() {
+	if !sysres.StandardWindowsProcess() {
 		return errors.New("protected workspace tools require a standard Windows process")
 	}
 	var request struct {

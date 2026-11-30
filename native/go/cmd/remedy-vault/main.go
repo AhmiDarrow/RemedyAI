@@ -16,21 +16,27 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/httpapi"
 	"github.com/AhmiDarrow/RemedyAI/native/go/livevault"
+	"github.com/AhmiDarrow/RemedyAI/native/go/parentwatch"
 	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
+	"github.com/AhmiDarrow/RemedyAI/native/go/sysres"
 )
 
 const verifierName = ".vault-unlock-verifier.json"
 
 func main() {
 	args := os.Args[1:]
-	service, err := serviceProcess(args)
+	service, err := sysres.RunWindowsService("RemedyVault", func(ctx context.Context, ready func()) error {
+		if len(args) != 5 || args[0] != "serve" {
+			return errors.New("RemedyVault service requires the serve command")
+		}
+		return run(ctx, args, func(string) { ready() })
+	})
 	if !service && err == nil {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		ctx, stop := signal.NotifyContext(context.Background(), append([]os.Signal{os.Interrupt}, parentwatch.ShutdownSignals()...)...)
 		defer stop()
 		err = run(ctx, args, func(addr string) {
 			fmt.Fprintf(os.Stderr, "remedy-vault listening on https://%s\n", addr)

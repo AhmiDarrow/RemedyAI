@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"golang.org/x/crypto/argon2"
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 const (
@@ -51,7 +51,7 @@ func validPassphrase(phrase []byte) bool {
 }
 
 func derive(phrase, salt []byte) []byte {
-	return argon2.IDKey(phrase, salt, 3, 64*1024, 4, 32)
+	return secret.DeriveVaultUnlock(phrase, salt)
 }
 
 type Gate struct {

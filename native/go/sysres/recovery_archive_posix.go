@@ -1,9 +1,9 @@
 //go:build !windows
 
-package httpapi
+package sysres
 
 import "os"
 
-func createProfileRecoveryDir(dir string) (string, error) {
+func CreateProfileRecoveryDir(dir string) (string, error) {
 	return os.MkdirTemp(dir, ".remedy-profile-*.partial")
 }

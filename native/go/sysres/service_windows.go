@@ -1,37 +1,31 @@
-package main
+package sysres
 
 import (
 	"context"
-	"fmt"
 
 	"golang.org/x/sys/windows/svc"
 )
 
-const serviceName = "RemedyVault"
-
-func serviceProcess(args []string) (bool, error) {
+func RunWindowsService(name string, run func(context.Context, func()) error) (bool, error) {
 	inside, err := svc.IsWindowsService()
 	if err != nil || !inside {
 		return inside, err
 	}
-	if len(args) != 5 || args[0] != "serve" {
-		return true, fmt.Errorf("%s service requires the serve command", serviceName)
-	}
-	return true, svc.Run(serviceName, vaultService{args: args})
+	return true, svc.Run(name, windowsService{run: run})
 }
 
-type vaultService struct {
-	args []string
+type windowsService struct {
+	run func(context.Context, func()) error
 }
 
-func (worker vaultService) Execute(_ []string, requests <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
+func (worker windowsService) Execute(_ []string, requests <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
 	changes <- svc.Status{State: svc.StartPending}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	started := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, worker.args, func(string) { close(started) })
+		done <- worker.run(ctx, func() { close(started) })
 	}()
 	var status svc.Status
 	select {
