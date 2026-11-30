@@ -9,6 +9,7 @@ All notable changes to Remedy are documented here.
 ### Desktop
 
 - Updated the desktop and RemedyConnect to the same RemedyUI 1.3.1 revision for both packaging and runtime.
+- Published the signed ARM64 RemedyConnect APK and verified the Windows installer upgrade from v0.70.5.
 
 ### Security
 

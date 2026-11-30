@@ -2,13 +2,15 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-This build is **v2.1.16**.
+This build is **v2.1.19**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.1.19 — Windows profile vault](#2119---windows-profile-vault)
+- [2.1.17 — Local data and approval safeguards](#2117---local-data-and-approval-safeguards)
 - [2.1.16 — Readable Grove side jobs](#2116---readable-grove-side-jobs)
 - [2.1.15 — Read back and resume live sessions](#2115---read-back-and-resume-live-sessions)
 - [2.1.14 — Distinct message styles and density](#2114---distinct-message-styles-and-density)
@@ -49,6 +51,22 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.1.19 - Windows profile vault
+
+- The opt-in Windows profile vault uses a separate Windows service identity and unlock passphrase. Keep your current Windows sign-in. Once enrolled, sessions, memory, attachments, and turn logs live under the service account. Encrypted backups cover those records.
+- Protected Studio uses its configured local model. It can read, edit, and search files in the chosen workspace and run scratch commands in an isolated Windows AppContainer. **Full** approves the selected tools for the turn. **Ask** reviews each tool action.
+- Protected Alongside previews public pages as text without creating a browser profile. The protected Google panel links Gmail and Calendar in the system browser with the read permissions you choose and secure token storage.
+- The desktop and [signed RemedyConnect for Android](https://github.com/AhmiDarrow/RemedyAI/releases/tag/v2.1.19) use the same RemedyUI 1.3.1 revision. The Windows installer was tested upgrading from 0.70.5.
+
+See [Security & data](04-security-and-data.md#windows-profile-vault) for setup and backup details.
+
+## 2.1.17 - Local data and approval safeguards
+
+- Browser, web, connector, and host-command actions gained one-time approval checks. File tools exclude local assistant profiles, databases, attachments, and turn logs from ordinary project access.
+- Chat and memory backups became encrypted by default. Windows scratch commands gained an isolated AppContainer with no workspace or network access.
+- Google account linking moved to the system browser, with secure token storage and separate permission choices. The Windows updater verifies installation before reopening Remedy.
+- A signed ARM64 RemedyConnect APK ships with desktop releases. Pairing credentials stay on the device and are excluded from Android backups.
 
 ## 2.1.16 - Readable Grove side jobs
 

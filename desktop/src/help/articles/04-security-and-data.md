@@ -17,7 +17,13 @@ Remedy is **local-first**. Understand what is stored where and what leaves your 
 | `~/.remedy/backups/` | Optional memory backups |
 
 On Windows, `~` is your user profile (`C:\Users\<you>`).  
-**Note:** Chat history is not encrypted beyond your Windows user account. Anyone with your login can read `memory.db`.
+The standard profile stores chats and memory in SQLite under your Windows account. Programs running as that user can read files that the account can access.
+
+## Windows profile vault
+
+With v2.1.19, you can enroll a Windows profile in the separate-identity vault. Keep your Windows sign-in and unlock Remedy with a separate vault passphrase. A dedicated Windows service account controls the live SQLite database, attachments, and turn logs through Windows file permissions. Encrypted exports cover these records and can be recovered into a fresh private directory.
+
+Protected Studio uses a locally configured model. It can use scoped workspace tools, isolated scratch commands, public-page previews in Alongside, and read-only Google tools with the permissions you select. The vault setup tools are installed in `vault-tools`. Contact your Windows administrator for enrollment and keep the backup passphrase available for recovery. [Technical security guide](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/SECURITY.md#protected-studio-on-windows)
 
 ## What leaves your machine (30-second version)
 

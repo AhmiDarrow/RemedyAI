@@ -75,6 +75,10 @@ not through the model.
 Nothing about the Vault is required. Without it, Remedy simply asks you to type
 payment details yourself, which is also a reasonable way to live.
 
+## Windows profile vault
+
+The separately unlocked Windows profile vault protects sessions, memory, attachments, and turn logs under a dedicated service account. See [Windows profile vault](04-security-and-data.md#windows-profile-vault) for enrollment and recovery.
+
 ## See also
 
 - [Security & data](04-security-and-data.md) — the secret store, jails, scope

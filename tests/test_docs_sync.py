@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +57,17 @@ def test_parse_catalog_ids() -> None:
     assert "00-overview" in ids
     assert "11-reference-commands" in ids
 
+
+def test_manual_covers_the_current_release() -> None:
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
+    manual = ROOT / "docs" / "manual"
+    overview = (manual / "00-overview.md").read_text("utf-8")
+    whats_new = (manual / "13-whats-new.md").read_text("utf-8")
+
+    assert f"**This build** | **v{version}**" in overview
+    assert f"This build is **v{version}**." in whats_new
+    assert any(line.startswith(f"## {version} - ") for line in whats_new.splitlines())
+    assert f"[{version} — " in whats_new
 
 def test_check_docs_full_passes() -> None:
     """Full aggregator must exit 0 on a clean tree (same gate as CI)."""

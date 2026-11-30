@@ -22,7 +22,7 @@ project access scope).
 | **Home surface** | **Grove** (partner). **Studio** is one tap away (workbench). |
 | **Data home** | `~/.remedy` (config, memory, voice, Vault, skills; DPAPI on Windows) |
 | **Models** | *Your* provider keys or Ollama / RMB — continuity stays on disk |
-| **This build** | **v2.1.16** · [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases) |
+| **This build** | **v2.1.19** · [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases) |
 | **Install** | [Windows](01-install-windows.md) · [Linux](01-install-linux.md) · [GitHub Releases](https://github.com/AhmiDarrow/RemedyAI/releases/latest) · no desktop: `scripts/install.sh` / `scripts/install.ps1` |
 
 In-app: title-bar / tray → **About Remedy** · **Settings → About**.  
@@ -31,6 +31,8 @@ Creator note: *My name is Ahmi, I hope you enjoy my Remedy.*
 ---
 
 ## What’s new (start here)
+
+**2.1.19** adds a separately unlocked Windows profile vault, encrypted profile recovery, and protected Studio tools. RemedyConnect ships as a signed Android APK. [Security & data](04-security-and-data.md#windows-profile-vault)
 
 Remedy's desktop uses RemedyUI in Rust. The Go runtime runs chat, tools, and
 the `remedy` CLI. The Zig core handles platform operations, and Rust helpers
