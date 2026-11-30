@@ -1,6 +1,6 @@
 [package]
 name = "remedy-connect"
-version = "2.1.18"
+version = "2.1.19"
 edition = "2021"
 publish = false
 description = "RemedyConnect: Grove on a paired phone"
@@ -15,11 +15,11 @@ remedy-desktop = { path = "../../desktop/remedyui" }
 # Pairing, the device key, the encrypted tunnel and its loopback shim.
 remedy-connect-core = { path = "../core" }
 # The same RemedyUI the desktop is pinned to.
-remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", tag = "v1.3.1", features = ["net", "image"] }
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "91a63ef825cf326bcdc768739f54efbb655ac869", features = ["net", "image"] }
 
 [dev-dependencies]
 serde_json = "1"
-remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", tag = "v1.3.1", features = ["headless", "devtools", "net", "image"] }
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "91a63ef825cf326bcdc768739f54efbb655ac869", features = ["headless", "devtools", "net", "image"] }
 
 [profile.release]
 lto = "fat"

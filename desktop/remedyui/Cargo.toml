@@ -1,6 +1,6 @@
 [package]
 name = "remedy-desktop"
-version = "2.1.18"
+version = "2.1.19"
 edition = "2024"
 publish = false
 
@@ -12,7 +12,7 @@ publish = false
 # `net`, `image`, `desktop`, and `term` stay for the shell, rails, Grove, and
 # Settings. `extra` is the Connect pairing QR. `webstorage` imports the old webview theme. `customize` is for theme packs. Same features on Windows and Linux.
 # No path override. No script-lua and no rhai: 1.0 core stays plain RemedyUI Rust.
-remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", tag = "v1.3.1", features = ["net", "image", "webview", "playback", "desktop", "term", "update", "extra", "webstorage", "customize", "rich"] }
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "91a63ef825cf326bcdc768739f54efbb655ac869", features = ["net", "image", "webview", "playback", "desktop", "term", "update", "extra", "webstorage", "customize", "rich"] }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -27,8 +27,8 @@ portable-pty = "0.9"
 
 [dev-dependencies]
 # Tests run the app on the in-memory host and check its previews.
-remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", tag = "v1.3.1", features = ["headless", "devtools", "net", "image", "webview", "playback", "desktop", "term", "update", "extra", "webstorage", "customize", "rich"] }
-remedy-ui-engine = { git = "https://github.com/AhmiDarrow/RemedyUI", tag = "v1.3.1" }
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "91a63ef825cf326bcdc768739f54efbb655ac869", features = ["headless", "devtools", "net", "image", "webview", "playback", "desktop", "term", "update", "extra", "webstorage", "customize", "rich"] }
+remedy-ui-engine = { git = "https://github.com/AhmiDarrow/RemedyUI", rev = "91a63ef825cf326bcdc768739f54efbb655ac869" }
 
 [profile.release]
 lto = "fat"

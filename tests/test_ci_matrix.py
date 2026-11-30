@@ -7,6 +7,7 @@ and scripts/release_local.py publishes.
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -449,6 +450,11 @@ def test_android_release_uses_the_pinned_signer_and_requires_the_apk(tmp_path, m
 
     jobs = _workflow_jobs("desktop-release.yml")
     build = _run_commands(jobs["build-connect-android"])
+    desktop = tomllib.loads((ROOT / "desktop" / "remedyui" / "Cargo.toml").read_text("utf-8"))
+    connect = tomllib.loads((ROOT / "connect" / "app" / "Cargo.toml").read_text("utf-8"))
+    pin = connect["dependencies"]["remedy-ui"]["rev"]
+    assert len(pin) == 40 and all(ch in "0123456789abcdef" for ch in pin)
+    assert desktop["dependencies"]["remedy-ui"]["rev"] == pin
     signing = jobs["sign-connect-android"]
     sign = _run_commands(signing)
     workflow_path = ROOT / ".github" / "workflows" / "desktop-release.yml"

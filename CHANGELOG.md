@@ -4,11 +4,11 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
-## [2.1.18] - 2026-11-29
+## [2.1.19] - 2026-11-29
 
 ### Desktop
 
-- Updated the desktop and RemedyConnect to RemedyUI 1.3.1.
+- Updated the desktop and RemedyConnect to the same RemedyUI 1.3.1 revision for both packaging and runtime.
 
 ### Security
 
