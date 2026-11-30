@@ -99,7 +99,7 @@ fn windows_vault_desktop_unlock_write_lock() {
     prompt.focus();
     app.key(KeyEvent::press(Key::char('a')).with_modifiers(Modifiers::CTRL));
     app.type_text("Call workspace_read with path full.txt. Report the line you read.");
-    assert!(app.press(Role::Button, "Read in Full mode"));
+    assert!(app.press(Role::Button, "Send in Full mode"));
     println!("Requested the Full mode workspace read");
     wait(&mut app, |app| {
         assert!(app.find(Role::Button, "Approve host tool").is_none());

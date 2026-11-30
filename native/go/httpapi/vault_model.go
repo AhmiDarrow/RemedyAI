@@ -115,9 +115,18 @@ func (runner *vaultRunner) RunTurn(parent context.Context, req TurnRequest, emit
 	defer cancel()
 	var emission sync.Mutex
 	var emitErr error
+	hasHostEvidence := req.VaultHostTools == ""
 	safeEmit := func(token string) {
 		emission.Lock()
 		defer emission.Unlock()
+		if !hasHostEvidence {
+			if strings.HasPrefix(token, "@@text:") {
+				return
+			}
+			if strings.HasPrefix(token, "@@tool_result:") && isVaultHostTool(parseToolResultToken(token).Name) {
+				hasHostEvidence = true
+			}
+		}
 		if emitErr == nil {
 			emitErr = emit(token)
 			if emitErr != nil {
@@ -136,7 +145,13 @@ func (runner *vaultRunner) RunTurn(parent context.Context, req TurnRequest, emit
 		Model: model, Tools: &emittingTools{inner: toolset, emit: safeEmit}, Policy: toolset,
 		Config: cognition.Config{MaxIterations: 6, MaxToolCalls: 4, MaxLengthContinues: 1},
 	}
-	messages := append(historyMessages(req.History), cognition.UserText(req.Prompt))
+	history := req.History
+	if req.VaultHostTools != "" {
+		// Host execution starts from the current request. Replaying prior replies
+		// can cause small models to reuse an earlier result instead of acting.
+		history = nil
+	}
+	messages := append(historyMessages(history), cognition.UserText(req.Prompt))
 	outcome := engine.RunTurn(ctx, cognition.Turn{
 		System: "You are Remedy in the protected Studio. Respond to the current user. " +
 			"To multiply two integers, call multiply with integer arguments left and right. " +
