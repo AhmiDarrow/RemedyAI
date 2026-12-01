@@ -797,6 +797,12 @@ impl Settings {
             return;
         }
         let mut draft = self.gather();
+        // Check the rest first: taking the key empties its field, so a refusal
+        // after that would make the owner type the key again.
+        if let Err(e) = logic::save_body(&draft) {
+            self.banner.set(e);
+            return;
+        }
         draft.api_key = take_api_key();
         let body = match logic::save_body(&draft) {
             Ok(v) => v,

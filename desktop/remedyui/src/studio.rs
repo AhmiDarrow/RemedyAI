@@ -506,7 +506,14 @@ impl Studio {
             || (self.active.get().as_deref() == Some(id) && self.streaming.get());
         if running {
             if let (false, Some(client)) = (self.local_only, self.client.get()) {
-                runtime::abort_session(&client, id, |_| {});
+                let (st, wake) = (self.clone(), waker().ok());
+                runtime::abort_session(&client, id, move |out| {
+                    if let (Err(e), Some(wake)) = (out, wake) {
+                        let _ = wake.post(move || {
+                            st.depth.notice.set(format!("Could not stop that chat's running turn ({e})."));
+                        });
+                    }
+                });
             }
             self.depth.finish_job(id, "aborted");
         }
@@ -573,10 +580,19 @@ impl Studio {
     /// Selects `id` and loads its messages when connected.
     pub fn select(&self, id: &str) {
         if self.active.get().as_deref() == Some(id) {
+            // Clicking the open chat again retries a load that came back empty.
+            if self.messages.get().is_empty() && !self.streaming.get() {
+                self.load_messages(id);
+            }
             return;
+        }
+        // Each chat keeps its own unsent text and files.
+        if let Some(old) = self.active.get() {
+            crate::depth::drafts::stash(self, &old);
         }
         self.active.set(Some(id.to_string()));
         self.messages.set(Vec::new());
+        crate::depth::drafts::restore(self, id);
         crate::depth::focus_session(self, id);
         self.load_messages(id);
     }
@@ -597,9 +613,16 @@ impl Studio {
         runtime::list_messages(&client, &sid_ref, move |out| {
             let _ = waker.post(move || {
                 if studio.active.get().as_deref() == Some(sid.as_str()) {
-                    if let Ok(msgs) = out {
-                        let local = studio.messages.get();
-                        studio.messages.set(merge_reloaded_messages(local, msgs));
+                    match out {
+                        Ok(msgs) => {
+                            let local = studio.messages.get();
+                            studio.messages.set(merge_reloaded_messages(local, msgs));
+                        }
+                        // An empty page would look like the chat was wiped: say it did not load.
+                        Err(e) => studio
+                            .depth
+                            .notice
+                            .set(format!("Could not load this chat ({e}). Click it again to retry.")),
                     }
                 }
             });
@@ -636,10 +659,19 @@ impl Studio {
             return;
         };
         let body = serde_json::json!({ "pinned": s.pinned, "archived": s.archived, "tags": s.tags });
-        let (http, path) = (client.http(), format!("sessions/{id}"));
-        let _ = std::thread::Builder::new().name("remedy-filing".into()).spawn(move || {
-            let cancel = remedy_ui::reactive::Cancel::new();
-            let _ = http.send_blocking(remedy_ui::net::Request::patch(&path).json(&body), &cancel);
+        let path = format!("sessions/{id}");
+        let (st, wake) = (self.clone(), waker().ok());
+        crate::depth::api::spawn_json(&client, remedy_ui::net::Request::patch(&path).json(&body), move |out| {
+            // Not saved: show the runtime's copy again (it still has the old
+            // filing) and say why, so no window believes a change that is not there.
+            if let (Err(e), Some(wake)) = (out, wake) {
+                let _ = wake.post(move || {
+                    st.depth.notice.set(format!("That change did not save ({e}). The list shows what Remedy has."));
+                    if let Some(client) = st.runtime() {
+                        st.refresh(&client);
+                    }
+                });
+            }
         });
     }
 
@@ -956,7 +988,16 @@ impl Studio {
         if let (false, Some(client), Some(sid)) =
             (self.local_only, self.client.get(), self.active.get())
         {
-            runtime::abort_session(&client, &sid, |_| {});
+            // The reply closes now; if the runtime never got the stop, say so,
+            // because the turn would still be running (and spending) there.
+            let (st, wake) = (self.clone(), waker().ok());
+            runtime::abort_session(&client, &sid, move |out| {
+                if let (Err(e), Some(wake)) = (out, wake) {
+                    let _ = wake.post(move || {
+                        st.depth.notice.set(format!("Stop did not reach the runtime ({e}). She may still be working: press Stop again."));
+                    });
+                }
+            });
         }
         self.finish_assistant(None);
     }
@@ -1030,6 +1071,7 @@ impl Studio {
             });
         });
         crate::depth::projects::bind(self);
+        crate::depth::drafts::bind(self);
         crate::depth::projects::pull(self);
         crate::model_picker::refresh(self, client);
     }

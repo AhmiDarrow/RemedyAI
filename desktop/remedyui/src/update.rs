@@ -669,6 +669,7 @@ pub(crate) fn spawn_apply(app: &App) {
         },
         move |result| match result {
             Ok(()) => {
+                crate::depth::drafts::save_on_quit();
                 crate::runtime::note_exiting();
                 app2.quit();
             }

@@ -11,6 +11,7 @@ mod markdown;
 pub(crate) mod markup;
 pub(crate) mod panels;
 pub(crate) mod projects;
+pub(crate) mod drafts;
 
 pub(crate) mod logic;
 
@@ -463,9 +464,8 @@ impl Depth {
         let next = logic::push_history(&self.prompt_history.get(), text);
         self.prompt_history.set(next.clone());
         if self.save_enabled {
-            let _ = std::fs::create_dir_all(desktop_dir());
             if let Ok(raw) = serde_json::to_string_pretty(&next) {
-                let _ = std::fs::write(desktop_dir().join("composer-history.json"), raw);
+                write_in_background("composer-history.json", raw);
             }
         }
     }
@@ -490,9 +490,8 @@ impl Depth {
             "projects": self.project_order.get(),
             "sessions": self.session_order.get(),
         });
-        let _ = std::fs::create_dir_all(desktop_dir());
         if let Ok(raw) = serde_json::to_string_pretty(&body) {
-            let _ = std::fs::write(desktop_dir().join("sidebar-order.json"), raw);
+            write_in_background("sidebar-order.json", raw);
         }
     }
 
@@ -536,6 +535,16 @@ pub(crate) fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// Small cache files are written off the UI thread: a slow or busy disk must
+/// never make a send or a drag stutter.
+fn write_in_background(name: &'static str, raw: String) {
+    let _ = std::thread::Builder::new().name("remedy-cache-write".into()).spawn(move || {
+        let dir = desktop_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join(name), raw);
+    });
 }
 
 fn desktop_dir() -> PathBuf {

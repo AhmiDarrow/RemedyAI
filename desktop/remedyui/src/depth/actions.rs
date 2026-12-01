@@ -160,7 +160,24 @@ fn interrupt(studio: &Studio, sid: &str, text: String, attachments: Vec<Attachme
         return;
     };
     let st = studio.clone();
-    runtime::abort_with(&client, sid, "supersede", move |_| {
+    runtime::abort_with(&client, sid, "supersede", move |out| {
+        if let Err(e) = out {
+            // She is still on the old turn: do not feed the interrupt into a busy
+            // runtime. It goes back to the composer, files and all.
+            let _ = wake.post(move || {
+                let mut back = None;
+                st.depth.queue.update(|q| {
+                    if let Some(i) = q.iter().position(|m| m.mode == "interrupt") {
+                        back = Some(q.remove(i));
+                    }
+                });
+                if let Some(m) = back {
+                    give_back_to_composer(&st, &m.text, m.attachments);
+                }
+                st.depth.notice.set(format!("Could not interrupt her ({e}). Your message is back in the box."));
+            });
+            return;
+        }
         // A turn this window only watches has no stream here to end it. Give
         // the stream a moment, then close the live reply so the queue moves.
         std::thread::sleep(Duration::from_millis(1500));
@@ -201,7 +218,14 @@ fn steer_answered(studio: &Studio, sid: &str, text: String, out: Result<Value, S
     let reply = match out {
         Ok(v) => v,
         Err(e) => {
-            studio.depth.notice.set(format!("Your message did not reach her: {e}"));
+            // Take the "sent" bubble back and give the words back.
+            studio.depth.steers.update(|v| {
+                if let Some(i) = v.iter().position(|(s, t)| s == sid && *t == text) {
+                    v.remove(i);
+                }
+            });
+            give_back_to_composer(studio, &text, Vec::new());
+            studio.depth.notice.set(format!("Your message did not reach her ({e}). It is back in the box."));
             return;
         }
     };
@@ -326,15 +350,7 @@ fn begin_turn_with(
                                 let msg = e.to_string();
                                 let _ = wake.post({
                                     let studio = studio.clone();
-                                    move || {
-                                        studio.streaming.set(false);
-                                        studio.depth.finish_job(&sid, "error");
-                                        studio.depth.notice.set(msg);
-                                        studio
-                                            .depth
-                                            .attachments
-                                            .set(attachments_back(&studio, &sid));
-                                    }
+                                    move || send_failed_give_back(&studio, &sid, msg)
                                 });
                                 return;
                             }
@@ -344,11 +360,7 @@ fn begin_turn_with(
                         let _ = wake.post({
                             let studio = studio.clone();
                             let sid = sid.clone();
-                            move || {
-                                studio.streaming.set(false);
-                                studio.depth.finish_job(&sid, "error");
-                                studio.depth.notice.set(e);
-                            }
+                            move || send_failed_give_back(&studio, &sid, e)
                         });
                         return;
                     }
@@ -358,8 +370,16 @@ fn begin_turn_with(
         });
 }
 
-fn attachments_back(studio: &Studio, sid: &str) -> Vec<Attachment> {
-    studio.depth.job(sid).map(|j| j.held).unwrap_or_default()
+/// A send that failed before it reached her (a file could not be read or
+/// uploaded): the text and every file go back to the composer, then the job ends.
+fn send_failed_give_back(studio: &Studio, sid: &str, why: String) {
+    let job = studio.depth.job(sid);
+    let text = job.as_ref().map(|j| j.outgoing.clone()).unwrap_or_default();
+    let files = job.map(|j| j.held).unwrap_or_default();
+    studio.streaming.set(false);
+    studio.depth.finish_job(sid, "error");
+    give_back_to_composer(studio, &text, files);
+    studio.depth.notice.set(format!("{why} Your message and files are back in the box."));
 }
 
 fn attachment_meta(v: &Value, file: &Attachment) -> Value {
@@ -833,13 +853,16 @@ pub fn apply_frame(studio: &Studio, sid: &str, kind: &str, data: &str) {
             // The runtime refused the message: another turn is still running in
             // this conversation. It was not delivered. Keep it at the front of
             // the queue and try again shortly, and say so.
-            let outgoing = studio.depth.job(sid).map(|j| j.outgoing).unwrap_or_default();
+            let job = studio.depth.job(sid);
+            let outgoing = job.as_ref().map(|j| j.outgoing.clone()).unwrap_or_default();
+            // Its files go with it: the retry must send what the owner attached.
+            let held = job.map(|j| j.held).unwrap_or_default();
             studio.depth.finish_job(sid, "done");
             if active {
                 studio.clear_live();
                 studio.streaming.set(false);
-                if !outgoing.trim().is_empty() {
-                    studio.depth.insert_front(outgoing, "retry", Vec::new());
+                if !outgoing.trim().is_empty() || !held.is_empty() {
+                    studio.depth.insert_front(outgoing, "retry", held);
                     studio.depth.notice.set(
                         "Remedy is still finishing her last turn here. Your message is queued and goes as soon as she is done.".into(),
                     );
@@ -1734,8 +1757,7 @@ pub fn approve_plan(studio: &Studio) {
 
 pub fn request_plan_changes(studio: &Studio) {
     studio.mode.set(WorkMode::Plan);
-    studio.depth.draft_text.set(String::new());
-    studio.depth.draft_nonce.update(|n| *n += 1);
+    // Whatever is already typed stays: it may be exactly the change.
     studio
         .depth
         .notice
@@ -1777,9 +1799,15 @@ pub fn install_library(studio: &Studio) {
                         .and_then(|s| s.as_str())
                         .unwrap_or("")
                         .to_string();
+                    dismiss_library(&studio);
+                    studio.depth.notice.set("Installed. Turning it on…".into());
                     if !name.is_empty() {
-                        if let Some(client) = studio.runtime() {
+                        if let (Some(client), Ok(wake)) = (studio.runtime(), waker()) {
+                            // "Active" is said only once the runtime confirms it.
                             let path = format!("skills/{}/status", api::query(&name));
+                            let qpath = format!("skills/{}/quarantine", api::query(&name));
+                            let st = studio.clone();
+                            let c2 = client.clone();
                             api::spawn_json(
                                 &client,
                                 Request::post(&path).json(&json!({
@@ -1787,18 +1815,25 @@ pub fn install_library(studio: &Studio) {
                                     "force_promote": true,
                                     "quarantine": false,
                                 })),
-                                |_| {},
-                            );
-                            let qpath = format!("skills/{}/quarantine", api::query(&name));
-                            api::spawn_json(
-                                &client,
-                                Request::post(&qpath).json(&json!({ "quarantine": false })),
-                                |_| {},
+                                move |out| {
+                                    let first = out.map(|_| ());
+                                    api::spawn_json(
+                                        &c2,
+                                        Request::post(&qpath).json(&json!({ "quarantine": false })),
+                                        move |out2| {
+                                            let res = first.and(out2.map(|_| ()));
+                                            let _ = wake.post(move || {
+                                                st.depth.notice.set(match res {
+                                                    Ok(()) => format!("Installed {name}. It is active."),
+                                                    Err(e) => format!("Installed {name}, but it could not be turned on ({e}). Turn it on in Skills."),
+                                                });
+                                            });
+                                        },
+                                    );
+                                },
                             );
                         }
                     }
-                    dismiss_library(&studio);
-                    studio.depth.notice.set("Installed. It is active.".into());
                 }
                 Err(e) => studio.depth.notice.set(e),
             });
@@ -1885,6 +1920,32 @@ fn set_visible_reaction(studio: &Studio, message_id: &str, emoji: &str) {
     }
 }
 
+/// A message that did not go out comes back to the composer, with its files.
+/// Anything typed since stays: the returned text goes above it.
+pub(crate) fn give_back_to_composer(studio: &Studio, text: &str, files: Vec<Attachment>) {
+    let now = studio.depth.composer_value.get();
+    let back = text.trim();
+    if !back.is_empty() {
+        let merged = if now.trim().is_empty() { back.to_string() } else { format!("{back}\n\n{now}") };
+        set_composer_draft(studio, &merged);
+    }
+    if !files.is_empty() {
+        studio.depth.attachments.update(|list| {
+            for f in files {
+                if !list.iter().any(|have| have.path == f.path) {
+                    list.push(f);
+                }
+            }
+        });
+    }
+}
+
+/// Swap the composer to another chat's draft (text and files), replacing it.
+pub(crate) fn replace_composer(studio: &Studio, text: &str, files: Vec<Attachment>) {
+    set_composer_draft(studio, text);
+    studio.depth.attachments.set(files);
+}
+
 fn set_composer_draft(studio: &Studio, text: &str) {
     studio.depth.draft_text.set(text.to_string());
     studio.depth.composer_value.set(text.to_string());
@@ -1899,7 +1960,10 @@ pub fn edit_user_message(studio: &Studio, msg_id: &str, content: &str) {
     let Some(sid) = studio.active.get() else {
         return;
     };
-    set_composer_draft(studio, content);
+    // The message to edit goes above anything already typed; a failed edit
+    // puts the composer back exactly as it was.
+    let before = studio.depth.composer_value.get();
+    give_back_to_composer(studio, content, Vec::new());
     let Some(client) = studio.runtime() else {
         return;
     };
@@ -1907,6 +1971,7 @@ pub fn edit_user_message(studio: &Studio, msg_id: &str, content: &str) {
         return;
     };
     let studio = studio.clone();
+    let content = content.to_string();
     let path = logic::edit_message_path(&sid, msg_id);
     api::spawn_json(&client, Request::post(&path), move |out| {
         let _ = wake.post(move || {
@@ -1916,15 +1981,16 @@ pub fn edit_user_message(studio: &Studio, msg_id: &str, content: &str) {
             match out {
                 Ok(v) => {
                     let server = api::str_field(&v, "content");
-                    if !server.is_empty() && server != studio.depth.draft_text.get() {
-                        set_composer_draft(&studio, &server);
+                    if !server.is_empty() && server.trim() != content.trim() {
+                        set_composer_draft(&studio, &before);
+                        give_back_to_composer(&studio, &server, Vec::new());
                     }
                     studio.load_messages(&sid);
                 }
-                Err(e) => studio
-                    .depth
-                    .notice
-                    .set(format!("Could not edit message. {e}")),
+                Err(e) => {
+                    set_composer_draft(&studio, &before);
+                    studio.depth.notice.set(format!("Could not edit message. {e}"));
+                }
             }
         });
     });
@@ -2542,8 +2608,11 @@ pub fn add_paths(studio: &Studio, paths: &[PathBuf]) {
             .unwrap_or("file")
             .to_string();
         let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-        if size > api::ATTACH_CAP {
-            studio.depth.notice.set(format!("{name} is over 20 MB."));
+        if let Some(limit) = api::attach_limit().filter(|l| size > *l) {
+            studio.depth.notice.set(format!(
+                "{name} is over {}, the most api_max_body_mb allows. Raise it in Settings to send bigger files.",
+                api::mb(limit)
+            ));
             continue;
         }
         let key = name_size_key(&name, size);
@@ -2589,8 +2658,8 @@ fn mime_for(name: &str) -> String {
 
 fn read_capped(path: &str) -> Result<Vec<u8>, String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if meta.len() > api::ATTACH_CAP {
-        return Err("That file is over 20 MB.".into());
+    if let Some(limit) = api::attach_limit().filter(|l| meta.len() > *l) {
+        return Err(format!("That file is over {}, the most api_max_body_mb allows.", api::mb(limit)));
     }
     std::fs::read(path).map_err(|e| e.to_string())
 }

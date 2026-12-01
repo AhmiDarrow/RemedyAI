@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/tools"
@@ -15,7 +16,7 @@ import (
 // are bound by the runtime (bindToolInput) — the model never supplies them.
 
 // partnerToolPrefixes name the tools that get the caller binding.
-var partnerToolPrefixes = []string{"children.", "routines.", "goals.", "owner.", "grove.", "face.", "sessions."}
+var partnerToolPrefixes = []string{"children.", "routines.", "goals.", "owner.", "grove.", "face.", "sessions.", "local_model.", "projects."}
 
 func isPartnerTool(name string) bool {
 	n := toolNameDotted(strings.TrimSpace(name))
@@ -241,7 +242,8 @@ func RegisterPartnerTools(registry *tools.Registry, server SettingsServerProvide
 	if server == nil {
 		return errors.New("partner server provider is required")
 	}
-	for _, def := range append(partnerToolDefs(), partnerSessionToolDefs()...) {
+	defs := append(append(partnerToolDefs(), partnerSessionToolDefs()...), partnerHouseToolDefs()...)
+	for _, def := range defs {
 		def := def
 		if _, err := registry.Latest(def.id); err == nil {
 			continue
@@ -660,6 +662,17 @@ func partnerApprovalSummary(name, preview string) string {
 			return "Remedy wants to mark one of your goals as " + strings.TrimSpace(in.Status) + "."
 		}
 		return "Remedy wants to update one of your goals."
+	case "local_model.start":
+		return "Remedy wants to start the local model on this PC."
+	case "local_model.stop":
+		return "Remedy wants to stop the local model and free its memory."
+	case "local_model.use":
+		return "Remedy wants to switch the local model to" + quote(filepath.Base(in.Target), 80) + "."
+	case "projects.file":
+		if strings.TrimSpace(in.ProjectPath) == "" {
+			return "Remedy wants to take a chat out of its project."
+		}
+		return "Remedy wants to file a chat under the project" + quote(filepath.Base(in.ProjectPath), 80) + "."
 	case "owner.notify":
 		if in.Phone {
 			return "Remedy wants to send you a note on your phone chat" + quote(in.Text, 100) + "."

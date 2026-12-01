@@ -844,7 +844,7 @@ fn model_table(ui: &Ui, rows: &[UsageByGroup]) -> El {
             false,
         ),
     );
-    for row in rows.iter().take(12) {
+    for row in rows.iter() {
         column = column.child(table_row(
             ui,
             vec![

@@ -209,6 +209,35 @@ pub fn fetch_bytes(url: &str, done: impl FnOnce(Result<Vec<u8>, String>) + Send 
         });
 }
 
-/// Reads up to 20 MB. Larger files are refused.
-pub const ATTACH_CAP: u64 = 20 * 1024 * 1024;
+/// The largest attachment the runtime takes: what fits in one request under
+/// the owner's `api_max_body_mb` (base64 grows bytes by 4/3). `None` = no limit.
+/// Read from config.toml each time, so a change in Settings applies at once.
+pub fn attach_limit() -> Option<u64> {
+    let text = std::fs::read_to_string(crate::fonts::config_path()).unwrap_or_default();
+    attach_limit_from(&text)
+}
+
+pub(crate) fn attach_limit_from(config: &str) -> Option<u64> {
+    let mb = config
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|t| t.get("api_max_body_mb").and_then(|v| v.as_integer()))
+        .unwrap_or(128);
+    (mb > 0).then(|| (mb as u64) * 1024 * 1024 / 4 * 3)
+}
+
+/// "96 MB" for a notice.
+pub fn mb(bytes: u64) -> String {
+    format!("{} MB", bytes / (1024 * 1024))
+}
 pub const IMAGE_CAP: usize = 8 * 1024 * 1024;
+
+#[cfg(test)]
+mod attach_limit_tests {
+    #[test]
+    fn follows_api_max_body_mb() {
+        assert_eq!(super::attach_limit_from(""), Some(128 * 1024 * 1024 / 4 * 3));
+        assert_eq!(super::attach_limit_from("api_max_body_mb = 0"), None);
+        assert_eq!(super::attach_limit_from("api_max_body_mb = 4"), Some(3 * 1024 * 1024));
+    }
+}

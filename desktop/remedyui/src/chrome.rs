@@ -516,6 +516,7 @@ impl Chrome {
             || crate::settings::current()
                 .is_some_and(|s| s.skip_quit_warn.try_get().unwrap_or(false));
         if skipped {
+            crate::depth::drafts::save_on_quit();
             runtime::note_exiting();
             if let Some(app) = self.app() {
                 app.quit();
@@ -547,6 +548,7 @@ impl Chrome {
             self.skip_quit.set(true);
             self.save_prefs();
         }
+        crate::depth::drafts::save_on_quit();
         runtime::note_exiting();
         if let Some(app) = self.app() {
             app.quit();
@@ -1063,6 +1065,10 @@ impl Chrome {
                     // the shell column's bubble handler never sees Escape.
                     // Handle it here in capture so Settings always closes.
                     true
+                } else if studio.streaming.get() {
+                    // Nothing else to close: Esc stops the reply, as in other chat apps.
+                    studio.stop();
+                    true
                 } else {
                     false
                 }
@@ -1107,7 +1113,7 @@ fn allow_in_input(e: &KeyEvent) -> bool {
         return true;
     }
     match &e.key {
-        Key::Character(c) if e.modifiers.ctrl && matches!(c.as_str(), "b" | "k" | "p" | "/" | "1" | "2") => true,
+        Key::Character(c) if e.modifiers.ctrl && matches!(c.as_str(), "b" | "k" | "p" | "/" | "1" | "2" | "3") => true,
         Key::Character(c) if e.modifiers.ctrl && e.modifiers.shift && (c == "[" || c == "{") => {
             true
         }

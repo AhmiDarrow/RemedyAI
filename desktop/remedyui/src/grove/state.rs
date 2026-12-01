@@ -890,6 +890,20 @@ impl Grove {
         ok
     }
 
+    /// A message that did not reach her comes back to the box, above anything
+    /// typed since, so a long note to Remedy is never lost to a hiccup.
+    pub(crate) fn give_back(&self, text: &str) {
+        let back = text.trim();
+        if back.is_empty() {
+            return;
+        }
+        let cur = self.composer_value.get();
+        let next = if cur.trim().is_empty() { back.to_string() } else { format!("{back}\n\n{cur}") };
+        self.composer_value.set(next.clone());
+        self.draft_empty.set(false);
+        self.prefill.set(Some(next));
+    }
+
     pub(crate) fn stop(&self) {
         if let (false, Some(client), sid) = (
             self.local_only,
@@ -897,7 +911,14 @@ impl Grove {
             self.session_id.get(),
         ) {
             if !sid.is_empty() {
-                crate::runtime::abort_session(&client, &sid, |_| {});
+                let (g, wake) = (self.clone(), remedy_ui::reactive::waker().ok());
+                crate::runtime::abort_session(&client, &sid, move |out| {
+                    if let (Err(e), Some(wake)) = (out, wake) {
+                        let _ = wake.post(move || {
+                            g.note.set(format!("Stop did not reach the runtime ({e}). She may still be working: press Stop again."));
+                        });
+                    }
+                });
             }
         }
         if !self.phone {
@@ -951,7 +972,7 @@ impl Grove {
         }
         self.spawn(
             move |c| api::delete_goal(&c, &id),
-            |g, _| g.refresh_board(),
+            |g, out| g.after_board(out),
         );
     }
 
@@ -971,7 +992,7 @@ impl Grove {
         }
         self.spawn(
             move |c| api::patch_goal(&c, &id, &json!({ "title": title })),
-            |g, _| g.refresh_board(),
+            |g, out| g.after_board(out),
         );
     }
 
@@ -987,7 +1008,7 @@ impl Grove {
         let id = id.to_string();
         self.spawn(
             move |c| api::patch_goal(&c, &id, &json!({ "status": "done" })),
-            |g, _| g.refresh_board(),
+            |g, out| g.after_board(out),
         );
     }
 
@@ -997,7 +1018,7 @@ impl Grove {
     }
 
     pub(crate) fn clear_activity(&self) {
-        self.spawn(api::clear_activity, |g, _| g.refresh_board());
+        self.spawn(api::clear_activity, |g, out| g.after_board(out));
     }
 
     pub(crate) fn decide(&self, approve: bool, scope: &str) {
@@ -1773,6 +1794,7 @@ impl Grove {
                         if !job.steer {
                             grove.streaming.set(false);
                         }
+                        grove.give_back(&job.text);
                         grove.release_busy();
                     });
                     return;
@@ -1807,8 +1829,10 @@ impl Grove {
                         return;
                     }
                     Err(e) => {
+                        let text = job.text.clone();
                         let _ = wake.post(move || {
                             grove.attach_error.set(e);
+                            grove.give_back(&text);
                             grove.release_busy();
                         });
                         return;
@@ -1992,6 +2016,15 @@ impl Grove {
     }
 
     /// After an action the owner asked for: say so if it failed, then refresh.
+    /// A board change: say so when it failed (it would otherwise just reappear
+    /// on the refresh), then show the board as the runtime has it.
+    fn after_board<T>(&self, out: Result<T, String>) {
+        if let Err(e) = out {
+            self.note.set(format!("That did not go through ({e}). Try again."));
+        }
+        self.refresh_board();
+    }
+
     fn after_action<T>(&self, out: Result<T, String>) {
         if out.is_err() {
             self.note.set("That did not go through — try again.".into());
@@ -2008,6 +2041,8 @@ impl Grove {
             return;
         }
         let Some(client) = self.client.get() else {
+            // A click must never do nothing silently.
+            self.note.set("Remedy is not connected right now. Try again in a moment.".into());
             return;
         };
         let Ok(waker) = waker() else {

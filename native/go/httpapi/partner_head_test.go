@@ -864,3 +864,37 @@ func TestLeavingDemoMovesDemoConversationsOnly(t *testing.T) {
 		t.Fatalf("only the move away from demo migrates: %+v", g)
 	}
 }
+
+func TestHouseToolsRefuseInWords(t *testing.T) {
+	s := newHeadTestServer(t, &stubRunner{})
+	reg := tools.NewRegistry(tools.AuthorizerFunc(runtimeLocalAuthorizer))
+	if err := RegisterPartnerTools(reg, func() *Server { return s }); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(id, input string) map[string]any {
+		t.Helper()
+		desc, err := reg.Latest(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := reg.Execute(context.Background(), tools.Request{ToolID: id, Version: 1, Input: json.RawMessage(input), CapabilityToken: RuntimeCapabilityToken(desc)})
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		var body map[string]any
+		_ = json.Unmarshal(out.Output, &body)
+		return body
+	}
+	if got := exec("local_model.use", `{"target":"C:/nowhere/missing.gguf"}`); got["ok"] != false {
+		t.Fatalf("a missing model file must be refused: %v", got)
+	}
+	if got := exec("projects.file", `{"target":"no-such-session","project_path":""}`); got["ok"] != false {
+		t.Fatalf("an unknown session must be refused: %v", got)
+	}
+	if got := exec("projects.list", `{}`); got["ok"] != true {
+		t.Fatalf("projects.list: %v", got)
+	}
+	if s := plainToolApprovalSummary("local_model.stop", `{}`, ""); !strings.HasPrefix(s, "Remedy wants to stop the local model") {
+		t.Fatalf("plain approval: %q", s)
+	}
+}

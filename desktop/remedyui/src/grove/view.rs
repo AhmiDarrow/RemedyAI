@@ -1499,7 +1499,7 @@ fn plot_card(ui: &Ui, grove: &Grove, id: &str) -> El {
     .variant("quiet");
     let g = grove.clone();
     let id_x = id.clone();
-    let remove = w::button(ui, "Remove", move || g.remove_goal(&id_x)).variant("quiet");
+    let remove = confirm_button(ui, "Remove", "Sure? Click again", move || g.remove_goal(&id_x));
     let actions = w::row(ui)
         .align(Align::Center)
         .justify(Justify::End)
@@ -1934,4 +1934,21 @@ mod tests {
         }
         crate::settings::forget_current();
     }
+}
+
+/// A destructive button that asks by itself: the first click turns it into
+/// "Sure? Click again" for four seconds, the second one acts.
+fn confirm_button(ui: &Ui, label: &'static str, ask: &'static str, on: impl Fn() + 'static) -> El {
+    let armed = Signal::new(false);
+    let u = ui.clone();
+    w::button(ui, move || if armed.get() { ask.to_string() } else { label.to_string() }, move || {
+        if armed.get() {
+            armed.set(false);
+            on();
+        } else {
+            armed.set(true);
+            let _ = u.after(std::time::Duration::from_secs(4), move || armed.set(false));
+        }
+    })
+    .variant("quiet")
 }
