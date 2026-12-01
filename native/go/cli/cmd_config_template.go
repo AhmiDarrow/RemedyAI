@@ -192,6 +192,10 @@ claimidx_public_ledger = false
 # workspace_search_results = 200
 # terminal_max = 0
 
+# Days of change notifications the event log keeps (0 = all). Only "what
+# changed when"; conversations, memory and settings are never trimmed by it.
+# event_log_days = 7
+
 # Largest request to the local API in MiB (0 = none). File uploads follow it.
 # api_max_body_mb = 128
 

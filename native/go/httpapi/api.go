@@ -541,6 +541,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	bindSearchHost(s.searchHost)
 	s.searchHost.ApplyIfInstalled()
 	s.startSchedulerLoop(ctx)
+	s.startEventLogCompaction(ctx)
 	s.startHearthLoop(ctx)
 	s.startPartnerDispatcher(ctx)
 	httpServer := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 15 * time.Second}

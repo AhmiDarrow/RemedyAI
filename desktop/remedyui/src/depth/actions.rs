@@ -1571,14 +1571,24 @@ fn on_session_sync_event(studio: &Studio, kind: &str, data: &str) {
         studio.active.get().as_deref(),
         studio.streaming.get(),
     );
+    // The event carries the row as it is now: patch that one row. The whole
+    // list is read again only when a chat appeared or went, or the row is new
+    // to this window.
+    let patched = kind != "session_created"
+        && kind != "session_deleted"
+        && serde_json::from_str::<Value>(data)
+            .ok()
+            .and_then(|v| v.get("session").and_then(runtime::parse_session_row))
+            .is_some_and(|row| studio.patch_session(row));
     let seq = pending_sync_push(
         if reload { Some(sid.clone()) } else { None },
         if attach { Some((sid, request_id)) } else { None },
+        !patched,
     );
     let studio = studio.clone();
     let Ok(wake) = waker() else {
-        let (sid, attach) = pending_sync_take();
-        apply_session_sync(&studio, sid, attach);
+        let (sid, attach, list) = pending_sync_take();
+        apply_session_sync(&studio, sid, attach, list);
         return;
     };
     let _ = std::thread::Builder::new()
@@ -1589,8 +1599,8 @@ fn on_session_sync_event(studio: &Studio, kind: &str, data: &str) {
                 if pending_sync_gen() != seq {
                     return;
                 }
-                let (sid, attach) = pending_sync_take();
-                apply_session_sync(&studio, sid, attach);
+                let (sid, attach, list) = pending_sync_take();
+                apply_session_sync(&studio, sid, attach, list);
             });
         });
 }
@@ -1599,10 +1609,16 @@ fn apply_session_sync(
     studio: &Studio,
     reload_sid: Option<String>,
     attach: Option<(String, String)>,
+    list: bool,
 ) {
     let Some(client) = studio.runtime() else {
         return;
     };
+    if !list {
+        // Rows were patched from the events: only the open chat may need work.
+        follow_open_thread(studio, reload_sid, attach);
+        return;
+    }
     let studio = studio.clone();
     let Ok(wake) = waker() else {
         return;
@@ -1613,25 +1629,32 @@ fn apply_session_sync(
                 return;
             };
             studio.apply_live_sessions(list);
-            if let Some((sid, request_id)) = attach {
-                if !studio.streaming.get() && studio.active.get().as_deref() == Some(sid.as_str()) {
-                    studio.streaming.set(true);
-                    studio.depth.remote_busy.set(true);
-                    attach_stream(&studio, &sid, &request_id);
-                    return;
-                }
-            }
-            if let Some(sid) = reload_sid {
-                if !studio.streaming.get() && studio.active.get().as_deref() == Some(sid.as_str()) {
-                    studio.load_messages(&sid);
-                }
-            }
+            follow_open_thread(&studio, reload_sid, attach);
         });
     });
 }
 
-fn pending_sync_push(reload: Option<String>, attach: Option<(String, String)>) -> u64 {
+/// After a sync: attach to a turn another window started in the open chat,
+/// or reload the open chat's messages.
+fn follow_open_thread(studio: &Studio, reload_sid: Option<String>, attach: Option<(String, String)>) {
+    if let Some((sid, request_id)) = attach {
+        if !studio.streaming.get() && studio.active.get().as_deref() == Some(sid.as_str()) {
+            studio.streaming.set(true);
+            studio.depth.remote_busy.set(true);
+            attach_stream(studio, &sid, &request_id);
+            return;
+        }
+    }
+    if let Some(sid) = reload_sid {
+        if !studio.streaming.get() && studio.active.get().as_deref() == Some(sid.as_str()) {
+            studio.load_messages(&sid);
+        }
+    }
+}
+
+fn pending_sync_push(reload: Option<String>, attach: Option<(String, String)>, list: bool) -> u64 {
     let mut slot = pending_sync_reload();
+    slot.list |= list;
     if let Some(sid) = reload {
         slot.reload = Some(sid);
     }
@@ -1641,9 +1664,10 @@ fn pending_sync_push(reload: Option<String>, attach: Option<(String, String)>) -
     pending_sync_counter().fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
 }
 
-fn pending_sync_take() -> (Option<String>, Option<(String, String)>) {
+fn pending_sync_take() -> (Option<String>, Option<(String, String)>, bool) {
     let mut slot = pending_sync_reload();
-    (slot.reload.take(), slot.attach.take())
+    let list = std::mem::take(&mut slot.list);
+    (slot.reload.take(), slot.attach.take(), list)
 }
 
 fn pending_sync_gen() -> u64 {
@@ -1658,12 +1682,14 @@ fn pending_sync_counter() -> &'static std::sync::atomic::AtomicU64 {
 struct PendingSync {
     reload: Option<String>,
     attach: Option<(String, String)>,
+    /// Some event in this batch needs the whole list read again.
+    list: bool,
 }
 
 fn pending_sync_reload() -> std::sync::MutexGuard<'static, PendingSync> {
     static RELOAD: std::sync::OnceLock<std::sync::Mutex<PendingSync>> = std::sync::OnceLock::new();
     RELOAD
-        .get_or_init(|| std::sync::Mutex::new(PendingSync { reload: None, attach: None }))
+        .get_or_init(|| std::sync::Mutex::new(PendingSync { reload: None, attach: None, list: false }))
         .lock()
         .unwrap_or_else(|e| e.into_inner())
 }
@@ -3985,15 +4011,17 @@ mod tests {
 
     #[test]
     fn session_sync_pending_batches_a_reload() {
-        let first = pending_sync_push(None, None);
-        let second = pending_sync_push(Some("s1".into()), Some(("s1".into(), "req-9".into())));
+        let first = pending_sync_push(None, None, true);
+        let second = pending_sync_push(Some("s1".into()), Some(("s1".into(), "req-9".into())), false);
         assert!(second > first);
-        let (reload, attach) = pending_sync_take();
+        let (reload, attach, list) = pending_sync_take();
         assert_eq!(reload.as_deref(), Some("s1"));
         assert_eq!(attach, Some(("s1".into(), "req-9".into())));
-        let (reload, attach) = pending_sync_take();
+        assert!(list, "one event in the batch needed the whole list");
+        let (reload, attach, list) = pending_sync_take();
         assert!(reload.is_none());
         assert!(attach.is_none());
+        assert!(!list);
     }
 
     #[test]

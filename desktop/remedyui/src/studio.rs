@@ -769,6 +769,23 @@ impl Studio {
     }
 
     /// Apply a sidecar session list and drop any active id the sidecar does not have.
+    /// Replace one row with the runtime's current copy. False when this window
+    /// does not have the row (the caller then reads the whole list) or the chat
+    /// is being deleted here.
+    pub fn patch_session(&self, row: Session) -> bool {
+        if self.pending_deletes.get().iter().any(|id| id == &row.id) {
+            return true;
+        }
+        let mut found = false;
+        self.sessions.update(|list| {
+            if let Some(s) = list.iter_mut().find(|s| s.id == row.id) {
+                *s = row.clone();
+                found = true;
+            }
+        });
+        found
+    }
+
     pub fn apply_live_sessions(&self, list: Vec<Session>) {
         let pending = self.pending_deletes.get();
         let list: Vec<Session> = list

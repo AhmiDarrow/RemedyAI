@@ -193,7 +193,10 @@ export default function App() {
     rename,
     forget: forgetSession,
     refresh: refreshSessions,
+    patchSession,
   } = useSessions(initialSession)
+  const patchSessionRef = useRef(patchSession)
+  patchSessionRef.current = patchSession
   // WebUI is also the browser's entry point into the shared session store.
   // Keep the separate Studio-only list in the legacy native shell.
   const studioSessions = useMemo(
@@ -822,10 +825,14 @@ export default function App() {
     let unsub: (() => void) | undefined
     let cancelled = false
     let debounce: ReturnType<typeof setTimeout> | null = null
-    const scheduleRefresh = (sessionId?: string) => {
+    // A batch needs the whole list only when some event could not be patched in place.
+    let listNeeded = false
+    const scheduleRefresh = (sessionId?: string, needList = true) => {
+      listNeeded = listNeeded || needList
       if (debounce) clearTimeout(debounce)
       debounce = setTimeout(() => {
-        void refreshSessionsRef.current()
+        if (listNeeded) void refreshSessionsRef.current()
+        listNeeded = false
         // load() takes { force }, not session id — force-refresh active thread only
         // when we are not streaming that thread (messenger inbound mid-desktop turn).
         if (
@@ -883,7 +890,10 @@ export default function App() {
             || ev.type === 'turn_finished'
             || ev.type === 'message_reaction'
           ) {
-            scheduleRefresh(ev.session_id)
+            // The event carries the row as it is now: patch it, list only when new.
+            const row = ev.session
+            const patched = ev.type !== 'session_created' && row != null && patchSessionRef.current(row)
+            scheduleRefresh(ev.session_id, !patched)
           }
         },
       })

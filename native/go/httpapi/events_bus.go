@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -209,4 +211,42 @@ func eventToMap(ev events.Event) map[string]any {
 		}
 	}
 	return m
+}
+
+// eventLogDays is event_log_days: how many days of change notifications the
+// event log keeps (default 7; 0 keeps them all). The log says what changed and
+// when; the conversations, memory and settings themselves live elsewhere and
+// are never touched by this.
+func eventLogDays(cfg ConfigMap) int {
+	return max(0, cfgInt(cfg, "event_log_days", 7))
+}
+
+// startEventLogCompaction trims the log at start and then once a day, so it
+// and the runtime's memory stop growing for as long as the PC runs.
+func (s *Server) startEventLogCompaction(ctx context.Context) {
+	compact := func() {
+		days := eventLogDays(LoadConfig(s.homeDir))
+		bus := s.eventBus()
+		if days == 0 || bus == nil {
+			return
+		}
+		if n, err := bus.Compact(time.Now().Add(-time.Duration(days) * 24 * time.Hour)); err != nil {
+			log.Printf("event log: compaction failed: %v", err)
+		} else if n > 0 {
+			log.Printf("event log: dropped %d notifications older than %d days", n, days)
+		}
+	}
+	go func() {
+		compact()
+		t := time.NewTicker(24 * time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				compact()
+			}
+		}
+	}()
 }

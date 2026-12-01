@@ -51,6 +51,17 @@ export function useSessions(initialId: string | null = null) {
   /** Avoid a full GET /settings on every New Session once we know project_path. */
   const projectPathCache = useRef<string | undefined | null>(null)
   const deletedIds = useRef<Set<string>>(new Set())
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
+
+  /** Replace one row with the runtime's copy from a sync event. False when this
+   * page does not have the row (the caller then reloads the list). */
+  const patchSession = useCallback((row: ChatSession): boolean => {
+    if (deletedIds.current.has(row.id)) return true
+    if (!sessionsRef.current.some((s) => s.id === row.id)) return false
+    setSessions((prev) => prev.map((s) => (s.id === row.id ? { ...s, ...row } : s)))
+    return true
+  }, [])
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -111,6 +122,7 @@ export function useSessions(initialId: string | null = null) {
 
   return {
     sessions,
+    patchSession,
     activeId,
     setActiveId,
     loading,

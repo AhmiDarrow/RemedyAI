@@ -69,6 +69,7 @@ var settableKeys = map[string]struct{}{
 	"connect_iroh_relay_url": {}, "connect_iroh_punch": {}, "advanced": {},
 	"connect_rdv_brokers": {}, "connect_stun_servers": {},
 	"workspace_list_max": {}, "workspace_search_results": {}, "terminal_max": {},
+	"event_log_days": {},
 }
 
 var knownMessengers = map[string]struct{}{

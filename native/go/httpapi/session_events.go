@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,15 +14,18 @@ import (
 // SessionEvent matches Python interfaces.session_events.SessionEvent.to_dict.
 // All keys are always present (nulls encoded as JSON null).
 type SessionEvent struct {
-	Type           string  `json:"type"`
-	SessionID      string  `json:"session_id"`
-	OriginChannel  *string `json:"origin_channel"`
-	MessageID      *string `json:"message_id"`
-	RequestID      *string `json:"request_id"`
-	Title          *string `json:"title"`
-	MessageCount   *int    `json:"message_count"`
-	Role           *string `json:"role"`
-	TS             float64 `json:"ts"`
+	Type          string  `json:"type"`
+	SessionID     string  `json:"session_id"`
+	OriginChannel *string `json:"origin_channel"`
+	MessageID     *string `json:"message_id"`
+	RequestID     *string `json:"request_id"`
+	Title         *string `json:"title"`
+	MessageCount  *int    `json:"message_count"`
+	Role          *string `json:"role"`
+	TS            float64 `json:"ts"`
+	// Session is the row as it is now (filing, project, liveness), so a client
+	// patches that one row instead of reloading its whole list.
+	Session *ChatSession `json:"session,omitempty"`
 }
 
 const sessionEventQueueSize = 256
@@ -95,6 +99,16 @@ func (h *sessionEventHub) publish(ev SessionEvent) {
 func (s *Server) publishSessionEvent(ev SessionEvent) {
 	if s == nil || s.events == nil {
 		return
+	}
+	if ev.Session == nil && ev.SessionID != "" && ev.Type != "session_deleted" && s.sessions != nil &&
+		!strings.HasPrefix(ev.SessionID, "hive_") {
+		if sess, ok, err := s.sessions.Get(ev.SessionID); err == nil && ok {
+			if meta, err := s.sessions.Meta(ev.SessionID); err == nil {
+				applyMeta(&sess, meta)
+			}
+			s.decorateLiveness(&sess)
+			ev.Session = &sess
+		}
 	}
 	s.events.publish(ev)
 	if s.eventBus() == nil {

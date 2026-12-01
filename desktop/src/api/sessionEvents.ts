@@ -17,6 +17,8 @@ function eventsUrl(): string {
 }
 
 export type SessionSyncEvent = {
+  /** The session row as it is now, for patching in place (absent from older runtimes). */
+  session?: import('../types').ChatSession | null
   type: string
   session_id?: string
   origin_channel?: string | null

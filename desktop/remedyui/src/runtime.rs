@@ -654,6 +654,11 @@ pub fn list_sessions(
         .ok();
 }
 
+/// One session row from an event (`session` in a sync event), shaped like a list row.
+pub fn parse_session_row(v: &serde_json::Value) -> Option<Session> {
+    parse_sessions(&serde_json::json!({ "sessions": [v] })).into_iter().next()
+}
+
 fn parse_sessions(v: &serde_json::Value) -> Vec<Session> {
     let arr = v
         .get("sessions")
