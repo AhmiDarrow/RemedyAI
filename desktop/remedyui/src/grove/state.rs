@@ -892,7 +892,22 @@ impl Grove {
 
     /// A message that did not reach her comes back to the box, above anything
     /// typed since, so a long note to Remedy is never lost to a hiccup.
-    pub(crate) fn give_back(&self, text: &str) {
+    pub(crate) fn give_back(&self, text: &str, files: Vec<Attachment>) {
+        // It never reached her: take back its "sent" bubble, and the files too.
+        self.messages.update(|list| {
+            if let Some(i) = list.iter().rposition(|m| m.role == "user" && m.content == text) {
+                list.remove(i);
+            }
+        });
+        if !files.is_empty() {
+            self.attachments.update(|have| {
+                for f in files {
+                    if !have.contains(&f) {
+                        have.push(f);
+                    }
+                }
+            });
+        }
         let back = text.trim();
         if back.is_empty() {
             return;
@@ -1794,7 +1809,7 @@ impl Grove {
                         if !job.steer {
                             grove.streaming.set(false);
                         }
-                        grove.give_back(&job.text);
+                        grove.give_back(&job.text, job.attachments.clone());
                         grove.release_busy();
                     });
                     return;
@@ -1829,10 +1844,10 @@ impl Grove {
                         return;
                     }
                     Err(e) => {
-                        let text = job.text.clone();
+                        let (text, files) = (job.text.clone(), job.attachments.clone());
                         let _ = wake.post(move || {
                             grove.attach_error.set(e);
-                            grove.give_back(&text);
+                            grove.give_back(&text, files);
                             grove.release_busy();
                         });
                         return;

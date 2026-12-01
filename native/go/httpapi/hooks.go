@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -23,8 +22,8 @@ import (
 //	run = "gofmt -w \"$REMEDY_TOOL_PATH\""
 //	timeout_s = 60                # optional, default 60
 //
-// A hook runs through the runtime's own authorized process path (shell.exec),
-// in the project folder, with the call in its environment: REMEDY_HOOK_EVENT,
+// A hook runs through the same command tool as Remedy's own commands (bash:
+// the host shell, Git Bash on Windows when installed), in the project folder, with the call in its environment: REMEDY_HOOK_EVENT,
 // REMEDY_TOOL, REMEDY_TOOL_PATH (the call's "path", when it has one),
 // REMEDY_PROJECT, REMEDY_SESSION, and REMEDY_TOOL_INPUT_FILE /
 // REMEDY_TOOL_OUTPUT_FILE (after_tool): private temp files holding the call's
@@ -134,13 +133,11 @@ func (t *hookedTools) Execute(ctx context.Context, call cognition.ToolCall) cogn
 // run starts one hook through shell.exec and returns its exit code and output.
 // A hook that cannot start reports -1 with the reason.
 func (t *hookedTools) run(ctx context.Context, h ownerHook, call cognition.ToolCall, output []byte) (int, string) {
-	desc, err := t.registry.Latest("shell.exec")
+	// The command line goes to the host shell as written: quoting and $VARS
+	// behave as in Remedy's own commands on every OS.
+	desc, err := t.registry.Latest("bash")
 	if err != nil {
-		return -1, "hooks need shell.exec: " + err.Error()
-	}
-	argv := []string{"/bin/sh", "-c", h.Run}
-	if runtime.GOOS == "windows" {
-		argv = []string{"cmd.exe", "/d", "/s", "/c", h.Run}
+		return -1, "hooks need the command tool: " + err.Error()
 	}
 	env := map[string]string{
 		"REMEDY_HOOK_EVENT": h.Event,
@@ -180,7 +177,7 @@ func (t *hookedTools) run(ctx context.Context, h ownerHook, call cognition.ToolC
 			env["REMEDY_TOOL_PATH"] = p
 		}
 	}
-	body := map[string]any{"argv": argv, "env": env, "timeout_ms": int(h.Timeout / time.Millisecond)}
+	body := map[string]any{"command": h.Run, "env": env, "timeout_ms": int(h.Timeout / time.Millisecond)}
 	if t.project != "" {
 		body["cwd"] = t.project
 	}

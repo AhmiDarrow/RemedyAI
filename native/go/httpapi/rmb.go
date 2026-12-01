@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -55,17 +56,36 @@ func (s *Server) startRmbForTurn(ctx context.Context) error {
 	state := mergeRmbState(loadRmbJSON(home))
 	host := firstNonEmpty(anyString(state["host"]), rmbDefaultHost)
 	port := anyInt(state["port"], rmbDefaultPort)
-	if rmbPortOpen(host, port) {
-		return nil
+	base := firstNonEmpty(anyString(state["base_url"]), fmt.Sprintf("http://%s:%d/v1", host, port))
+	if !rmbPortOpen(host, port) {
+		out, err := s.rmb.Start(ctx, home)
+		if err != nil {
+			return fmt.Errorf("could not start the local model: %w", err)
+		}
+		if !anyBoolDef(out["ok"], false) {
+			return fmt.Errorf("could not start the local model: %s", firstNonEmpty(anyString(out["error"]), "unknown reason"))
+		}
 	}
-	out, err := s.rmb.Start(ctx, home)
-	if err != nil {
-		return fmt.Errorf("could not start the local model: %w", err)
+	// The port opens before the model is loaded (llama-server answers 503
+	// meanwhile), and a load another turn started may still be running: wait
+	// until the host says ready, or until the turn is stopped.
+	deadline := time.Now().Add(rmbStartWait)
+	for {
+		if ready, _ := rmbHealthOK(base); ready {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the local model did not finish loading in %.0f minutes", rmbStartWait.Minutes())
+		}
+		if !rmbPortOpen(host, port) {
+			return errors.New("the local model stopped while loading; see Local models for why")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(nativeVisionPoll):
+		}
 	}
-	if !anyBoolDef(out["ok"], false) {
-		return fmt.Errorf("could not start the local model: %s", firstNonEmpty(anyString(out["error"]), "unknown reason"))
-	}
-	return nil
 }
 
 func rmbHome(homeDir string) string {

@@ -274,7 +274,9 @@ export function useChatSendFlow(opts: {
         setActiveId(importSid)
         setOpenTabs((prev) => new Set([...prev, importSid]))
       }
-      return result
+      // The chat this command ran in, so a custom command's prompt goes to the
+      // same chat (activeId in this closure is still the value before create()).
+      return { ...result, ran_in_session: sid }
     },
     [
       runCommand,
@@ -315,7 +317,8 @@ export function useChatSendFlow(opts: {
         const result = await handleCommand(text)
         const prompt = typeof result?.prompt === 'string' ? result.prompt : ''
         if (result?.action === 'send_prompt' && prompt.trim()) {
-          await handleSend(prompt, undefined, opts, true)
+          const ranIn = typeof result.ran_in_session === 'string' ? result.ran_in_session : undefined
+          await handleSend(prompt, undefined, { ...opts, sessionId: opts?.sessionId ?? ranIn }, true)
         }
       } else {
         // Prefer an explicit session (Grove ensureGoal/Home) over the render

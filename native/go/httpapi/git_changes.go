@@ -141,7 +141,31 @@ func (s *Server) handleGitDiff(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "This folder is not a git repository."})
 		return
 	}
-	top = strings.TrimSpace(top)
+	top = filepath.Clean(strings.TrimSpace(top))
+	// Only a file git lists as changed is diffed: that is all the Changes view
+	// asks for, and it keeps every other path (a drive-rooted or drive-relative
+	// Windows path, a file outside the repository) out of reach.
+	if !pathUnder(filepath.Join(top, rel), top) || filepath.VolumeName(rel) != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "path must be a file inside the project"})
+		return
+	}
+	status, err := s.runGit(ctx, top, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"path": rel, "diff": "", "error": err.Error()})
+		return
+	}
+	_, changes := parseGitStatus(status)
+	listed := false
+	for _, c := range changes {
+		if filepath.ToSlash(c.Path) == filepath.ToSlash(rel) {
+			listed = true
+			break
+		}
+	}
+	if !listed {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "that file has no changes git knows about"})
+		return
+	}
 	diff, err := s.runGit(ctx, top, "diff", "HEAD", "--no-color", "--", rel)
 	if err != nil && diff == "" {
 		// No HEAD yet (a fresh repository): compare against the index instead.

@@ -80,6 +80,10 @@ func (s *Server) handleCustomizeNew(w http.ResponseWriter, r *http.Request) {
 	project := s.sessionProjectPath(req.SessionID)
 	base := home
 	if req.Scope == "project" {
+		if _, err := existingDir(project); project != "" && err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "This chat's project folder is missing (moved or deleted), so nothing was created there."})
+			return
+		}
 		if project == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "This chat has no project folder; pick “for every project” or open a chat in a project."})
 			return

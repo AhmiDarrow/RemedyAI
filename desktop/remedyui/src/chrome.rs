@@ -1065,8 +1065,10 @@ impl Chrome {
                     // the shell column's bubble handler never sees Escape.
                     // Handle it here in capture so Settings always closes.
                     true
-                } else if studio.streaming.get() {
+                } else if studio.streaming.get() && !field_focused(ui) {
                     // Nothing else to close: Esc stops the reply, as in other chat apps.
+                    // A focused field (the composer's popups, a rename) gets Esc first;
+                    // the composer stops the reply itself when it has no popup open.
                     studio.stop();
                     true
                 } else {

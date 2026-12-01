@@ -410,8 +410,12 @@ impl Studio {
                 ..Session::fresh("", "")
             });
         });
+        if let Some(old) = self.active.get() {
+            crate::depth::drafts::stash(self, &old);
+        }
         self.active.set(Some(sid.clone()));
         self.messages.set(Vec::new());
+        crate::depth::drafts::restore(self, &sid);
         crate::depth::focus_session(self, &sid);
     }
 
@@ -442,8 +446,14 @@ impl Studio {
                             list.insert(0, s.clone());
                         }
                     });
+                    // The chat you leave keeps its draft; the new one starts empty.
+                    // A held send already left the composer, so nothing is lost.
+                    if let Some(old) = studio.active.get() {
+                        crate::depth::drafts::stash(&studio, &old);
+                    }
                     studio.active.set(Some(s.id.clone()));
                     studio.messages.set(Vec::new());
+                    crate::depth::drafts::restore(&studio, &s.id);
                     crate::depth::focus_session(&studio, &s.id);
                     studio.depth.creating_session.set(false);
                     crate::depth::on_session_created(&studio, &s.id);

@@ -226,6 +226,10 @@ pub struct Settings {
     /// Live Hugging Face download line, and whether the progress poll runs.
     pub hf_progress: Signal<String>,
     pub hf_polling: Signal<bool>,
+    /// Which progress poll is current: a new one makes older chains stop.
+    pub hf_poll_gen: Signal<u64>,
+    /// A loading-status look is already scheduled.
+    pub rmb_follow_pending: Signal<bool>,
     pub hf_query: Signal<String>,
     pub hf_hits: Signal<Value>,
     pub rmb_catalog: Signal<Value>,
@@ -365,6 +369,8 @@ impl Settings {
             rmb_path: Signal::new(String::new()),
             hf_progress: Signal::new(String::new()),
             hf_polling: Signal::new(false),
+            hf_poll_gen: Signal::new(0),
+            rmb_follow_pending: Signal::new(false),
             hf_query: Signal::new(String::new()),
             hf_hits: Signal::new(json!([])),
             rmb_catalog: Signal::new(Value::Null),

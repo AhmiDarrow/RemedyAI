@@ -119,9 +119,10 @@ func cursorRuleFiles(root string) []ruleFile {
 
 // stripFrontMatter drops a leading "---" YAML block (Cursor .mdc metadata).
 func stripFrontMatter(text string) string {
-	t := strings.TrimPrefix(text, string(rune(0xFEFF)))
+	// Windows editors save CRLF: normalise first, or the header leaks into the prompt.
+	t := strings.TrimPrefix(strings.ReplaceAll(text, "\r\n", "\n"), string(rune(0xFEFF)))
 	if !strings.HasPrefix(t, "---\n") {
-		return text
+		return t
 	}
 	if end := strings.Index(t[4:], "\n---"); end >= 0 {
 		rest := t[4+end+4:]

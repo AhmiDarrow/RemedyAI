@@ -338,6 +338,7 @@ $verifiedHash = {verified_hash}
 $parentPid = {pid}
 $lock = Join-Path $env:TEMP 'RemedyDesktop-Update.lock'
 $code = 0
+$installedOk = $false
 $launch = Join-Path $priorDir 'Remedy Desktop.exe'
 $failNote = Join-Path $env:TEMP '{fail_note}'
 function Log($m) {{
@@ -399,13 +400,17 @@ try {{
     throw "Installed Remedy Desktop version is $installed, expected $expectedVersion."
   }}
   Remove-Item -LiteralPath $failNote -Force -ErrorAction SilentlyContinue
+  $installedOk = $true
   Start-Process -FilePath $launch -ErrorAction Stop
 }} catch {{
   Log ("ERROR: " + $_.Exception.Message)
   $code = 1
   # Never leave the owner without Remedy: say why on the next start, and bring back
-  # whatever version is installed once the old window is gone.
-  try {{ Set-Content -LiteralPath $failNote -Value $_.Exception.Message -Encoding UTF8 }} catch {{}}
+  # whatever version is installed once the old window is gone. When the update did
+  # install and only the first launch failed, there is no failure to report.
+  if (-not $installedOk) {{
+    try {{ Set-Content -LiteralPath $failNote -Value $_.Exception.Message -Encoding UTF8 }} catch {{}}
+  }}
   if (-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $launch -PathType Leaf)) {{
     try {{ Start-Process -FilePath $launch }} catch {{ Log ("relaunch failed: " + $_.Exception.Message) }}
   }}

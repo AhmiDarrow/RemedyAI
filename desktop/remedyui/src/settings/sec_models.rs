@@ -572,11 +572,11 @@ fn start_pull(ui: &Ui, s: Settings, body: Value) {
             s.hf_progress.set("Starting download…".into());
         }
     });
-    // shortcut: the poll starts at once instead of after the POST answers; a refused pull ends it on the first tick.
-    if !s.hf_polling.get() {
-        s.hf_polling.set(true);
-        hf_tick(u, s);
-    }
+    // The poll starts at once instead of after the POST answers; a refused pull
+    // ends it on the first tick. A new chain replaces any older one.
+    s.hf_polling.set(true);
+    s.hf_poll_gen.update(|g| *g += 1);
+    hf_tick(u, s, s.hf_poll_gen.get());
 }
 
 /// On opening the section, pick up a download that is already running.
@@ -585,14 +585,15 @@ fn resume_hf_poll(ui: &Ui, s: Settings) {
         return;
     }
     s.hf_polling.set(true);
-    hf_tick(ui.clone(), s);
+    s.hf_poll_gen.update(|g| *g += 1);
+    hf_tick(ui.clone(), s, s.hf_poll_gen.get());
 }
 
-fn hf_tick(ui: Ui, s: Settings) {
+fn hf_tick(ui: Ui, s: Settings, chain: u64) {
     let u = ui.clone();
     let _ = ui.after(std::time::Duration::from_millis(1500), move || {
-        if !s.hf_polling.get() {
-            return;
+        if !s.hf_polling.get() || s.hf_poll_gen.get() != chain {
+            return; // stopped, or a newer poll took over
         }
         super::http::request(s, "GET", "rmb/hf/progress".into(), None, move |out| {
             let p = match out {
@@ -612,7 +613,7 @@ fn hf_tick(ui: Ui, s: Settings) {
                 }
             }
         });
-        hf_tick(u, s);
+        hf_tick(u, s, chain);
     });
 }
 
@@ -651,8 +652,13 @@ fn follow_rmb_loading(ui: &Ui, s: Settings) {
     Effect::new(move || {
         let v = s.rmb.get();
         let busy = ["starting", "loading"].iter().any(|k| v.get(*k).and_then(Value::as_bool).unwrap_or(false));
-        if busy && !s.preview {
-            let _ = u.after(std::time::Duration::from_secs(2), move || refresh_rmb_status(s));
+        // One look at a time, however often the status changes meanwhile.
+        if busy && !s.preview && !s.rmb_follow_pending.get_untracked().unwrap_or(false) {
+            s.rmb_follow_pending.set(true);
+            let _ = u.after(std::time::Duration::from_secs(2), move || {
+                s.rmb_follow_pending.set(false);
+                refresh_rmb_status(s);
+            });
         }
     });
 }
@@ -682,13 +688,22 @@ fn rmb_call(s: Settings, path: &str, body: Value, ok: &str) {
 }
 
 fn rmb_engine(ui: &Ui, s: Settings) -> El {
-    let profile_now = bits::str_of(&s.rmb.get(), "profile");
-    let profile = Signal::new(if profile_now.is_empty() { "autofit".into() } else { profile_now });
+    let profile = Signal::new(rmb_profile(&s.rmb.get()));
     let thinking = Signal::new(rmb_thinking(&s.rmb.get()));
+    // Follow the host's value only while the owner has not changed it here: a
+    // status refresh must never undo an unsaved choice.
+    let mut last_server = (profile.get(), thinking.get());
     Effect::new(move || {
-        thinking.set_if_changed(rmb_thinking(&s.rmb.get()));
+        let v = s.rmb.get();
+        let now = (rmb_profile(&v), rmb_thinking(&v));
+        if profile.get() == last_server.0 {
+            profile.set_if_changed(now.0.clone());
+        }
+        if thinking.get() == last_server.1 {
+            thinking.set_if_changed(now.1.clone());
+        }
+        last_server = now;
     });
-    let (profile0, thinking0) = (profile.get(), thinking.get());
     let mut col = form::stack(ui)
         .child(form::hint(ui, "Change what you need, then Apply once. Only changed settings are sent; the host restarts if it must."))
         .child(bits::choice(
@@ -706,11 +721,14 @@ fn rmb_engine(ui: &Ui, s: Settings) -> El {
         reads.push(read);
     }
     let apply = move || {
+        // "Changed" means different from what the host has now, not from what
+        // it had when this opened: an earlier Apply moved that.
+        let server = s.rmb.get();
         let mut patch = json!({});
-        if profile.get() != profile0 {
+        if profile.get() != rmb_profile(&server) {
             patch["profile"] = json!(profile.get());
         }
-        if thinking.get() != thinking0 {
+        if thinking.get() != rmb_thinking(&server) {
             patch["thinking"] = json!(thinking.get());
         }
         for read in &reads {
@@ -936,6 +954,11 @@ fn rmb_status(v: &Value) -> String {
     line
 }
 
+fn rmb_profile(v: &Value) -> String {
+    let p = bits::str_of(v, "profile");
+    if p.is_empty() { "autofit".into() } else { p }
+}
+
 fn rmb_thinking(v: &Value) -> String {
     let raw = v.get("engine").and_then(|e| e.get("thinking")).and_then(|t| t.as_str()).unwrap_or("on");
     if raw == "off" { "off".into() } else { "on".into() }
@@ -1001,18 +1024,18 @@ type KnobRead = Box<dyn Fn() -> Option<(&'static str, Value)>>;
 /// A knob's control, and a reader that yields its value only once changed.
 fn knob_row(ui: &Ui, s: Settings, knob: Knob) -> (El, KnobRead) {
     let key = knob.key;
+    // Each reader compares with the host's value at Apply time, so a second
+    // Apply after changing a knob back still sends it.
     if knob.kind == "bool" {
-        let start = engine_bool(&s.rmb.get(), key);
-        let on = Signal::new(start);
-        let read: KnobRead = Box::new(move || (on.get() != start).then(|| (key, json!(on.get()))));
+        let on = Signal::new(engine_bool(&s.rmb.get(), key));
+        let read: KnobRead = Box::new(move || (on.get() != engine_bool(&s.rmb.get(), key)).then(|| (key, json!(on.get()))));
         return (form::toggle(ui, knob.label, "", on), read);
     }
-    let start_text = engine_text(&s.rmb.get(), key);
     if knob.kind == "text" || logic::knob_wants_field(&knob) {
-        let text = Signal::new(start_text.clone());
+        let text = Signal::new(engine_text(&s.rmb.get(), key));
         let read: KnobRead = Box::new(move || {
             let now = text.get();
-            if now.trim() == start_text.trim() {
+            if now.trim() == engine_text(&s.rmb.get(), key).trim() {
                 return None;
             }
             if knob.kind == "text" {
@@ -1023,11 +1046,11 @@ fn knob_row(ui: &Ui, s: Settings, knob: Knob) -> (El, KnobRead) {
         });
         return (bits::field(ui, knob.label, text, ""), read);
     }
-    let start = engine_num(&s.rmb.get(), key, knob.min);
-    let value = Signal::new(start);
+    let value = Signal::new(engine_num(&s.rmb.get(), key, knob.min));
     let read: KnobRead = Box::new(move || {
         let n = logic::clamp_knob(&knob, value.get());
-        (n != logic::clamp_knob(&knob, start)).then(|| (key, if knob.kind == "int" { json!(n as i64) } else { json!(n) }))
+        let server = logic::clamp_knob(&knob, engine_num(&s.rmb.get(), key, knob.min));
+        (n != server).then(|| (key, if knob.kind == "int" { json!(n as i64) } else { json!(n) }))
     });
     let el = form::stack(ui)
         .child(w::text(ui, move || {

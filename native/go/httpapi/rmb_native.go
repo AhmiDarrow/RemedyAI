@@ -42,22 +42,22 @@ func (c *nativeRmbController) Start(ctx context.Context, homeDir string) (map[st
 			// The request went away; the model keeps loading and status shows it.
 			return map[string]any{"ok": true, "starting": true, "base_url": base, "pid": int(proc.PID)}, nil
 		}
+		// Checked under the lock: Stop may close this process's handle at any time.
 		c.mu.Lock()
-		current := c.proc == proc
-		c.mu.Unlock()
-		if !current {
+		if c.proc != proc {
+			c.mu.Unlock()
 			return map[string]any{"ok": false, "stopped": true, "error": "Stopped before the model finished loading."}, nil
 		}
-		if code, exited := proc.Exited(); exited {
-			c.mu.Lock()
-			if c.proc == proc {
-				_ = proc.Kill()
-				c.proc = nil
-				state := mergeRmbState(loadRmbJSON(home))
-				delete(state, "pid")
-				_ = saveRmbJSON(home, state)
-			}
-			c.mu.Unlock()
+		code, exited := proc.Exited()
+		if exited {
+			_ = proc.Kill() // releases the handle of the process that ended
+			c.proc = nil
+			state := mergeRmbState(loadRmbJSON(home))
+			delete(state, "pid")
+			_ = saveRmbJSON(home, state)
+		}
+		c.mu.Unlock()
+		if exited {
 			return map[string]any{"ok": false,
 				"error": fmt.Sprintf("llama-server stopped while loading (exit code %d). The model may not fit in memory.", code)}, nil
 		}
@@ -83,6 +83,9 @@ func (c *nativeRmbController) spawnLocked(ctx context.Context, home string) (*vi
 		if _, exited := c.proc.Exited(); !exited {
 			return nil, base, map[string]any{"ok": true, "already_running": true, "starting": true, "base_url": base, "pid": int(c.proc.PID)}
 		}
+		// It ended on its own: release its handle before starting another.
+		_ = c.proc.Kill()
+		c.proc = nil
 	}
 	if rmbPortOpen(host, port) {
 		if ready, loading := rmbHealthOK(base); ready || loading {

@@ -271,7 +271,11 @@ func (b *Bus) Replay(from uint64, limit int) []Event {
 	// Sequences are consecutive, so the start is an index, not a scan.
 	start := 0
 	if first := b.events[0].Sequence; from > first {
-		start = int(from - first)
+		d := from - first
+		if d >= uint64(len(b.events)) {
+			return result // past the newest event (and no int overflow for a huge from)
+		}
+		start = int(d)
 	}
 	for i := start; i < len(b.events) && len(result) < limit; i++ {
 		result = append(result, clone(b.events[i]))
@@ -290,7 +294,12 @@ func (b *Bus) Compact(before time.Time) (dropped int, err error) {
 	for cut < len(b.events) && b.events[cut].At.Before(before) {
 		cut++
 	}
-	if cut == 0 || b.path == "" {
+	// The newest event always stays: it carries the sequence number forward,
+	// so a restart after a quiet week does not number from 1 again.
+	if cut == len(b.events) {
+		cut--
+	}
+	if cut <= 0 || b.path == "" {
 		return 0, nil
 	}
 	keep := b.events[cut:]

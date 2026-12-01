@@ -3,6 +3,7 @@ package httpapi
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -103,20 +104,27 @@ func firstLineOf(s string) string {
 	return ""
 }
 
-// expandCustomCommand fills $ARGUMENTS and $1..$9 from what followed the name.
+// commandPlaceholder matches $ARGUMENTS and $1..$9 in a command's own text.
+var commandPlaceholder = regexp.MustCompile(`\$(ARGUMENTS|[1-9])`)
+
+// expandCustomCommand fills $ARGUMENTS and $1..$9 from what followed the name,
+// in one pass over the command's text: what the owner typed is never scanned
+// again, so "$5" in their words stays "$5".
 func expandCustomCommand(body, args string) string {
 	args = strings.TrimSpace(args)
 	fields := strings.Fields(args)
-	out := strings.ReplaceAll(body, "$ARGUMENTS", args)
-	for i := 9; i >= 1; i-- { // $10 does not exist; go high to low so $1 never eats $1x
-		v := ""
-		if i <= len(fields) {
-			v = fields[i-1]
+	out := commandPlaceholder.ReplaceAllStringFunc(body, func(m string) string {
+		if m == "$ARGUMENTS" {
+			return args
 		}
-		out = strings.ReplaceAll(out, "$"+strconv.Itoa(i), v)
-	}
+		i, _ := strconv.Atoi(m[1:])
+		if i <= len(fields) {
+			return fields[i-1]
+		}
+		return ""
+	})
 	// A command that never says where its input goes still gets it.
-	if args != "" && !strings.Contains(body, "$ARGUMENTS") && !strings.Contains(body, "$1") {
+	if args != "" && !commandPlaceholder.MatchString(body) {
 		out = strings.TrimRight(out, "\n") + "\n\n" + args
 	}
 	return out

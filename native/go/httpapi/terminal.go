@@ -252,10 +252,32 @@ type conptyProc struct {
 	handle     uint64
 	returnCode *int
 	mu         sync.Mutex
+	// closed stops new calls; users counts write/resize/poll calls in flight,
+	// and Kill waits for them before the core frees the session the handle
+	// points at (a resize during a close used to touch freed memory).
+	closed bool
+	users  sync.WaitGroup
+}
+
+// use returns the live handle for a short call, or false once the terminal is
+// closing. The caller must call p.users.Done when its call returns.
+func (p *conptyProc) use() (uint64, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed || p.handle == 0 {
+		return 0, false
+	}
+	p.users.Add(1)
+	return p.handle, true
 }
 
 func (p *conptyProc) Write(data []byte) error {
-	_, err := core.ConptyWrite(p.handle, data)
+	h, ok := p.use()
+	if !ok {
+		return errors.New("terminal has exited")
+	}
+	defer p.users.Done()
+	_, err := core.ConptyWrite(h, data)
 	return err
 }
 
@@ -265,41 +287,62 @@ func (p *conptyProc) ReadSync(n int) ([]byte, error) {
 
 func (p *conptyProc) Poll() *int {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.returnCode != nil {
+		rc := p.returnCode
+		p.mu.Unlock()
+		return rc
+	}
+	p.mu.Unlock()
+	h, ok := p.use()
+	if !ok {
+		p.mu.Lock()
+		defer p.mu.Unlock()
 		return p.returnCode
 	}
-	code, err := core.ConptyPoll(p.handle)
+	code, err := core.ConptyPoll(h)
+	p.users.Done()
 	if err != nil || code == nil {
 		return nil
 	}
-	c := int(*code)
-	p.returnCode = &c
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.returnCode == nil {
+		c := int(*code)
+		p.returnCode = &c
+	}
 	return p.returnCode
 }
 
 func (p *conptyProc) Kill() {
-	_ = core.ConptyKill(p.handle)
-	_ = core.ConptyClosePipe(p.handle, core.ConptyPipeStdin)
-	_ = core.ConptyClosePipe(p.handle, core.ConptyPipeStdout)
-	_ = core.ConptyClose(p.handle)
 	p.mu.Lock()
+	if p.closed || p.handle == 0 {
+		p.mu.Unlock()
+		return
+	}
+	p.closed = true
+	h := p.handle
 	if p.returnCode == nil {
 		c := 1
 		p.returnCode = &c
 	}
+	p.mu.Unlock()
+	_ = core.ConptyKill(h)
+	_ = core.ConptyClosePipe(h, core.ConptyPipeStdin)
+	_ = core.ConptyClosePipe(h, core.ConptyPipeStdout)
+	p.users.Wait() // no write/resize/poll is still inside the core
+	_ = core.ConptyClose(h)
+	p.mu.Lock()
 	p.handle = 0
 	p.mu.Unlock()
 }
 
 func (p *conptyProc) Resize(cols, rows int) error {
-	p.mu.Lock()
-	handle := p.handle
-	p.mu.Unlock()
-	if handle == 0 {
+	h, ok := p.use()
+	if !ok {
 		return errors.New("terminal has exited")
 	}
-	return core.ConptyResize(handle, uint16(clampTermSide(cols, 20)), uint16(clampTermSide(rows, 5)))
+	defer p.users.Done()
+	return core.ConptyResize(h, uint16(clampTermSide(cols, 20)), uint16(clampTermSide(rows, 5)))
 }
 
 // clampTermSide keeps a size between a usable floor and ConPTY's own ceiling.

@@ -31,7 +31,12 @@ struct ChangesModel {
     changes: Signal<Vec<Change>>,
     picked: Signal<Option<String>>,
     diff: Signal<String>,
+    /// Render every line of a long diff (the first DIFF_LINES otherwise).
+    show_all: Signal<bool>,
 }
+
+/// Lines drawn before "Show all": a huge diff is one element per line.
+const DIFF_LINES: usize = 5000;
 
 impl ChangesModel {
     fn query(&self, base: &str) -> String {
@@ -48,7 +53,10 @@ impl ChangesModel {
         };
         self.head.set("Looking…".into());
         let m = self.clone();
+        let asked_for = self.session_id.get();
         api::request(&client, Request::get(&self.query("git/status")), move |res| match res {
+            // An answer for a chat that is no longer open is dropped.
+            _ if m.session_id.get() != asked_for => {}
             Err(e) => m.head.set(format!("Could not read changes: {e}")),
             Ok(v) => {
                 if v.get("repo").and_then(Value::as_bool) != Some(true) {
@@ -89,12 +97,18 @@ impl ChangesModel {
 
     fn open(&self, path: &str) {
         self.picked.set(Some(path.to_string()));
+        self.show_all.set(false);
         self.diff.set("Loading…".into());
         let Some(client) = self.client.get() else { return };
         let q = format!("{}&path={}", self.query("git/diff"), encode_query(path));
         let q = if q.contains('?') { q } else { q.replacen('&', "?", 1) };
         let m = self.clone();
+        let asked_for = path.to_string();
         api::request(&client, Request::get(&q), move |res| {
+            // A slower answer for a file picked earlier never replaces this one.
+            if m.picked.get().as_deref() != Some(asked_for.as_str()) {
+                return;
+            }
             m.diff.set(match res {
                 Err(e) => format!("Could not load the diff: {e}"),
                 Ok(v) => {
@@ -118,6 +132,7 @@ pub fn panel(ui: &Ui, session_id: Signal<Option<String>>, client: Signal<Option<
         changes: Signal::new(Vec::new()),
         picked: Signal::new(None),
         diff: Signal::new(String::new()),
+        show_all: Signal::new(false),
     };
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
@@ -184,7 +199,9 @@ pub fn panel(ui: &Ui, session_id: Signal<Option<String>>, client: Signal<Option<
         if m_diff.picked.get().is_none() {
             return;
         }
-        for line in text.lines() {
+        let total = text.lines().count();
+        let shown = if m_diff.show_all.get() { total } else { total.min(DIFF_LINES) };
+        for line in text.lines().take(shown) {
             let color = if line.starts_with('+') && !line.starts_with("+++") {
                 Some(colors.ok)
             } else if line.starts_with('-') && !line.starts_with("---") {
@@ -199,6 +216,12 @@ pub fn panel(ui: &Ui, session_id: Signal<Option<String>>, client: Signal<Option<
                 style = style.foreground(c);
             }
             let _ = dh.clone().child(w::text(&u, line.to_string()).style(style).nowrap());
+        }
+        if shown < total {
+            let m_all = m_diff.clone();
+            let _ = dh.clone().child(
+                w::button(&u, format!("Show all {total} lines"), move || m_all.show_all.set(true)).variant("quiet"),
+            );
         }
     });
 

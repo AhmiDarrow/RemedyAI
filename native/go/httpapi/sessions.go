@@ -986,7 +986,11 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	// session's own folder under attachments/, never the root itself.
 	cascade := map[string]any{}
 	home := s.attachmentHomeDir()
-	if dir, root := sessionAttachmentsDir(id, home), attachmentsRoot(home); dir != "" && root != "" &&
+	if safeSessionID(id) != id {
+		// Its folder name is a cleaned-up form of the id that another session's
+		// id could share; never remove what may be someone else's files.
+		cascade["attachments_kept"] = "this chat's attachment folder may be shared with another chat, so it was kept"
+	} else if dir, root := sessionAttachmentsDir(id, home), attachmentsRoot(home); dir != "" && root != "" &&
 		filepath.Clean(dir) != filepath.Clean(root) && pathUnder(dir, root) {
 		if err := os.RemoveAll(dir); err != nil {
 			cascade["attachments_error"] = err.Error()

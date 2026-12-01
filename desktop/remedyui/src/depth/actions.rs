@@ -176,6 +176,7 @@ fn interrupt(studio: &Studio, sid: &str, text: String, attachments: Vec<Attachme
         return;
     };
     let st = studio.clone();
+    let sid_back = sid.to_string();
     runtime::abort_with(&client, sid, "supersede", move |out| {
         if let Err(e) = out {
             // She is still on the old turn: do not feed the interrupt into a busy
@@ -188,7 +189,7 @@ fn interrupt(studio: &Studio, sid: &str, text: String, attachments: Vec<Attachme
                     }
                 });
                 if let Some(m) = back {
-                    give_back_to_composer(&st, &m.text, m.attachments);
+                    give_back_for(&st, &sid_back, &m.text, m.attachments);
                 }
                 st.depth.notice.set(format!("Could not interrupt her ({e}). Your message is back in the box."));
             });
@@ -240,7 +241,7 @@ fn steer_answered(studio: &Studio, sid: &str, text: String, out: Result<Value, S
                     v.remove(i);
                 }
             });
-            give_back_to_composer(studio, &text, Vec::new());
+            give_back_for(studio, sid, &text, Vec::new());
             studio.depth.notice.set(format!("Your message did not reach her ({e}). It is back in the box."));
             return;
         }
@@ -394,7 +395,15 @@ fn send_failed_give_back(studio: &Studio, sid: &str, why: String) {
     let files = job.map(|j| j.held).unwrap_or_default();
     studio.streaming.set(false);
     studio.depth.finish_job(sid, "error");
-    give_back_to_composer(studio, &text, files);
+    // It never reached her: take back its "sent" bubble too.
+    if studio.active.get().as_deref() == Some(sid) {
+        studio.messages.update(|m| {
+            if let Some(i) = m.iter().rposition(|x| x.role == "user" && x.id.starts_with("local-u-") && x.content == text) {
+                m.remove(i);
+            }
+        });
+    }
+    give_back_for(studio, sid, &text, files);
     studio.depth.notice.set(format!("{why} Your message and files are back in the box."));
 }
 
@@ -1978,6 +1987,17 @@ fn set_visible_reaction(studio: &Studio, message_id: &str, emoji: &str) {
     }
 }
 
+/// A message that did not go out goes back to its own chat: into the composer
+/// when that chat is open, else into that chat's saved draft (never into
+/// whichever chat happens to be open now).
+pub(crate) fn give_back_for(studio: &Studio, sid: &str, text: &str, files: Vec<Attachment>) {
+    if studio.active.get().as_deref() == Some(sid) || sid.is_empty() {
+        give_back_to_composer(studio, text, files);
+    } else {
+        super::drafts::add_back(studio, sid, text, files);
+    }
+}
+
 /// A message that did not go out comes back to the composer, with its files.
 /// Anything typed since stays: the returned text goes above it.
 pub(crate) fn give_back_to_composer(studio: &Studio, text: &str, files: Vec<Attachment>) {
@@ -2658,6 +2678,7 @@ fn studio_notice_window(studio: &Studio) {
 }
 
 pub fn add_paths(studio: &Studio, paths: &[PathBuf]) {
+    let limit = api::attach_limit(); // once per batch, not once per file
     let mut list = studio.depth.attachments.get();
     for path in paths {
         let name = path
@@ -2666,7 +2687,7 @@ pub fn add_paths(studio: &Studio, paths: &[PathBuf]) {
             .unwrap_or("file")
             .to_string();
         let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-        if let Some(limit) = api::attach_limit().filter(|l| size > *l) {
+        if let Some(limit) = limit.filter(|l| size > *l) {
             studio.depth.notice.set(format!(
                 "{name} is over {}, the most api_max_body_mb allows. Raise it in Settings to send bigger files.",
                 api::mb(limit)

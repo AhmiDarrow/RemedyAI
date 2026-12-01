@@ -43,4 +43,11 @@ func TestCompactKeepsRecentAndReopens(t *testing.T) {
 	if got := again.Replay(1, 10); len(got) != 3 || got[0].Sequence != 4 {
 		t.Fatalf("after reopen: %+v", got)
 	}
+
+	if got := again.Replay(^uint64(0), 10); len(got) != 0 {
+		t.Fatalf("a huge from must return nothing, not panic: %+v", got)
+	}
+	if n, err := again.Compact(time.Now().Add(time.Hour)); err != nil || n != 2 {
+		t.Fatalf("compacting everything keeps the newest as the anchor: dropped %d err %v", n, err)
+	}
 }

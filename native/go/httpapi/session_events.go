@@ -107,6 +107,11 @@ func (s *Server) publishSessionEvent(ev SessionEvent) {
 				applyMeta(&sess, meta)
 			}
 			s.decorateLiveness(&sess)
+			// Same as the list: a patched row must not lose "(folder missing)".
+			if pp := sess.ProjectPath; pp != nil && !isUnsetProjectPath(*pp) {
+				_, err := existingDir(*pp)
+				sess.ProjectMissing = err != nil
+			}
 			ev.Session = &sess
 		}
 	}

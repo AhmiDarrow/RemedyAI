@@ -540,11 +540,48 @@ pub(crate) fn now_ms() -> i64 {
 /// Small cache files are written off the UI thread: a slow or busy disk must
 /// never make a send or a drag stutter.
 fn write_in_background(name: &'static str, raw: String) {
-    let _ = std::thread::Builder::new().name("remedy-cache-write".into()).spawn(move || {
-        let dir = desktop_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(dir.join(name), raw);
-    });
+    write_cache(desktop_dir().join(name), raw, false);
+}
+
+/// Writes one of the desktop's cache files (drafts, sidebar order, history).
+/// All writes take one lock, so they never interleave; a snapshot older than
+/// one already queued for the same file is skipped, so a late thread never
+/// puts old data back; and each file is written to a temp file and renamed,
+/// so a write cut off at quit leaves the previous file whole. `wait` writes
+/// now (on quit), after any write already in progress.
+pub(crate) fn write_cache(path: PathBuf, raw: String, wait: bool) {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static LATEST: OnceLock<Mutex<HashMap<PathBuf, u64>>> = OnceLock::new();
+    static WRITING: Mutex<()> = Mutex::new(());
+    let latest = LATEST.get_or_init(|| Mutex::new(HashMap::new()));
+    let this_write = {
+        let mut map = latest.lock().unwrap_or_else(|e| e.into_inner());
+        let g = map.entry(path.clone()).or_insert(0);
+        *g += 1;
+        *g
+    };
+    let write = move || {
+        let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        let newest = latest.lock().unwrap_or_else(|e| e.into_inner()).get(&path).copied() == Some(this_write);
+        if !newest {
+            return; // a newer snapshot of this file is queued; it will be written
+        }
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        if std::fs::write(&tmp, raw).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    };
+    if wait {
+        write();
+    } else {
+        let _ = std::thread::Builder::new().name("remedy-cache-write".into()).spawn(write);
+    }
 }
 
 fn desktop_dir() -> PathBuf {

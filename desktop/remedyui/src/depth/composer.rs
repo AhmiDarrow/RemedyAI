@@ -135,6 +135,11 @@ pub fn composer(ui: &Ui, studio: Studio) -> El {
             menu_key.set(false);
             return true;
         }
+        if e.key == Key::Escape && st_key.streaming.get() {
+            // No popup to close: Esc stops the reply, as from anywhere else.
+            st_key.stop();
+            return true;
+        }
         if !offers.is_empty() && matches!(e.key, Key::ArrowUp | Key::ArrowDown) {
             let n = offers.len();
             let i = picked_key.get();

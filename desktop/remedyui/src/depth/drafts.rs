@@ -71,19 +71,8 @@ fn save(map: &HashMap<String, Draft>, wait: bool) {
         })
         .collect();
     let raw = Value::Object(body).to_string();
-    let target = path();
-    let write = move || {
-        if let Some(dir) = target.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(target, raw);
-    };
-    if wait {
-        write(); // quitting: the process must not end before the draft is on disk
-    } else {
-        // Off the UI thread: a slow disk never stalls switching chats.
-        let _ = std::thread::Builder::new().name("remedy-drafts".into()).spawn(write);
-    }
+    // One writer for every cache file; on quit, wait for it.
+    super::write_cache(path(), raw, wait);
 }
 
 /// The window's studio, for saving the open chat's draft on quit.
@@ -119,6 +108,27 @@ fn stash_with(studio: &Studio, sid: &str, wait: bool) {
             map.insert(sid.to_string(), Draft { text, files, paths: Vec::new() });
         }
         save(map, wait);
+    });
+}
+
+/// A message that did not reach a chat you have since left goes into that
+/// chat's draft, above anything already there, so it is waiting when you return.
+pub(crate) fn add_back(studio: &Studio, sid: &str, text: &str, files: Vec<Attachment>) {
+    if studio.local_only || sid.is_empty() {
+        return;
+    }
+    with(|map| {
+        let d = map.entry(sid.to_string()).or_default();
+        let back = text.trim();
+        if !back.is_empty() {
+            d.text = if d.text.trim().is_empty() { back.to_string() } else { format!("{back}\n\n{}", d.text) };
+        }
+        for f in files {
+            if !d.files.iter().any(|have| have.path == f.path) {
+                d.files.push(f);
+            }
+        }
+        save(map, false);
     });
 }
 

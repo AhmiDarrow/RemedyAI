@@ -41,3 +41,9 @@ func TestCustomCommandsFromEveryToolsFolder(t *testing.T) {
 		t.Fatalf("input must reach a command without placeholders: %q", got)
 	}
 }
+
+func TestCustomCommandKeepsDollarsTheOwnerTyped(t *testing.T) {
+	if got := expandCustomCommand("Fix: $ARGUMENTS", "price is $5"); got != "Fix: price is $5" {
+		t.Fatalf("got %q", got)
+	}
+}

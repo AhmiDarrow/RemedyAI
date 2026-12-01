@@ -118,11 +118,13 @@ Commands of yours that run around Remedy's tool calls, set in
 [[hooks]]
 event = "after_tool"            # or "before_tool"
 match = "workspace.write*"      # tool name pattern; "*" or left out = every tool
-run = "gofmt -w %REMEDY_TOOL_PATH%"   # $REMEDY_TOOL_PATH on Linux/macOS
+run = 'gofmt -w "$REMEDY_TOOL_PATH"'
 timeout_s = 60
 ```
 
-A hook runs in the project folder and sees `REMEDY_HOOK_EVENT`, `REMEDY_TOOL`,
+A hook runs in the same shell as Remedy's own commands (Git Bash on Windows
+when it is installed), so `$VARIABLES` and quoting work the same everywhere.
+It runs in the project folder and sees `REMEDY_HOOK_EVENT`, `REMEDY_TOOL`,
 `REMEDY_TOOL_PATH` (when the call names a file), `REMEDY_PROJECT`,
 `REMEDY_SESSION`, and the files `REMEDY_TOOL_INPUT_FILE` /
 `REMEDY_TOOL_OUTPUT_FILE` (the call's JSON input and its result).
