@@ -19,6 +19,9 @@ use remedy_ui::style::{BorderEdge, BorderSide, StylePatch, TextAlign};
 use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui, show};
 
+use crate::messages;
+use remedy_ui::i18n::Arg;
+
 use super::api::{self, Continuity, Loose, TokenStatus, UsageByGroup, UsageSummary, UsageTotals};
 
 /// What the shell knows when it opens the dashboard.
@@ -72,6 +75,8 @@ pub struct UsageDashboard {
     pub(crate) exporting: Signal<bool>,
     pub(crate) load_gen: Signal<u64>,
     pub(crate) export_gen: Signal<u64>,
+    /// Window locale, so errors raised off the UI thread are worded in it.
+    pub(crate) locale: Signal<String>,
     /// False for goldens: no HTTP, and the range watcher does not fetch.
     live: bool,
 }
@@ -95,6 +100,7 @@ impl UsageDashboard {
             exporting: Signal::new(false),
             load_gen: Signal::new(0),
             export_gen: Signal::new(0),
+            locale: Signal::new("en-US".into()),
             live: true,
         }
     }
@@ -116,7 +122,7 @@ impl UsageDashboard {
         let Ok(waker) = waker() else {
             self.loading.set(false);
             self.error
-                .set(Some("Usage could not refresh from this screen.".into()));
+                .set(Some(self.say("usage-err-refresh", &[])));
             return;
         };
         let spawned = std::thread::Builder::new()
@@ -130,7 +136,7 @@ impl UsageDashboard {
         if spawned.is_err() {
             self.loading.set(false);
             self.error
-                .set(Some("Usage could not refresh from this screen.".into()));
+                .set(Some(self.say("usage-err-refresh", &[])));
         }
     }
 
@@ -148,7 +154,7 @@ impl UsageDashboard {
         let Ok(waker) = waker() else {
             self.exporting.set(false);
             self.error
-                .set(Some("The CSV could not be saved from this screen.".into()));
+                .set(Some(self.say("usage-err-save", &[])));
             return;
         };
         let spawned = std::thread::Builder::new()
@@ -163,8 +169,12 @@ impl UsageDashboard {
         if spawned.is_err() {
             self.exporting.set(false);
             self.error
-                .set(Some("The CSV could not be saved from this screen.".into()));
+                .set(Some(self.say("usage-err-save", &[])));
         }
+    }
+
+    fn say(&self, id: &str, args: &[(&str, Arg)]) -> String {
+        crate::fmt_in(&self.locale.get(), id, None, args)
     }
 
     /// Drops answers still in flight. The open panel calls this when it closes.
@@ -221,12 +231,20 @@ fn apply_export(dash: UsageDashboard, generation: u64, result: Result<String, St
         match result {
             Ok(path) => {
                 dash.error.set(None);
-                dash.export_note.set(Some(format!("Saved to {path}")));
+                dash.export_note.set(Some(dash.say("usage-saved", &[("path", path.into())])));
             }
             Err(err) => dash.error.set(Some(err)),
         }
         dash.exporting.set(false);
     });
+}
+
+type Say<'a> = &'a dyn Fn(&str, &[(&str, Arg)]) -> String;
+
+/// Looks messages up in the window's locale; tracked, so closures re-run on a switch.
+fn sayer(ui: &Ui) -> impl Fn(&str, &[(&str, Arg)]) -> String + Clone + 'static {
+    let u = ui.clone();
+    move |id, args| crate::fmt_ui(&u, id, args)
 }
 
 fn blank_to_none(id: Option<String>) -> Option<String> {
@@ -381,13 +399,14 @@ pub(crate) fn dialog_card(ui: &Ui, body: El) -> El {
         })
         .semantics(
             Semantics::new(Role::Dialog)
-                .label("Usage and continuity dashboard")
+                .label(messages().text(ui, "usage-dialog-label"))
                 .modal(true),
         )
         .child(body)
 }
 
 fn content(ui: &Ui, dash: UsageDashboard, on_close: impl Fn() + 'static) -> El {
+    dash.locale.set_if_changed(ui.locale());
     let seen = Rc::new(RefCell::new((dash.range_index.get(), dash.session_id.get())));
     let watch = dash;
     let root = w::column(ui)
@@ -420,14 +439,21 @@ fn header(ui: &Ui, dash: UsageDashboard, on_close: impl Fn() + 'static) -> El {
             l.min_width = Length::Px(0.0);
         })
         .child(
-            w::text(ui, "Usage & Continuity").style(
+            w::text(ui, {
+                let u = ui.clone();
+                move || messages().text(&u, "usage-title")
+            })
+            .style(
                 StylePatch::new()
                     .text_size(ui.theme().type_scale.small)
                     .weight(600.0),
             ),
         )
         .child(
-            w::text(ui, move || subtitle(&dash.provider.get(), &dash.model.get()))
+            w::text(ui, {
+                let u = ui.clone();
+                move || subtitle(&sayer(&u), &dash.provider.get(), &dash.model.get())
+            })
                 .variant("muted")
                 .style(StylePatch::new().text_size(crate::tokens::size(crate::tokens::CAPTION))),
         );
@@ -447,7 +473,10 @@ fn header(ui: &Ui, dash: UsageDashboard, on_close: impl Fn() + 'static) -> El {
             l.shrink = 0.0;
         })
         .child(title)
-        .child(w::button(ui, "Close", on_close).variant("quiet"))
+        .child(w::button(ui, {
+            let u = ui.clone();
+            move || messages().text(&u, "close")
+        }, on_close).variant("quiet"))
 }
 
 fn toolbar(ui: &Ui, dash: UsageDashboard) -> El {
@@ -470,8 +499,8 @@ fn toolbar(ui: &Ui, dash: UsageDashboard) -> El {
         })
         .child(w::segmented(
             ui,
-            "Usage and continuity",
-            &["Usage", "Harness"],
+            &messages().text(ui, "usage-tabs-label"),
+            &[&messages().text(ui, "usage-tab-usage"), &messages().text(ui, "usage-tab-harness")],
             tabs.tab,
         ))
         .child(w::spacer(ui))
@@ -487,18 +516,24 @@ fn toolbar(ui: &Ui, dash: UsageDashboard) -> El {
 
 fn range_tools(ui: &Ui, dash: UsageDashboard) -> El {
     let unit = ui.theme().spacing.unit;
-    let labels: Vec<String> = api::RANGE_LABELS.iter().map(|label| (*label).to_string()).collect();
+    let labels: Vec<String> = api::RANGE_DAYS
+        .iter()
+        .map(|n| crate::fmt_ui(ui, "usage-range-days", &[("count", (*n).into())]))
+        .collect();
     let exporting = dash;
     w::row(ui)
         .align(Align::Center)
         .gap(unit * 2.0)
         .child(
-            w::select(ui, "Usage date range", labels, dash.range_index).style(
+            w::select(ui, &messages().text(ui, "usage-range-label"), labels, dash.range_index).style(
                 StylePatch::new().text_size(ui.theme().type_scale.small),
             ),
         )
         .child(
-            w::button(ui, "Export CSV", move || dash.export_csv())
+            w::button(ui, {
+                let u = ui.clone();
+                move || messages().text(&u, "usage-export")
+            }, move || dash.export_csv())
                 .variant("quiet")
                 .disabled(move || exporting.exporting.get())
                 .style(
@@ -526,9 +561,9 @@ fn body(ui: &Ui, dash: UsageDashboard) -> El {
             show(ui, move || loading.loading.get(), {
                 let u = ui.clone();
                 move || {
-                    w::text(&u, "Loading usage…").variant("muted").semantics(
+                    w::text(&u, messages().text(&u, "usage-loading")).variant("muted").semantics(
                         Semantics::new(Role::Status)
-                            .label("Loading usage…")
+                            .label(messages().text(&u, "usage-loading"))
                             .live(Live::Polite),
                     )
                 }
@@ -621,7 +656,7 @@ fn error_banner(ui: &Ui, dash: UsageDashboard) -> El {
             }),
         )
         .child(
-            w::button(ui, "Try again", move || retry.load())
+            w::button(ui, messages().text(ui, "usage-retry"), move || retry.load())
                 .variant("quiet")
                 .disabled(move || retry.loading.get()),
         )
@@ -636,21 +671,21 @@ fn usage_body(ui: &Ui, summary: &UsageSummary, points: &[api::UsagePoint]) -> El
         .child(stat_row(
             ui,
             [
-                ("Tokens", api::format_tokens(totals.total_tokens)),
-                ("Events", api::format_number(totals.events)),
+                (messages().text(ui, "usage-tokens"), api::format_tokens(totals.total_tokens)),
+                (messages().text(ui, "usage-events"), api::format_number(totals.events)),
                 // Share of input the provider served from its prompt cache, and how much.
-                ("From cache", api::cache_label(totals)),
+                (messages().text(ui, "usage-from-cache"), api::cache_label(totals)),
             ],
         ))
-        .child(group(ui, "Tokens over time", chart_card(ui, points)))
-        .child(group(ui, "By provider", provider_table(ui, &summary.by_provider)));
+        .child(group(ui, &messages().text(ui, "usage-over-time"), chart_card(ui, points)))
+        .child(group(ui, &messages().text(ui, "usage-by-provider"), provider_table(ui, &summary.by_provider)));
     if !summary.by_model.is_empty() {
-        column = column.child(group(ui, "By model", model_table(ui, &summary.by_model)));
+        column = column.child(group(ui, &messages().text(ui, "usage-by-model"), model_table(ui, &summary.by_model)));
     }
     column
 }
 
-fn stat_row(ui: &Ui, stats: [(&str, String); 3]) -> El {
+fn stat_row(ui: &Ui, stats: [(String, String); 3]) -> El {
     let unit = ui.theme().spacing.unit;
     let mut row = w::row(ui)
         .gap(unit * 2.0)
@@ -659,7 +694,7 @@ fn stat_row(ui: &Ui, stats: [(&str, String); 3]) -> El {
             l.wrap = true;
         });
     for (label, value) in stats {
-        row = row.child(stat_card(ui, label, value.as_str()));
+        row = row.child(stat_card(ui, &label, value.as_str()));
     }
     row
 }
@@ -711,8 +746,8 @@ fn chart_card(ui: &Ui, points: &[api::UsagePoint]) -> El {
     let body = if bars.is_empty() {
         w::empty_state(
             ui,
-            "No usage data yet",
-            "Send a few messages and costs will appear here.",
+            &messages().text(ui, "usage-empty-title"),
+            &messages().text(ui, "usage-empty-body"),
         )
     } else {
         chart(ui, &bars)
@@ -794,16 +829,16 @@ fn provider_table(ui: &Ui, rows: &[UsageByGroup]) -> El {
         table_row(
             ui,
             vec![
-                head_name(ui, "Provider"),
-                end_text(ui, "Tokens", COL_TOKENS, true),
-                end_text(ui, "Events", COL_EVENTS, true),
+                head_name(ui, &messages().text(ui, "usage-col-provider")),
+                end_text(ui, messages().text(ui, "usage-tokens"), COL_TOKENS, true),
+                end_text(ui, messages().text(ui, "usage-events"), COL_EVENTS, true),
             ],
             false,
         ),
     );
     if rows.is_empty() {
         return column.child(
-            w::text(ui, "No provider breakdown yet")
+            w::text(ui, messages().text(ui, "usage-no-providers"))
                 .variant("muted")
                 .style(
                     StylePatch::new()
@@ -823,7 +858,7 @@ fn provider_table(ui: &Ui, rows: &[UsageByGroup]) -> El {
         column = column.child(table_row(
             ui,
             vec![
-                name_text(ui, api::provider_label(&row.provider)),
+                name_text(ui, if row.provider.is_empty() { messages().text(ui, "usage-unknown") } else { row.provider.clone() }),
                 end_text(ui, api::format_tokens(row.totals.total_tokens), COL_TOKENS, false),
                 end_text(ui, api::format_number(row.totals.events), COL_EVENTS, false),
             ],
@@ -838,8 +873,8 @@ fn model_table(ui: &Ui, rows: &[UsageByGroup]) -> El {
         table_row(
             ui,
             vec![
-                head_name(ui, "Model"),
-                end_text(ui, "Tokens", COL_TOKENS, true),
+                head_name(ui, &messages().text(ui, "usage-col-model")),
+                end_text(ui, messages().text(ui, "usage-tokens"), COL_TOKENS, true),
             ],
             false,
         ),
@@ -971,12 +1006,14 @@ fn harness_body(ui: &Ui, dash: UsageDashboard) -> El {
 fn continuity_body(ui: &Ui, dash: UsageDashboard) -> El {
     let unit = ui.theme().spacing.unit;
     let read = dash;
+    let say = sayer(ui);
+    let say2 = say.clone();
     w::column(ui)
         .gap(unit * 4.0)
         .layout(|l| l.width = Length::Percent(1.0))
         .child(pair(
             ui,
-            hero_card(ui, "Context fill", move || {
+            hero_card(ui, &messages().text(ui, "usage-context-fill"), move || {
                 read.continuity
                     .get()
                     .map(|c| api::fill_label(api::continuity_fill(&c)))
@@ -984,10 +1021,10 @@ fn continuity_body(ui: &Ui, dash: UsageDashboard) -> El {
             }, move || {
                 read.continuity
                     .get()
-                    .map(|c| method_line(&c))
+                    .map(|c| method_line(&say, &c))
                     .unwrap_or_default()
             }),
-            hero_card(ui, "Context budget", move || {
+            hero_card(ui, &messages().text(ui, "usage-context-budget"), move || {
                 read.continuity
                     .get()
                     .map(|c| budget_label(&c))
@@ -995,13 +1032,13 @@ fn continuity_body(ui: &Ui, dash: UsageDashboard) -> El {
             }, move || {
                 read.continuity
                     .get()
-                    .map(|c| harness_sub(&c))
+                    .map(|c| harness_sub(&say2, &c))
                     .unwrap_or_default()
             }),
         ))
         .child(quality_grid(ui, dash))
-        .child(note_card(ui, "Pattern window (this session)", dash, pattern_block, true))
-        .child(note_card(ui, "Provider health", dash, health_block, true))
+        .child(note_card(ui, &messages().text(ui, "usage-pattern"), dash, pattern_block, true))
+        .child(note_card(ui, &messages().text(ui, "usage-health"), dash, health_block, true))
 }
 
 fn pair(ui: &Ui, left: El, right: El) -> El {
@@ -1058,10 +1095,10 @@ fn hero_card(
 fn quality_grid(ui: &Ui, dash: UsageDashboard) -> El {
     let unit = ui.theme().spacing.unit;
     let mut wrap = w::wrap(ui).gap(unit * 2.0).layout(|l| l.width = Length::Percent(1.0));
-    for index in 0..QUALITY.len() {
-        let label = QUALITY[index];
+    for (index, id) in QUALITY.iter().enumerate() {
+        let label = messages().text(ui, id);
         let read = dash;
-        wrap = wrap.child(tile(ui, label, move || {
+        wrap = wrap.child(tile(ui, &label, move || {
             read.continuity
                 .get()
                 .map(|c| quality_value(&c, index))
@@ -1071,7 +1108,7 @@ fn quality_grid(ui: &Ui, dash: UsageDashboard) -> El {
     wrap
 }
 
-const QUALITY: [&str; 3] = ["Compresses", "Tokens saved", "Tool fail max"];
+const QUALITY: [&str; 3] = ["usage-compresses", "usage-tokens-saved", "usage-tool-fail"];
 
 fn tile(ui: &Ui, label: &str, value: impl Fn() -> String + 'static) -> El {
     let unit = ui.theme().spacing.unit;
@@ -1133,11 +1170,12 @@ fn note_card(
 fn pattern_block(ui: &Ui, dash: UsageDashboard) -> El {
     let unit = ui.theme().spacing.unit;
     let recent = dash;
+    let say = sayer(ui);
     w::column(ui).gap(unit).child(
         w::text(ui, move || {
             dash.continuity
                 .get()
-                .map(|c| pattern_line(&c))
+                .map(|c| pattern_line(&say, &c))
                 .unwrap_or_default()
         })
         .variant("muted")
@@ -1166,11 +1204,12 @@ fn pattern_block(ui: &Ui, dash: UsageDashboard) -> El {
 }
 
 fn health_block(ui: &Ui, dash: UsageDashboard) -> El {
+    let say = sayer(ui);
     w::text(ui, move || {
         dash.continuity
             .get()
-            .map(|c| health_line(&c))
-            .unwrap_or_else(|| "samples 0".into())
+            .map(|c| health_line(&say, &c))
+            .unwrap_or_else(|| say("usage-samples", &[("count", 0.into())]))
     })
     .variant("muted")
     .style(StylePatch::new().text_size(ui.theme().type_scale.small))
@@ -1180,6 +1219,11 @@ fn token_card(ui: &Ui, dash: UsageDashboard) -> El {
     let unit = ui.theme().spacing.unit;
     let active = dash;
     let note = dash;
+    let say = sayer(ui);
+    let say_a = say.clone();
+    let say_b = say.clone();
+    let say_c = say.clone();
+    let say_p = say.clone();
     w::card(ui)
         .gap(unit)
         .padding(Insets {
@@ -1189,13 +1233,13 @@ fn token_card(ui: &Ui, dash: UsageDashboard) -> El {
             start: unit * 3.0,
         })
         .layout(|l| l.width = Length::Percent(1.0))
-        .semantics(Semantics::new(Role::Group).label("Tokenizer"))
+        .semantics(Semantics::new(Role::Group).label(say("usage-tokenizer", &[])))
         .child(
             w::text(ui, move || {
                 dash.token
                     .get()
                     .map(|t| t.label)
-                    .unwrap_or_else(|| "Tokenizer".into())
+                    .unwrap_or_else(|| say_c("usage-tokenizer", &[]))
             })
             .style(
                 StylePatch::new()
@@ -1207,21 +1251,22 @@ fn token_card(ui: &Ui, dash: UsageDashboard) -> El {
             w::text(ui, move || {
                 dash.token
                     .get()
-                    .map(|t| method_bits(&t.last_method, t.last_estimate))
+                    .map(|t| method_bits(&say_a, &t.last_method, t.last_estimate))
                     .unwrap_or_default()
             })
             .variant("muted")
             .style(StylePatch::new().text_size(crate::tokens::size(crate::tokens::MICRO))),
         )
         .child(
-            show(ui, move || active.token.get().is_some_and(|t| token_active(&t).is_some()), {
+            show(ui, move || active.token.get().is_some_and(|t| token_active(&say_p, &t).is_some()), {
                 let u = ui.clone();
                 move || {
+                    let say_b = say_b.clone();
                     w::text(&u, move || {
                         active
                             .token
                             .get()
-                            .and_then(|t| token_active(&t))
+                            .and_then(|t| token_active(&say_b, &t))
                             .unwrap_or_default()
                     })
                     .variant("muted")
@@ -1245,27 +1290,30 @@ fn token_card(ui: &Ui, dash: UsageDashboard) -> El {
         )
 }
 
-fn subtitle(provider: &str, model: &str) -> String {
-    let mut line = "Token use and conversation health".to_string();
-    if !provider.is_empty() {
-        line.push_str(" · active ");
-        line.push_str(provider);
-        line.push('/');
-        line.push_str(if model.is_empty() { "…" } else { model });
+fn subtitle(say: Say, provider: &str, model: &str) -> String {
+    if provider.is_empty() {
+        return say("usage-subtitle", &[]);
     }
-    line
+    let model = if model.is_empty() { "…" } else { model };
+    say("usage-subtitle-active", &[("provider", provider.into()), ("model", model.into())])
 }
 
-fn method_line(c: &Continuity) -> String {
-    method_bits(&c.token_method, c.token_estimate)
+fn method_line(say: Say, c: &Continuity) -> String {
+    method_bits(say, &c.token_method, c.token_estimate)
 }
 
-fn method_bits(method: &str, estimate: f64) -> String {
-    format!("method {method} · estimate {}", api::format_tokens(estimate))
+fn method_bits(say: Say, method: &str, estimate: f64) -> String {
+    say(
+        "usage-method",
+        &[("method", method.into()), ("estimate", api::format_tokens(estimate).into())],
+    )
 }
 
-fn harness_sub(c: &Continuity) -> String {
-    format!("turns {} · saved {}", c.turns.count(), api::saved_tokens(c))
+fn harness_sub(say: Say, c: &Continuity) -> String {
+    say(
+        "usage-turns-saved",
+        &[("turns", c.turns.count().into()), ("saved", api::saved_tokens(c).into())],
+    )
 }
 
 fn quality_value(c: &Continuity, index: usize) -> String {
@@ -1284,21 +1332,22 @@ fn budget_label(c: &Continuity) -> String {
         .unwrap_or_else(|| "—".into())
 }
 
-fn pattern_line(c: &Continuity) -> String {
-    let mut line = format!("{} steps", api::format_number(c.step_count));
-    if let Some(rate) = c.success_rate.filter(|n| n.is_finite()) {
-        line.push_str(" · ");
-        line.push_str(&api::percent_fixed(rate, 0));
-        line.push_str(" success");
+fn pattern_line(say: Say, c: &Continuity) -> String {
+    let steps = say("usage-steps", &[("count", api::format_number(c.step_count).into())]);
+    match c.success_rate.filter(|n| n.is_finite()) {
+        Some(rate) => say(
+            "usage-steps-success",
+            &[("steps", steps.into()), ("rate", api::percent_fixed(rate, 0).into())],
+        ),
+        None => steps,
     }
-    line
 }
 
-fn health_line(c: &Continuity) -> String {
-    let mut line = format!("samples {}", api::format_number(c.samples));
+fn health_line(say: Say, c: &Continuity) -> String {
+    let mut line = say("usage-samples", &[("count", api::format_number(c.samples).into())]);
     if let Some(rate) = c.error_rate.filter(|n| n.is_finite()) {
-        line.push_str(" · err ");
-        line.push_str(&api::percent_fixed(rate, 0));
+        line.push_str(" · ");
+        line.push_str(&say("usage-err-rate", &[("rate", api::percent_fixed(rate, 0).into())]));
     }
     if c.rate_limit_hits.is_finite() && c.rate_limit_hits != 0.0 {
         line.push_str(&format!(" · 429×{}", api::format_number(c.rate_limit_hits)));
@@ -1306,13 +1355,14 @@ fn health_line(c: &Continuity) -> String {
     line
 }
 
-fn token_active(token: &TokenStatus) -> Option<String> {
-    match (&token.active_provider, &token.active_model) {
-        (Some(provider), Some(model)) => Some(format!("active {provider}/{model}")),
-        (Some(provider), None) => Some(format!("active {provider}")),
-        (None, Some(model)) => Some(format!("active {model}")),
-        (None, None) => None,
-    }
+fn token_active(say: Say, token: &TokenStatus) -> Option<String> {
+    let who = match (&token.active_provider, &token.active_model) {
+        (Some(provider), Some(model)) => format!("{provider}/{model}"),
+        (Some(provider), None) => provider.clone(),
+        (None, Some(model)) => model.clone(),
+        (None, None) => return None,
+    };
+    Some(say("usage-active", &[("who", who.into())]))
 }
 
 fn sample(harness: bool) -> UsageDashboard {
@@ -1420,18 +1470,22 @@ mod tests {
         sample_continuity, sample_token, subtitle, token_active,
     };
 
+    fn en(id: &str, args: &[(&str, remedy_ui::i18n::Arg)]) -> String {
+        crate::fmt_in("en-US", id, None, args)
+    }
+
     #[test]
     fn subtitle_names_the_active_model() {
         assert_eq!(
-            subtitle("local", "remedy"),
+            subtitle(&en, "local", "remedy"),
             "Token use and conversation health · active local/remedy"
         );
         assert_eq!(
-            subtitle("local", ""),
+            subtitle(&en, "local", ""),
             "Token use and conversation health · active local/…"
         );
         assert_eq!(
-            subtitle("", "remedy"),
+            subtitle(&en, "", "remedy"),
             "Token use and conversation health"
         );
     }
@@ -1440,17 +1494,17 @@ mod tests {
     fn harness_lines_show_what_the_runtime_measured() {
         let c = sample_continuity();
         assert_eq!(api::fill_label(api::continuity_fill(&c)), "62%");
-        assert_eq!(method_line(&c), "method o200k_base · estimate 18k");
+        assert_eq!(method_line(&en, &c), "method o200k_base · estimate 18k");
         assert_eq!(budget_label(&c), "160k");
-        assert_eq!(harness_sub(&c), "turns 14 · saved 3.2k");
+        assert_eq!(harness_sub(&en, &c), "turns 14 · saved 3.2k");
         assert_eq!(quality_value(&c, 0), "3");
         assert_eq!(quality_value(&c, 1), "3.2k");
         assert_eq!(quality_value(&c, 2), "2");
-        assert_eq!(pattern_line(&c), "8 steps · 75% success");
+        assert_eq!(pattern_line(&en, &c), "8 steps · 75% success");
         assert_eq!(c.recent.join(" → "), "read → edit → test");
-        assert_eq!(health_line(&c), "samples 20 · err 5%");
+        assert_eq!(health_line(&en, &c), "samples 20 · err 5%");
         assert_eq!(
-            token_active(&sample_token()).as_deref(),
+            token_active(&en, &sample_token()).as_deref(),
             Some("active local/remedy")
         );
     }
@@ -1463,8 +1517,8 @@ mod tests {
         c.budget = None;
         c.token_fill = None;
         c.rate_limit_hits = 2.0;
-        assert_eq!(pattern_line(&c), "8 steps");
-        assert_eq!(health_line(&c), "samples 20 · 429×2");
+        assert_eq!(pattern_line(&en, &c), "8 steps");
+        assert_eq!(health_line(&en, &c), "samples 20 · 429×2");
         assert_eq!(budget_label(&c), "—");
         assert_eq!(api::fill_label(api::continuity_fill(&c)), "—");
     }

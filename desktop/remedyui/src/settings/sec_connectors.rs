@@ -13,12 +13,13 @@ use super::bits;
 use super::form;
 use super::http;
 use super::state::Settings;
+use crate::settings::bits::{tx, txf};
 
 /// What a typed target is: a URL to connect to, or a command and its arguments.
 pub(crate) fn split_target(target: &str) -> Result<Value, String> {
     let target = target.trim();
     if target.is_empty() {
-        return Err("Give a URL to connect to, or the command that starts the connector.".into());
+        return Err(tx("settings-give-a-url-to-connect-to").into());
     }
     if target.starts_with("http://") || target.starts_with("https://") {
         return Ok(json!({ "url": target }));
@@ -34,21 +35,20 @@ pub(crate) fn state_line(server: &Value) -> String {
     let tools = server.get("tools").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
     let state = bits::str_of(server, "state");
     let mut line = match state.as_str() {
-        "connected" if tools == 1 => "Connected · 1 tool".to_string(),
-        "connected" => format!("Connected · {tools} tools"),
-        "connecting" => "Connecting…".to_string(),
-        "off" => "Off".to_string(),
+        "connected" => txf("settings-connected-tools", &[("count", tools.into())]),
+        "connecting" => tx("settings-connecting").to_string(),
+        "off" => tx("settings-off").to_string(),
         _ => {
             let why = bits::str_of(server, "error");
-            if why.is_empty() { "Not connected".to_string() } else { format!("Not connected: {why}") }
+            if why.is_empty() { tx("settings-not-connected").to_string() } else { txf("settings-not-connected-2", &[("why", why.to_string().into())]) }
         }
     };
     let left_out = server.get("tools_left_out").and_then(Value::as_u64).unwrap_or(0);
     if left_out > 0 {
-        line.push_str(&format!(" ({left_out} more not added)"));
+        line.push_str(&format!(" {}", txf("settings-tools-left-out", &[("count", left_out.into())])));
     }
     if bits::str_of(server, "approval") == "auto" {
-        line.push_str(" · runs in Auto without asking");
+        line.push_str(&format!(" · {}", tx("settings-runs-in-auto-without-asking")));
     }
     line
 }
@@ -63,7 +63,7 @@ pub fn connectors(ui: &Ui, s: Settings) -> El {
                     s.banner.set(ok.to_string());
                 }
             }
-            Err(e) => s.banner.set(if e.is_empty() { "Request failed.".into() } else { e }),
+            Err(e) => s.banner.set(if e.is_empty() { tx("settings-request-failed").into() } else { e }),
         };
         let reload = move || http::request(s, "GET", "mcp/servers".into(), None, move |out| took(out, ""));
         if !s.preview {
@@ -74,7 +74,7 @@ pub fn connectors(ui: &Ui, s: Settings) -> El {
         let target = Signal::new(String::new());
         let token_env = Signal::new(String::new());
         let approval = Signal::new("ask".to_string());
-        let token = w::secret_input(ui, "Token").placeholder("Only if the service needs one");
+        let token = w::secret_input(ui, tx("settings-token")).placeholder(tx("settings-only-if-the-service-needs-one"));
         let token_add = token.clone();
         // The field is not something a reply from another thread can touch:
         // the reply bumps this, and the field empties itself when it changes.
@@ -98,7 +98,7 @@ pub fn connectors(ui: &Ui, s: Settings) -> El {
                 let rows = rows.as_array().cloned().unwrap_or_default();
                 let mut col = form::stack(ui);
                 if rows.is_empty() {
-                    return col.child(form::hint(ui, "No connectors yet."));
+                    return col.child(form::hint(ui, tx("settings-no-connectors-yet")));
                 }
                 for server in rows {
                     let id = bits::str_of(&server, "name");
@@ -113,24 +113,24 @@ pub fn connectors(ui: &Ui, s: Settings) -> El {
                         .child(form::hint(ui, bits::str_of(&server, "target")))
                         .child(w::text(ui, state_line(&server)));
                     if !tool_names.is_empty() {
-                        card = card.child(form::hint(ui, format!("Tools: {}", tool_names.join(", "))));
+                        card = card.child(form::hint(ui, txf("settings-tools", &[("v0", tool_names.join(", ").to_string().into())])));
                     }
                     col = col.child(
                         card.child(
                             w::row(ui)
                                 .gap(crate::tokens::space() * 2.0)
                                 .child(
-                                    w::button(ui, "Reconnect", move || {
+                                    w::button(ui, tx("bar-reconnect"), move || {
                                         http::request(s, "POST", format!("mcp/servers/{id_again}/reconnect"), None, move |out| {
-                                            took(out, "Reconnecting.")
+                                            took(out, &tx("settings-reconnecting"))
                                         });
                                     })
                                     .variant("quiet"),
                                 )
                                 .child(
-                                    w::button(ui, "Remove", move || {
+                                    w::button(ui, tx("settings-remove"), move || {
                                         http::request(s, "DELETE", format!("mcp/servers/{id_gone}"), None, move |out| {
-                                            took(out, "Connector removed.")
+                                            took(out, &tx("settings-connector-removed"))
                                         });
                                     })
                                     .variant("quiet"),
@@ -142,9 +142,9 @@ pub fn connectors(ui: &Ui, s: Settings) -> El {
             },
         );
 
-        let add = w::button(ui, "Add connector", move || {
+        let add = w::button(ui, tx("settings-add-connector"), move || {
             if s.preview {
-                s.banner.set("Not available in this preview.".into());
+                s.banner.set(tx("settings-not-available-in-this-preview").into());
                 return;
             }
             let mut body = match split_target(&target.get()) {
@@ -171,21 +171,21 @@ pub fn connectors(ui: &Ui, s: Settings) -> El {
                     name.set(String::new());
                     target.set(String::new());
                 }
-                took(out, "Connector added. It connects in the background.");
+                took(out, &tx("settings-connector-added-it-connects-in-the"));
             });
         });
 
         form::stack(ui)
             .child(form::hint(
                 ui,
-                "A connector gives Remedy the tools of an outside service through MCP. Add only ones you trust: a connector acts as you on that service, and what it returns is shown to your model.",
+                tx("settings-a-connector-gives-remedy-the-tools"),
             ))
             .child(list)
-            .child(w::button(ui, "Refresh", reload).variant("quiet"))
-            .child(form::label(ui, "Add a connector"))
-            .child(bits::field(ui, "Name", name, "github"))
-            .child(bits::field(ui, "URL, or command with its arguments", target, "https://… or npx -y some-mcp-server"))
-            .child(form::label(ui, "Token"))
+            .child(w::button(ui, tx("plan-refresh"), reload).variant("quiet"))
+            .child(form::label(ui, tx("settings-add-a-connector")))
+            .child(bits::field(ui, tx("settings-name"), name, "github"))
+            .child(bits::field(ui, tx("settings-url-or-command-with-its-arguments"), target, "https://… or npx -y some-mcp-server"))
+            .child(form::label(ui, tx("settings-token")))
             .child(
                 w::row(ui)
                     .align(remedy_ui::layout::Align::Center)
@@ -196,18 +196,18 @@ pub fn connectors(ui: &Ui, s: Settings) -> El {
             )
             .child(form::hint(
                 ui,
-                "A URL connector gets the token as a bearer header. A command connector reads it from the variable named below. It is kept in Remedy's secret store, not in the settings file.",
+                tx("settings-a-url-connector-gets-the-token"),
             ))
-            .child(bits::field(ui, "Token variable (command connectors)", token_env, "GITHUB_PERSONAL_ACCESS_TOKEN"))
+            .child(bits::field(ui, tx("settings-token-variable-command-connectors"), token_env, "GITHUB_PERSONAL_ACCESS_TOKEN"))
             .child(bits::choice(
                 ui,
-                "In Auto mode",
-                &[("ask", "Ask me before each use"), ("auto", "Run without asking")],
+                tx("settings-in-auto-mode"),
+                &[("ask", tx("settings-ask-me-before-each-use")), ("auto", tx("settings-run-without-asking"))],
                 approval,
             ))
             .child(form::hint(
                 ui,
-                "In Ask mode every use waits for you. In Full mode none does. Messages from outside (messengers, other bots) can never use a connector.",
+                tx("settings-in-ask-mode-every-use-waits"),
             ))
             .child(add)
     })

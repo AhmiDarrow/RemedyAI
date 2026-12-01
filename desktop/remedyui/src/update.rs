@@ -441,9 +441,9 @@ fn take_failed_update_note() -> Option<String> {
     let _ = std::fs::remove_file(&path);
     let reason = text.trim();
     Some(if reason.is_empty() {
-        "The last update did not install. Remedy kept the version you had.".into()
+        crate::tr("update-failed-kept", &[])
     } else {
-        trim_note(&format!("Update did not install: {reason}"))
+        trim_note(&crate::tr("update-failed-reason", &[("reason", reason.into())]))
     })
 }
 
@@ -523,7 +523,7 @@ fn spawn_check(app: &App, background: bool) {
         return;
     }
     if !background {
-        note_signal().set("Checking for updates…".into());
+        note_signal().set(crate::tr("update-checking", &[]));
     }
     let owner = app.clone();
     app.background(check_feed, move |result| finish_check(&owner, result, background));
@@ -581,7 +581,7 @@ fn finish_check(app: &App, result: Result<Option<Release>, String>, background: 
             if background {
                 // Keep a failed-update reason from the last run on screen.
             } else {
-                note_signal().set(format!("Remedy {version} is available."));
+                note_signal().set(crate::tr("update-available", &[("version", version.as_str().into())]));
             }
             if can_install_in_app() && (background || INSTALL_WHEN_READY.with(|intent| intent.get())) {
                 spawn_download(app);
@@ -592,7 +592,7 @@ fn finish_check(app: &App, result: Result<Option<Release>, String>, background: 
             offer_signal().set(String::new());
             PENDING.with(|p| *p.borrow_mut() = None);
             if !background {
-                note_signal().set("You're up to date.".into());
+                note_signal().set(crate::tr("update-current", &[]));
             }
         }
         Err(e) => {
@@ -625,7 +625,7 @@ pub(crate) fn spawn_download(app: &App) {
     };
     store_progress(0, None);
     // Tray may show progress. The title bar and status row stay quiet.
-    note_signal().set(download_note(0, None));
+    note_signal().set(download_progress_note(0, None));
     watch_download(app);
     let app2 = app.clone();
     app.background(
@@ -643,7 +643,7 @@ fn finish_download(result: Result<(PathBuf, Release), String>, apply: impl FnOnc
             ready_notes().set(short_notes(&release.notes));
             last_notes_signal().set(release.notes.clone());
             STAGED.with(|s| *s.borrow_mut() = Some((file, release)));
-            if note_signal().get().starts_with("Downloading") {
+            if is_download_note(&note_signal().get()) {
                 note_signal().set(String::new());
             }
             if install {
@@ -663,7 +663,7 @@ pub(crate) fn spawn_apply(app: &App) {
         BUSY.store(false, Ordering::SeqCst);
         return;
     };
-    note_signal().set("Installing update…".into());
+    note_signal().set(crate::tr("update-installing", &[]));
     let app2 = app.clone();
     app.background(
         move || {
@@ -701,13 +701,30 @@ pub fn download_note(received: u64, total: Option<u64>) -> String {
     match total {
         Some(total) if total > 0 => {
             let pct = (received.saturating_mul(100) / total).min(100);
-            format!("Downloading {pct}%")
+            crate::tr("update-downloading-percent", &[("pct", pct.into())])
         }
         _ if received >= 1024 * 1024 => {
-            format!("Downloading {} MB", received / (1024 * 1024))
+            crate::tr("update-downloading-mb", &[("mb", (received / (1024 * 1024)).into())])
         }
-        _ => "Downloading…".to_string(),
+        _ => crate::tr("update-downloading", &[]),
     }
+}
+
+/// The last progress line written, so the note can be told from an error or a status the
+/// words of any language.
+static DL_NOTE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn download_progress_note(received: u64, total: Option<u64>) -> String {
+    let s = download_note(received, total);
+    if let Ok(mut last) = DL_NOTE.lock() {
+        *last = s.clone();
+    }
+    s
+}
+
+/// True while `note` is the download progress line.
+pub fn is_download_note(note: &str) -> bool {
+    !note.is_empty() && DL_NOTE.lock().map(|last| *last == note).unwrap_or(false)
 }
 
 fn store_progress(received: u64, total: Option<u64>) {
@@ -729,11 +746,11 @@ fn load_progress() -> (u64, Option<u64>) {
 fn watch_download(app: &App) {
     let app2 = app.clone();
     app.after(std::time::Duration::from_millis(200), move || {
-        if !BUSY.load(Ordering::SeqCst) || !note_signal().get().starts_with("Downloading") {
+        if !BUSY.load(Ordering::SeqCst) || !is_download_note(&note_signal().get()) {
             return;
         }
         let (got, total) = load_progress();
-        note_signal().set(download_note(got, total));
+        note_signal().set(download_progress_note(got, total));
         watch_download(&app2);
     });
 }
@@ -770,7 +787,7 @@ fn apply_verified(file: &Path, release: &Release) -> Result<(), String> {
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = file;
-        Err("In-app updates are available on Windows, Linux AppImage, and macOS.".into())
+        Err(crate::tr("update-unsupported", &[]))
     }
 }
 
@@ -831,10 +848,7 @@ fn apply_windows(installer: &Path, expected_version: &str, digest: &str) -> Resu
     if !wait_for_boot(&boot_marker) {
         let _ = schedule_windows_waiter(&ps1);
         if !wait_for_boot(&boot_marker) {
-            return Err(
-                "Could not start the install step after download. Install from GitHub Releases."
-                    .into(),
-            );
+            return Err(crate::tr("update-install-not-started", &[]));
         }
     }
     Ok(())
@@ -1037,7 +1051,7 @@ fn apply_macos(archive: &Path) -> Result<(), String> {
     }
     let dest = macos_app_bundle().ok_or("Could not locate Remedy Desktop.app")?;
     if dest.to_string_lossy().starts_with("/Volumes/") {
-        return Err("This copy is on a disk image. Move Remedy Desktop to Applications, then update.".into());
+        return Err(crate::tr("update-on-disk-image", &[]));
     }
     let listing = Command::new("tar")
         .args(["-tzf", &archive.to_string_lossy()])
@@ -1140,7 +1154,7 @@ pub fn ready_notice(ui: &Ui) -> El {
                     l.padding = remedy_ui::core::Insets::symmetric(space(), space() * 2.0);
                 })
                 .child(
-                    w::text(&ui, format!("Remedy {ver} is ready to install."))
+                    w::text(&ui, crate::tr("update-ready", &[("version", ver.as_str().into())]))
                         .style(typo(META)),
                 )
                 .child(
@@ -1153,7 +1167,7 @@ pub fn ready_notice(ui: &Ui) -> El {
                             l.min_width = Length::Px(0.0);
                         }),
                 )
-                .child(w::button(&ui, "Restart", press_apply).variant("primary"))
+                .child(w::button(&ui, || crate::tr("update-restart", &[]), press_apply).variant("primary"))
         },
     )
     .el()
@@ -1236,11 +1250,11 @@ pub fn rollback() -> Result<(), String> {
     let dir = update_store();
     let previous = dir.join("previous-setup.bin");
     if !previous.exists() {
-        return Err("No previous build is kept on this PC.".into());
+        return Err(crate::tr("update-no-previous", &[]));
     }
-    let version = previous_version().ok_or("The cached build has no version.")?;
+    let version = previous_version().ok_or_else(|| crate::tr("update-previous-no-version", &[]))?;
     let signature = std::fs::read_to_string(dir.join("previous-signature"))
-        .map_err(|_| "The cached build has no saved signature. Download that version from Releases.")?;
+        .map_err(|_| crate::tr("update-previous-no-signature", &[]))?;
     let mut release = Release::new(version, "");
     release.signature = signature;
     apply_verified(&previous, &release)

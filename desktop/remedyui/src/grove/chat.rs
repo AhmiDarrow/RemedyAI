@@ -22,6 +22,7 @@ use crate::studio::Conn;
 use super::api::Attachment;
 use super::logic::{self, StoryMessage, TodoRow};
 use super::state::Grove;
+use super::{say, tr};
 
 /// Which room the talk bar belongs to.
 pub(super) enum RoomKind {
@@ -100,13 +101,14 @@ fn feed(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
         let (ui, shown, hidden) = (ui.clone(), shown.clone(), hidden.clone());
         move || {
             let (shown, hidden) = (shown.clone(), hidden.clone());
+            let u = ui.clone();
             w::row(&ui)
                 .justify(Justify::Center)
                 .layout(|l| l.width = Length::Percent(1.0))
                 .child(
                     w::button(
                         &ui,
-                        move || format!("Show earlier messages ({} more)", hidden.get()),
+                        move || say(&u, "grove-earlier", &[("count", hidden.get().into())]),
                         move || shown.update(|n| *n += crate::depth::EARLIER_STEP),
                     )
                     .variant("quiet"),
@@ -153,7 +155,7 @@ fn feed(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
             l.basis = Length::Px(0.0);
             l.min_height = Length::Px(0.0);
         })
-        .semantics(Semantics::new(Role::Region).label("Chat feed"));
+        .semantics(Semantics::new(Role::Region).label(tr(ui, "grove-feed-label")));
     let (scroll, end) = crate::chat::measured_feed(ui, scroll, content, following, || true);
     let viewport = scroll.clone();
     let go_latest = move || {
@@ -205,7 +207,7 @@ fn message_row(ui: &Ui, grove: &Grove, msg: &StoryMessage) -> El {
     };
     let who = if user {
         let n = grove.studio.user_name.get();
-        if n.trim().is_empty() { "You".into() } else { n }
+        if n.trim().is_empty() { tr(ui, "grove-you") } else { n }
     } else {
         grove.partner()
     };
@@ -360,10 +362,7 @@ fn empty_state(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
                         l.width = Length::Percent(1.0);
                         l.min_width = Length::Px(0.0);
                     });
-                let sub = w::text(
-                    &ui,
-                    "A goal, an errand, a receipt, a bug — tell me, and I’ll take it from here.",
-                )
+                let sub = w::text(&ui, tr(&ui, "grove-empty-sub"))
                 .text_align(remedy_ui::style::TextAlign::Center)
                 .style(crate::tokens::typo(crate::tokens::BODY).foreground(colors.muted))
                 .layout(|l| {
@@ -371,7 +370,7 @@ fn empty_state(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
                     l.width = Length::Percent(1.0);
                     l.min_width = Length::Px(0.0);
                 });
-                let hints = w::text(&ui, hint_line(&grove.agent_gender.get()))
+                let hints = w::text(&ui, tr(&ui, "grove-hint-line"))
                     .text_align(remedy_ui::style::TextAlign::Center)
                     .style(crate::tokens::typo(crate::tokens::META).foreground(colors.muted))
                     .layout(|l| {
@@ -383,10 +382,10 @@ fn empty_state(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
                     .justify(Justify::Center)
                     .layout(|l| l.width = Length::Percent(1.0));
                 for (label, text) in starters {
-                    let label = (*label).to_string();
-                    let text = (*text).to_string();
+                    let (label, text) = (*label, *text);
                     let g = grove.clone();
-                    let b = w::button(&ui, label, move || starter(&g, &text))
+                    let (u_label, u_text) = (ui.clone(), ui.clone());
+                    let b = w::button(&ui, move || tr(&u_label, label), move || starter(&g, &tr(&u_text, text)))
                         .variant("quiet")
                         .style(crate::tokens::chip(&colors, false));
                     row = row.child(b);
@@ -440,31 +439,27 @@ fn starter(grove: &Grove, text: &str) {
 }
 
 fn greeting_title(grove: &Grove) -> String {
-    // messages().text needs a Ui, but this is a plain string helper used
-    // from a text closure. The English defaults match en-US.ftl hello keys.
-    let hello = match logic::hello_key(grove.hour()) {
-        "grove-hello-late" => "Good evening",
-        "grove-hello-morning" => "Good morning",
-        "grove-hello-afternoon" => "Good afternoon",
-        _ => "Good evening",
-    };
+    // A plain helper used from a text closure: the Grove keeps the window's
+    // locale (and tracks it), so no Ui is needed here.
+    let hello = grove.say(logic::hello_key(grove.hour()), &[]);
     let name = grove.studio.user_name.get();
     match name.split_whitespace().next() {
-        Some(first) if !first.is_empty() => format!("{hello}, {first}"),
-        _ => hello.to_string(),
+        Some(first) if !first.is_empty() => {
+            grove.say("grove-greeting-name", &[("hello", hello.into()), ("name", first.into())])
+        }
+        _ => hello,
     }
 }
 
-fn hint_line(_gender: &str) -> String {
-    "Enter send · Shift+Enter new line · Attach · Speak · Enter steers mid-work".into()
-}
-
-fn steer_label(gender: &str) -> String {
-    match gender.to_ascii_lowercase().as_str() {
-        "male" => "Steer — he takes it in without stopping".into(),
-        "neutral" => "Steer — they take it in without stopping".into(),
-        _ => "Steer — she takes it in without stopping".into(),
-    }
+fn steer_label(ui: &Ui, gender: &str) -> String {
+    tr(
+        ui,
+        match gender.to_ascii_lowercase().as_str() {
+            "male" => "grove-steer-label-he",
+            "neutral" => "grove-steer-label-they",
+            _ => "grove-steer-label-she",
+        },
+    )
 }
 
 fn errors(ui: &Ui, grove: Grove) -> El {
@@ -522,7 +517,7 @@ fn attach_rail(ui: &Ui, grove: Grove) -> El {
                             .align(Align::Center)
                             .gap(crate::tokens::space() * 1.0)
                             .child(w::text(&ui, name))
-                            .child(w::button(&ui, "Remove", move || {
+                            .child(w::button(&ui, tr(&ui, "grove-remove"), move || {
                                 let list = g2.attachments.get();
                                 if let Some(i) = list.iter().position(|x| x.name == idx_name) {
                                     g2.remove_attachment(i);
@@ -533,7 +528,7 @@ fn attach_rail(ui: &Ui, grove: Grove) -> El {
                 let g = grove.clone();
                 let uploading = show(&ui, move || g.uploading.get(), {
                     let ui = ui.clone();
-                    move || w::text(&ui, "uploading…").variant("muted")
+                    move || w::text(&ui, tr(&ui, "grove-uploading")).variant("muted")
                 })
                 .el();
                 w::column(&ui).child(row).child(uploading)
@@ -553,11 +548,12 @@ fn turn_line(ui: &Ui, grove: Grove) -> El {
             let g = grove.clone();
             move || {
                 let g = g.clone();
+                let u = ui.clone();
                 w::text(&ui, "").variant("muted").text(move || {
                     if g.waiting_on_you() {
-                        "Waiting for you…".to_string()
+                        tr(&u, "grove-turn-waiting")
                     } else {
-                        "Working…".to_string()
+                        tr(&u, "life-task-working")
                     }
                 })
             }
@@ -570,17 +566,17 @@ fn ready(grove: &Grove) -> bool {
     grove.local_only || matches!(grove.studio.conn.get(), Conn::Ready)
 }
 
-fn placeholder_for(grove: &Grove, kind: &RoomKind) -> String {
+fn placeholder_for(ui: &Ui, grove: &Grove, kind: &RoomKind) -> String {
     match kind {
-        RoomKind::Home => "Tell me anything — a goal, an errand, a receipt, a bug…".into(),
-        RoomKind::Alongside => "Tell me what to do — I’ll drive, you watch.".into(),
+        RoomKind::Home => tr(ui, "grove-ph-home"),
+        RoomKind::Alongside => tr(ui, "grove-ph-alongside"),
         RoomKind::Goal(id) => {
             let title = grove
                 .goal(id)
                 .map(|g| g.title)
                 .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| "this plot".into());
-            format!("Talk inside “{title}” — attach anything…")
+                .unwrap_or_else(|| tr(ui, "grove-plot-fallback"));
+            say(ui, "grove-ph-goal", &[("title", title.into())])
         }
     }
 }
@@ -589,8 +585,8 @@ fn composer(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> El {
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
     let line = colors.line.unwrap_or(colors.accent.mix_oklab(colors.bg, 0.65));
-    let placeholder = placeholder_for(&grove, &kind);
-    let field = w::text_area(ui, "Talk to Remedy")
+    let placeholder = placeholder_for(ui, &grove, &kind);
+    let field = w::text_area(ui, tr(ui, "grove-talk-label"))
         .placeholder(placeholder)
         .submit_on_enter(true);
     let f_change = field.clone();
@@ -652,11 +648,12 @@ fn composer(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> El {
             let g = grove.clone();
             move || {
                 let g = g.clone();
+                let u = ui.clone();
                 w::text(&ui, "").variant("muted").text(move || {
                     if !ready(&g) {
-                        "Connecting…".to_string()
+                        tr(&u, "grove-connecting")
                     } else {
-                        "Steer me — say it and I fold it in as I go".to_string()
+                        tr(&u, "grove-steer-hint")
                     }
                 })
             }
@@ -666,40 +663,31 @@ fn composer(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> El {
 
     let g_att = grove.clone();
     let app_att = app.clone();
-    let attach = w::button(ui, "Attach", move || {
+    let u_att = ui.clone();
+    let attach = w::button(ui, tr(ui, "composer-attach"), move || {
         if let Some(app) = &app_att {
             g_att.pick_files(app);
         } else {
-            g_att
-                .attach_error
-                .set("The file picker is not available in this preview.".into());
+            g_att.attach_error.set(tr(&u_att, "grove-no-picker"));
         }
     })
-    .semantics(Semantics::new(Role::Button).label("Attach a file, receipt, or image").action(Action::Click));
+    .semantics(Semantics::new(Role::Button).label(tr(ui, "grove-attach-title")).action(Action::Click));
 
     let g_mic = grove.clone();
     let mic = w::button(
         ui,
         {
             let g = grove.clone();
-            move || {
-                if g.mic_on.get() {
-                    "Stop".to_string()
-                } else {
-                    "Speak".to_string()
-                }
-            }
+            let u = ui.clone();
+            move || tr(&u, if g.mic_on.get() { "composer-stop" } else { "bar-speak" })
         },
         move || g_mic.mic(),
     )
         .semantics({
             let g = grove.clone();
+            let u = ui.clone();
             move || {
-                let label = if g.mic_on.get() {
-                    "Stop listening"
-                } else {
-                    "Speak instead of typing"
-                };
+                let label = tr(&u, if g.mic_on.get() { "grove-mic-stop-label" } else { "grove-mic-start-label" });
                 Semantics::new(Role::Button).label(label).action(Action::Click)
             }
         });
@@ -710,7 +698,7 @@ fn composer(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> El {
         let g = grove.clone();
         move || {
             let g = g.clone();
-            w::button(&ui, "Stop reply", move || g.stop())
+            w::button(&ui, tr(&ui, "grove-stop-reply"), move || g.stop())
         }
     })
     .el();
@@ -721,13 +709,8 @@ fn composer(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> El {
         ui,
         {
             let g = grove.clone();
-            move || {
-                if g.streaming.get() {
-                    "Steer".to_string()
-                } else {
-                    "Send".to_string()
-                }
-            }
+            let u = ui.clone();
+            move || tr(&u, if g.streaming.get() { "composer-steer" } else { "composer-send" })
         },
         move || send_field(&g_go, &f_go),
     )
@@ -740,11 +723,12 @@ fn composer(ui: &Ui, grove: Grove, app: Option<App>, kind: RoomKind) -> El {
     })
     .semantics({
         let g = grove.clone();
+        let u = ui.clone();
         move || {
             let label = if g.streaming.get() {
-                steer_label(&g.agent_gender.get())
+                steer_label(&u, &g.agent_gender.get())
             } else {
-                "Send".into()
+                tr(&u, "composer-send")
             };
             Semantics::new(Role::Button).label(label).action(Action::Click)
         }

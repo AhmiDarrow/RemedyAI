@@ -614,6 +614,7 @@ impl Chrome {
     pub fn set_locale(self, ui: &Ui, id: &str) {
         self.locale.set(id.to_string());
         let tag = crate::tray_copy::fluent_tag(id);
+        crate::set_tag(&tag);
         ui.set_locale(tag.clone());
         if let Some(app) = self.app() {
             app.set_locale(Some(tag));
@@ -1147,10 +1148,10 @@ fn apply_feed(c: Chrome, res: Result<updates::Feed, String>) {
     let ui = c.ui_slot.get();
     let say = |id: &str, args: &[(&str, remedy_ui::i18n::Arg)]| -> String {
         if let Some(ui) = &ui {
-            messages().format(ui, id, args)
+            crate::fmt_ui(ui, id, args)
         } else {
             let tag = crate::tray_copy::fluent_tag(&c.locale.get());
-            messages().format_in(&tag, id, None, args)
+            crate::fmt_in(&tag, id, None, args)
         }
     };
     let text = match res {
@@ -1481,7 +1482,7 @@ fn session_title(studio: &Studio) -> String {
         .find(|s| Some(&s.id) == id.as_ref())
         .map(|s| {
             if s.title.is_empty() {
-                "Untitled".into()
+                crate::tr("palette-untitled", &[])
             } else {
                 s.title
             }

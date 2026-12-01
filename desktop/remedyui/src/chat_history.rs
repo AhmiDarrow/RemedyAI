@@ -207,7 +207,7 @@ impl History {
                     } else {
                         st.depth
                             .notice
-                            .set("Could not open that turn. Select a mark to retry.".into());
+                            .set(crate::tr("chat-history-retry", &[]));
                     }
                 });
             },
@@ -304,7 +304,7 @@ impl History {
                     let colors = ui_list.theme().colors.clone();
                     w::virtual_list(
                         &ui_list,
-                        "Conversation history, newest first",
+                        crate::tr("chat-history-label", &[]),
                         items,
                         MARK_HEIGHT,
                         move |index, turn| history.mark(&u, &studio, turn.clone(), index == 0),
@@ -330,12 +330,12 @@ impl History {
     }
 
     fn mark(&self, ui: &Ui, studio: &Studio, turn: Turn, newest: bool) -> El {
-        let title = if turn.title.is_empty() {
-            "Message"
+        let title: String = if turn.title.is_empty() {
+            crate::tr("chat-history-message", &[])
         } else {
-            &turn.title
+            turn.title.clone()
         };
-        let label = format!("Turn {} · {title}", turn.number);
+        let label = crate::tr("chat-history-turn-title", &[("number", turn.number.into()), ("title", title.as_str().into())]);
         let preview_turn = turn.clone();
         let hot = Signal::new(false);
         let selected = self.selected;
@@ -402,7 +402,7 @@ fn attach_preview(ui: &Ui, mark: El, turn: Turn) -> El {
         };
         let colors = ui.theme().colors.clone();
         let title = if turn.title.is_empty() {
-            "Message".to_owned()
+            crate::tr("chat-history-message", &[])
         } else {
             snippet(&turn.title, 58)
         };
@@ -424,7 +424,7 @@ fn attach_preview(ui: &Ui, mark: El, turn: Turn) -> El {
             .pass_through()
             .semantics(Semantics::new(Role::Group).hidden(true))
             .child(
-                w::text(&ui, format!("Turn {}", turn.number))
+                w::text(&ui, crate::tr("chat-history-turn", &[("number", turn.number.into())]))
                     .style(crate::tokens::section_kicker(&colors))
                     .pass_through(),
             )

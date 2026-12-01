@@ -19,6 +19,7 @@ use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui, show};
 
 use super::DiagnosticsPanel;
+use crate::messages;
 use super::model::{self, HiveRow};
 
 /// The hive card. Always present, including while diagnostics are still loading.
@@ -26,7 +27,10 @@ pub(crate) fn section(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     let unit = ui.theme().spacing.unit;
     w::card(ui)
         .gap(unit * 2.0)
-        .semantics(Semantics::new(Role::Group).label("Hive"))
+        .semantics({
+            let u = ui.clone();
+            move || Semantics::new(Role::Group).label(messages().text(&u, "diag-hive"))
+        })
         .child(heading(ui, panel))
         .child(hive_error(ui, panel))
         .child(spawn_form(ui, panel))
@@ -41,22 +45,36 @@ fn heading(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     let foragers = panel.live_foragers;
     w::column(ui)
         .gap(ui.theme().spacing.unit * 0.5)
-        .child(w::text(ui, "Hive").variant("strong"))
+        .child(w::text(ui, label(ui, "diag-hive")).variant("strong"))
         .child(
-            w::text(ui, move || {
-                let mut line = model::HIVE_INTRO.to_string();
-                if ready.get() {
-                    let live = rows.get().iter().filter(|r| model::hive_is_live(r)).count();
-                    line.push_str(&format!(
-                        " · {live} live · {} posts · {} foraging",
-                        posts.get(),
-                        foragers.get()
-                    ));
+            w::text(ui, {
+                let u = ui.clone();
+                move || {
+                    let mut line = messages().text(&u, "diag-hive-intro");
+                    if ready.get() {
+                        let live = rows.get().iter().filter(|r| model::hive_is_live(r)).count();
+                        line.push_str(" · ");
+                        line.push_str(&crate::fmt_ui(
+                            &u,
+                            "diag-hive-counts",
+                            &[
+                                ("live", live.into()),
+                                ("posts", posts.get().into()),
+                                ("foragers", foragers.get().into()),
+                            ],
+                        ));
+                    }
+                    line
                 }
-                line
             })
             .variant("small"),
         )
+}
+
+/// A label that follows the window locale.
+fn label(ui: &Ui, key: &'static str) -> impl Fn() -> String + 'static {
+    let u = ui.clone();
+    move || messages().text(&u, key)
 }
 
 fn hive_error(ui: &Ui, panel: &DiagnosticsPanel) -> El {
@@ -80,8 +98,8 @@ fn hive_error(ui: &Ui, panel: &DiagnosticsPanel) -> El {
 fn spawn_form(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     let unit = ui.theme().spacing.unit;
     let goal = panel.goal;
-    let field = w::text_area(ui, "Task instructions")
-        .placeholder("What should Remedy work on in the background?");
+    let field = w::text_area(ui, messages().text(ui, "diag-hive-instructions"))
+        .placeholder(messages().text(ui, "diag-hive-instructions-hint"));
     let sink = field.clone();
     let field = field.on_change(move || goal.set(sink.value()));
     let input = field.el().layout(|l| l.min_height = Length::Px(56.0));
@@ -104,7 +122,7 @@ fn spawn_form(ui: &Ui, panel: &DiagnosticsPanel) -> El {
             }
         });
     let input = watch_clear(input, field, panel);
-    let steps = labeled_stepper(ui, "Steps", panel.budget, 1.0, 16.0, 1.0);
+    let steps = labeled_stepper(ui, "diag-hive-steps", panel.budget, 1.0, 16.0, 1.0);
     let pulse = show(
         ui,
         {
@@ -114,7 +132,7 @@ fn spawn_form(ui: &Ui, panel: &DiagnosticsPanel) -> El {
         {
             let ui = ui.clone();
             let pulse = panel.pulse;
-            move || labeled_stepper(&ui, "Every (seconds)", pulse, 30.0, 3600.0, 30.0)
+            move || labeled_stepper(&ui, "diag-hive-every", pulse, 30.0, 3600.0, 30.0)
         },
     )
     .el();
@@ -123,8 +141,11 @@ fn spawn_form(ui: &Ui, panel: &DiagnosticsPanel) -> El {
         .gap(unit * 2.0)
         .child(w::segmented(
             ui,
-            "Cadence",
-            &["Run once", "Repeat"],
+            &messages().text(ui, "diag-hive-cadence"),
+            &[
+                messages().text(ui, "diag-hive-run-once").as_str(),
+                messages().text(ui, "diag-hive-repeat").as_str(),
+            ],
             panel.cadence,
         ))
         .child(steps)
@@ -154,27 +175,27 @@ fn watch_clear(host: El, field: remedy_ui::TextField, panel: &DiagnosticsPanel) 
     })
 }
 
-fn labeled_stepper(ui: &Ui, label: &str, value: Signal<f64>, min: f64, max: f64, step: f64) -> El {
+fn labeled_stepper(ui: &Ui, key: &'static str, value: Signal<f64>, min: f64, max: f64, step: f64) -> El {
     let unit = ui.theme().spacing.unit;
     w::row(ui)
         .align(Align::Center)
         .gap(unit)
-        .child(w::text(ui, label).variant("small"))
-        .child(w::stepper(ui, label, value, min, max, step))
+        .child(w::text(ui, label(ui, key)).variant("small"))
+        .child(w::stepper(ui, messages().text(ui, key), value, min, max, step))
 }
 
 fn start_button(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     let spawning = panel.spawning;
     let goal = panel.goal;
     let panel = panel.clone();
+    let u = ui.clone();
     w::button(
         ui,
         move || -> String {
-            if spawning.get() {
-                "Starting…".into()
-            } else {
-                "Start task".into()
-            }
+            messages().text(
+                &u,
+                if spawning.get() { "diag-hive-starting" } else { "diag-hive-start" },
+            )
         },
         move || panel.spawn_task(),
     )
@@ -217,7 +238,7 @@ fn roster(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     let empty = show(ui, move || rows.get().is_empty(), {
         let ui = ui.clone();
         move || {
-            w::text(&ui, "No daughters hired.")
+            w::text(&ui, label(&ui, "diag-hive-empty"))
                 .variant("small")
                 .padding(Insets::symmetric(ui.theme().spacing.unit * 2.0, 0.0))
         }
@@ -253,11 +274,13 @@ fn hive_row(ui: &Ui, panel: &DiagnosticsPanel, row: &HiveRow) -> El {
     let id = row.id.clone();
     let rows = panel.rows;
     let id_label = id.clone();
+    let say_ui = ui.clone();
     let label = w::text(ui, move || {
+        let say = |id: &str, args: &[(&str, remedy_ui::i18n::Arg)]| crate::fmt_ui(&say_ui, id, args);
         rows.get()
             .iter()
             .find(|r| r.id == id_label)
-            .map(model::hive_row_label)
+            .map(|r| model::hive_row_label(r, &say))
             .unwrap_or_default()
     })
     .style(StylePatch::new().weight(600.0).text_size(small))
@@ -400,7 +423,7 @@ fn reassign_button(ui: &Ui, panel: &DiagnosticsPanel, id: &str) -> El {
                 let busy = panel.hive_busy;
                 let panel_c = panel.clone();
                 let id_c = id.clone();
-                w::button(&ui, "Reassign", move || toggle_assign(&panel_c, &id_c))
+                w::button(&ui, label(&ui, "diag-hive-reassign"), move || toggle_assign(&panel_c, &id_c))
                     .variant("quiet")
                     .disabled(move || busy.get())
             }
@@ -430,14 +453,18 @@ fn retire_button(ui: &Ui, panel: &DiagnosticsPanel, id: &str) -> El {
                 let id_tone = id.clone();
                 let panel_c = panel.clone();
                 let id_c = id.clone();
+                let u = ui.clone();
                 w::button(
                     &ui,
                     move || -> String {
-                        if pending.get().as_deref() == Some(id_label.as_str()) {
-                            "Confirm stop".into()
-                        } else {
-                            "Stop".into()
-                        }
+                        messages().text(
+                            &u,
+                            if pending.get().as_deref() == Some(id_label.as_str()) {
+                                "diag-hive-confirm-stop"
+                            } else {
+                                "diag-hive-stop"
+                            },
+                        )
                     },
                     move || panel_c.retire_task(&id_c),
                 )
@@ -474,7 +501,8 @@ fn assign_editor(ui: &Ui, panel: &DiagnosticsPanel, id: &str) -> El {
 fn editor(ui: &Ui, panel: &DiagnosticsPanel, id: &str) -> El {
     let unit = ui.theme().spacing.unit;
     let draft = panel.assign_draft.get();
-    let field = w::text_input(ui, "Updated task instructions").placeholder("New goal…");
+    let field = w::text_input(ui, messages().text(ui, "diag-hive-new-instructions"))
+        .placeholder(messages().text(ui, "diag-hive-new-goal"));
     field.set_value(&draft);
     let sink = field.clone();
     let draft_sig = panel.assign_draft;
@@ -487,11 +515,11 @@ fn editor(ui: &Ui, panel: &DiagnosticsPanel, id: &str) -> El {
     let draft_now = panel.assign_draft;
     let panel_b = panel.clone();
     let id_b = id.to_string();
-    let save = w::button(ui, "Save", move || panel_b.assign_task(&id_b))
+    let save = w::button(ui, label(ui, "diag-hive-save"), move || panel_b.assign_task(&id_b))
         .variant("primary")
         .disabled(move || busy.get() || draft_now.get().trim().is_empty());
     let panel_c = panel.clone();
-    let cancel = w::button(ui, "Cancel", move || panel_c.assign_target.set(None)).variant("quiet");
+    let cancel = w::button(ui, label(ui, "cancel"), move || panel_c.assign_target.set(None)).variant("quiet");
     w::row(ui)
         .align(Align::Center)
         .gap(unit * 1.5)

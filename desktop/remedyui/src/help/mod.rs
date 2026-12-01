@@ -6,7 +6,7 @@
 //! Ctrl+/ stay with the chrome — this module does not bind them.
 
 mod article;
-mod catalog;
+pub(crate) mod catalog;
 mod panel;
 mod search;
 

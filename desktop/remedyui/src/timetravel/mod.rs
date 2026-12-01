@@ -15,7 +15,8 @@ use std::rc::Rc;
 
 use crate::studio::Studio;
 use crate::tool_button_sized;
-use api::Step;
+use api::{Fault, Step};
+use crate::messages;
 use remedy_ui::a11y::{Action, Role, Semantics};
 use remedy_ui::core::{Color, Insets};
 use remedy_ui::input::Key;
@@ -42,7 +43,7 @@ pub struct TimeTravel {
     loading: Signal<bool>,
     /// Message id of the restore in flight, if any.
     busy: Signal<Option<String>>,
-    error: Signal<Option<String>>,
+    error: Signal<Option<Fault>>,
     /// User message waiting for Restore / Cancel.
     confirm: Signal<Option<String>>,
     /// Bumped when the session or the open flag changes, so a late reply is dropped.
@@ -196,7 +197,7 @@ impl TimeTravel {
         let Ok(wake) = waker() else {
             self.loading.set(false);
             self.busy.set(None);
-            self.error.set(Some("Failed to load timeline".into()));
+            self.error.set(Some(Fault::Load));
             return;
         };
         let spawned = std::thread::Builder::new()
@@ -221,7 +222,7 @@ impl TimeTravel {
         if spawned.is_err() {
             self.loading.set(false);
             self.busy.set(None);
-            self.error.set(Some("Failed to load timeline".into()));
+            self.error.set(Some(Fault::Load));
         }
     }
 
@@ -231,8 +232,7 @@ impl TimeTravel {
             return;
         }
         if self.offline.get() || studio.local_only {
-            self.error
-                .set(Some("The mind is not connected. Start this chat once it is.".into()));
+            self.error.set(Some(Fault::Offline));
             return;
         }
         let Some(session) = live_session(studio) else {
@@ -250,7 +250,7 @@ impl TimeTravel {
         let Ok(wake) = waker() else {
             self.restoring.set(false);
             self.busy.set(None);
-            self.error.set(Some("Restore failed".into()));
+            self.error.set(Some(Fault::Restore));
             return;
         };
         let spawned = std::thread::Builder::new()
@@ -283,7 +283,7 @@ impl TimeTravel {
         if spawned.is_err() {
             self.restoring.set(false);
             self.busy.set(None);
-            self.error.set(Some("Restore failed".into()));
+            self.error.set(Some(Fault::Restore));
         }
     }
 }
@@ -367,7 +367,10 @@ fn rail(ui: &Ui, tt: &TimeTravel, studio: &Studio) -> El {
     let close_tt = tt.clone();
     let frame = frame
         .focusable(true)
-        .semantics(Semantics::new(Role::Group).label("Time Travel"))
+        .semantics({
+            let u = ui.clone();
+            move || Semantics::new(Role::Group).label(messages().text(&u, "timetravel-title"))
+        })
         .on_key_capture(move |event| {
             if event.pressed && event.key == Key::Escape {
                 close_tt.close();
@@ -403,7 +406,10 @@ fn header(ui: &Ui, tt: &TimeTravel) -> El {
         })
         .style(StylePatch::new().border_side(BorderEdge::Bottom, BorderSide::new(1.0, line)))
         .child(
-            w::text(ui, "Time Travel")
+            w::text(ui, {
+                let u = ui.clone();
+                move || messages().text(&u, "timetravel-title")
+            })
                 .variant("strong")
                 .style(
                     StylePatch::new()
@@ -415,7 +421,10 @@ fn header(ui: &Ui, tt: &TimeTravel) -> El {
         .child(tool_button_sized(
             ui,
             w::Icon::Close,
-            "Close Time Travel",
+            {
+                let u = ui.clone();
+                move || messages().text(&u, "timetravel-close")
+            },
             move || close.close(),
             28.0,
             16.0,
@@ -425,10 +434,8 @@ fn header(ui: &Ui, tt: &TimeTravel) -> El {
 fn intro(ui: &Ui) -> El {
     let unit = ui.theme().spacing.unit;
     let muted = ui.theme().colors.muted;
-    w::text(
-        ui,
-        "Click a step to roll back chat history, best-effort workspace file writes, and mid-task checkpoints to that moment.",
-    )
+    let u = ui.clone();
+    w::text(ui, move || messages().text(&u, "timetravel-intro"))
     .variant("muted")
     .style(
         StylePatch::new()
@@ -453,7 +460,13 @@ fn error_line(ui: &Ui, tt: &TimeTravel) -> El {
         let danger = u.theme().colors.danger;
         let unit = u.theme().spacing.unit;
         let tt = tt_text.clone();
-        w::text(&u, move || tt.error.get().unwrap_or_default())
+        let say_ui = u.clone();
+        w::text(&u, move || {
+            let say = |id: &str, args: &[(&str, remedy_ui::i18n::Arg)]| {
+                crate::fmt_ui(&say_ui, id, args)
+            };
+            tt.error.get().map(|fault| fault.say(&say)).unwrap_or_default()
+        })
             .style(StylePatch::new().foreground(danger).text_size(crate::tokens::size(crate::tokens::LABEL)))
             .padding(Insets {
                 top: 0.0,
@@ -483,7 +496,7 @@ fn scroll_body(ui: &Ui, tt: &TimeTravel, studio: &Studio) -> El {
             show(
                 ui,
                 move || live_session(&studio_missing).is_none(),
-                move || empty(&u_missing, "No session", "Open a chat to browse its timeline."),
+                move || empty(&u_missing, "timetravel-no-session-title", "timetravel-no-session-hint"),
             )
             .fallback(move || loaded(&u_rest, &tt_rest, &studio_rest))
             .el(),
@@ -510,7 +523,7 @@ fn steps_or_empty(ui: &Ui, tt: &TimeTravel, studio: &Studio) -> El {
     show(
         ui,
         move || api::user_steps(&tt_empty.steps.get()).is_empty(),
-        move || empty(&u_empty, "No steps yet", "Send a message to build the timeline."),
+        move || empty(&u_empty, "timetravel-no-steps-title", "timetravel-no-steps-hint"),
     )
     .fallback(move || step_list(&u_list, &tt_list, &studio_list))
     .el()
@@ -518,7 +531,8 @@ fn steps_or_empty(ui: &Ui, tt: &TimeTravel, studio: &Studio) -> El {
 
 fn loading(ui: &Ui) -> El {
     let unit = ui.theme().spacing.unit;
-    w::text(ui, "Loading…")
+    let u = ui.clone();
+    w::text(ui, move || messages().text(&u, "timetravel-loading"))
         .variant("muted")
         .style(StylePatch::new().text_size(crate::tokens::size(crate::tokens::META)))
         .padding(Insets {
@@ -542,7 +556,10 @@ fn step_list(ui: &Ui, tt: &TimeTravel, studio: &Studio) -> El {
             start: unit * 3.0,
         })
         .layout(|layout| l_width(layout))
-        .semantics(Semantics::new(Role::List).label("Timeline"))
+        .semantics({
+            let u = ui.clone();
+            move || Semantics::new(Role::List).label(messages().text(&u, "timetravel-timeline"))
+        })
         .bind(move || {
             dst.set(api::user_steps(&src.get()));
         });
@@ -572,9 +589,10 @@ fn step_row(ui: &Ui, tt: &TimeTravel, studio: &Studio, message_id: String) -> El
         .semantics({
             let steps = tt.steps.clone();
             let id = message_id.clone();
+            let u = ui.clone();
             move || {
                 let label = user_field(&steps.get(), &id, |step| step.label.clone())
-                    .unwrap_or_else(|| "Timeline step".into());
+                    .unwrap_or_else(|| messages().text(&u, "timetravel-timeline-step"));
                 Semantics::new(Role::ListItem).label(label)
             }
         })
@@ -752,18 +770,22 @@ fn step_card(ui: &Ui, tt: &TimeTravel, message_id: String) -> El {
         .semantics({
             let steps = steps.clone();
             let id = message_id.clone();
+            let u = ui.clone();
             move || {
                 let label = user_field(&steps.get(), &id, |step| step.label.clone())
-                    .unwrap_or_else(|| "Step".into());
+                    .unwrap_or_else(|| messages().text(&u, "timetravel-step"));
                 Semantics::new(Role::Button)
-                    .label(format!("{label}. Restore to this step"))
+                    .label(crate::fmt_ui(&u, "timetravel-step-restore", &[("label", label.into())]))
                     .action(Action::Click)
             }
         })
         .child(step_title(ui, &message_id, &steps, accent, muted))
         .child(step_preview(ui, &message_id, &steps, text))
         .child(step_arrow(ui, tt, &message_id, muted));
-    w::tooltip(&card_el, "Restore to this step");
+    w::tooltip(&card_el, {
+        let u = ui.clone();
+        move || messages().text(&u, "timetravel-restore-tip")
+    });
     card_el
 }
 
@@ -807,10 +829,14 @@ fn step_title(
                     move || {
                         let steps = steps.clone();
                         let id = id.clone();
+                        let u2 = u.clone();
                         w::text(&u, move || {
                             let count =
                                 user_field(&steps.get(), &id, |step| step.tool_count).unwrap_or(0);
-                            format!(" · {count} tools")
+                            format!(
+                                " · {}",
+                                crate::fmt_ui(&u2, "timetravel-tools", &[("count", count.into())])
+                            )
                         })
                         .style(
                             StylePatch::new()
@@ -867,6 +893,7 @@ fn confirm_box(ui: &Ui, tt: &TimeTravel, studio: &Studio, message_id: String) ->
     let secondary = colors.text.mix_oklab(colors.muted, 0.35);
     let steps = tt.steps.clone();
     let id = message_id.clone();
+    let say_ui = ui.clone();
     w::column(ui)
         .gap(unit * 1.5)
         .padding(Insets::all(unit * 2.0))
@@ -882,8 +909,8 @@ fn confirm_box(ui: &Ui, tt: &TimeTravel, studio: &Studio, message_id: String) ->
             ui.el("timetravel-confirm-copy")
                 .text(move || {
                     let label = user_field(&steps.get(), &id, |step| step.label.clone())
-                        .unwrap_or_else(|| "this step".into());
-                    confirm_copy(&label)
+                        .unwrap_or_else(|| messages().text(&say_ui, "timetravel-this-step"));
+                    confirm_copy(&say_ui, &label)
                 })
                 .style(StylePatch::new().foreground(secondary).text_size(crate::tokens::size(crate::tokens::META)))
                 .layout(|layout| l_width(layout)),
@@ -891,15 +918,20 @@ fn confirm_box(ui: &Ui, tt: &TimeTravel, studio: &Studio, message_id: String) ->
         .child(confirm_actions(ui, tt, studio, message_id))
 }
 
-fn confirm_copy(label: &str) -> RichText {
+/// One sentence from the catalog, with the step label picked out in bold.
+fn confirm_copy(ui: &Ui, label: &str) -> RichText {
+    let full = crate::fmt_ui(ui, "timetravel-confirm", &[("label", label.into())]);
     let mut text = RichText::new();
-    text.push_text("Restore to ");
     let mut strong = TextStylePatch::default();
     strong.weight = Some(600.0);
-    text.push_styled(label, strong);
-    text.push_text(
-        "? Later messages, and checkpoints will be rolled back. Remedy will try to restore workspace files; changes made outside Remedy may remain.",
-    );
+    match (label.is_empty(), full.find(label)) {
+        (false, Some(at)) => {
+            text.push_text(&full[..at]);
+            text.push_styled(label, strong);
+            text.push_text(&full[at + label.len()..]);
+        }
+        _ => text.push_text(&full),
+    }
     text
 }
 
@@ -913,17 +945,19 @@ fn confirm_actions(ui: &Ui, tt: &TimeTravel, studio: &Studio, message_id: String
     let bg = colors.bg;
     let busy = tt.busy.clone();
     let id_label = message_id.clone();
+    let label_ui = ui.clone();
     let tt_go = tt.clone();
     let studio_go = studio.clone();
     let id_go = message_id;
     let restore = w::button(
         ui,
         move || {
-            if busy.get().as_deref() == Some(id_label.as_str()) {
-                "Restoring…".to_string()
+            let key = if busy.get().as_deref() == Some(id_label.as_str()) {
+                "timetravel-restoring"
             } else {
-                "Restore here".to_string()
-            }
+                "timetravel-restore-here"
+            };
+            messages().text(&label_ui, key)
         },
         move || tt_go.restore_at(&studio_go, &id_go),
     )
@@ -948,7 +982,8 @@ fn confirm_actions(ui: &Ui, tt: &TimeTravel, studio: &Studio, message_id: String
             .weight(600.0),
     );
     let tt_cancel = tt.clone();
-    let cancel = w::button(ui, "Cancel", move || tt_cancel.confirm.set(None))
+    let cancel_ui = ui.clone();
+    let cancel = w::button(ui, move || messages().text(&cancel_ui, "cancel"), move || tt_cancel.confirm.set(None))
         .variant("quiet")
         .layout(|layout| {
             layout.min_width = Length::Px(72.0);
@@ -993,7 +1028,10 @@ fn footer(ui: &Ui, tt: &TimeTravel, studio: &Studio) -> El {
         .child(
             w::button(
                 ui,
-                "Refresh timeline",
+                {
+                    let u = ui.clone();
+                    move || messages().text(&u, "timetravel-refresh")
+                },
                 move || tt_load.request_load(live_session(&studio_load), studio_load.local_only),
             )
             .variant("quiet")
@@ -1010,12 +1048,30 @@ fn footer(ui: &Ui, tt: &TimeTravel, studio: &Studio) -> El {
         )
 }
 
-fn empty(ui: &Ui, title: &str, hint: &str) -> El {
+fn empty(ui: &Ui, title_key: &'static str, hint_key: &'static str) -> El {
     let colors = ui.theme().colors.clone();
     let unit = ui.theme().spacing.unit;
-    let title = title.to_string();
-    let hint = hint.to_string();
-    let spoken = format!("{title}. {hint}");
+    let title = {
+        let u = ui.clone();
+        move || messages().text(&u, title_key)
+    };
+    let hint = {
+        let u = ui.clone();
+        move || messages().text(&u, hint_key)
+    };
+    let spoken = {
+        let u = ui.clone();
+        move || {
+            crate::fmt_ui(
+                &u,
+                "timetravel-empty-spoken",
+                &[
+                    ("title", messages().text(&u, title_key).into()),
+                    ("hint", messages().text(&u, hint_key).into()),
+                ],
+            )
+        }
+    };
     let mark = ui
         .el("timetravel-empty-mark")
         .row()
@@ -1050,7 +1106,7 @@ fn empty(ui: &Ui, title: &str, hint: &str) -> El {
             start: unit * 3.0,
         })
         .layout(|layout| l_width(layout))
-        .semantics(Semantics::new(Role::Status).label(spoken))
+        .semantics(move || Semantics::new(Role::Status).label(spoken()))
         .child(mark)
         .child(
             w::text(ui, title)

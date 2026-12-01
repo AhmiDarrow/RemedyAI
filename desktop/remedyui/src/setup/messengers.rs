@@ -10,6 +10,7 @@ use remedy_ui::widgets as w;
 use remedy_ui::{El, TextField, Ui};
 
 use super::chrome;
+use crate::settings::bits::{tx};
 
 #[derive(Clone)]
 pub struct Messenger {
@@ -55,7 +56,7 @@ pub fn status_text(status: &str, reason: &str) -> String {
     match status {
         "needs_setup" => {
             if reason.trim().is_empty() {
-                "needs setup".into()
+                tx("setup-needs-setup").into()
             } else {
                 reason.trim().into()
             }
@@ -66,14 +67,15 @@ pub fn status_text(status: &str, reason: &str) -> String {
 }
 
 pub fn view(ui: &Ui, rows: Signal<Vec<Messenger>>) -> El {
+    crate::settings::bits::bind_ui(ui);
     let unit = ui.theme().spacing.unit;
     let intro = w::column(ui)
         .gap(unit * 0.5)
-        .child(w::text(ui, "Messengers (optional)").variant("strong"))
+        .child(w::text(ui, tx("setup-messengers-optional")).variant("strong"))
         .child(
             w::text(
                 ui,
-                "Talk to Remedy from Telegram, Discord, and more. Chats show up in the session list so you can continue in the desktop app. Skip if you only want the desktop for now.",
+                tx("setup-talk-to-remedy-from-telegram-discord"),
             )
             .variant("muted"),
         );
@@ -96,7 +98,7 @@ fn row(ui: &Ui, m: Messenger) -> El {
         let mut held = slot.borrow_mut();
         if held.is_none() {
             *held = Some(
-                w::secret_input(ui, "Bot token (optional now)").placeholder("Bot token (optional now)"),
+                w::secret_input(ui, tx("setup-bot-token-optional-now")).placeholder(tx("setup-bot-token-optional-now")),
             );
         }
         held.clone().unwrap()

@@ -23,26 +23,26 @@ pub struct Command {
 
 pub fn commands(studio: &Studio, chrome: &Chrome) -> Vec<Command> {
     let mut items = vec![
-        cmd("new", "New Session", "Start a new chat session", "session"),
-        cmd("time-travel", "Time Travel", "Timeline: restore chat & files to an earlier step", "session"),
-        cmd("export", "Export Session", "Download active session as .txt", "session"),
-        cmd("import", "Import Session", "Import a session from .txt / .md", "session"),
-        cmd("palette", "Command palette", "Open this palette", "general"),
-        cmd("plan", "Cycle Chat / Plan / Build", "Pin conversation, planning, or building", "general"),
-        cmd("clean", "Clean view", "Hide the status bar and fold the rails (Ctrl+3)", "general"),
-        cmd("memory", "Memory", "Toggle memory panel", "panel"),
-        cmd("skills", "Skills", "Toggle skills panel", "panel"),
-        cmd("settings", "Settings", "Open Settings", "panel"),
-        cmd("help", "Help", "Searchable offline wiki (F1 / Ctrl+/)", "general"),
-        cmd("diagnostics", "Diagnostics", "Server, local host, hardware, hive", "panel"),
-        cmd("help-troubleshoot", "Troubleshooting", "Open Help → Troubleshooting", "general"),
-        cmd("help-commands", "Slash commands reference", "Open Help → Commands", "general"),
+        cmd("new", "palette-new", "palette-new-desc", "session"),
+        cmd("time-travel", "palette-time-travel", "palette-time-travel-desc", "session"),
+        cmd("export", "palette-export", "palette-export-desc", "session"),
+        cmd("import", "palette-import", "palette-import-desc", "session"),
+        cmd("palette", "palette-title", "palette-palette-desc", "general"),
+        cmd("plan", "palette-plan", "palette-plan-desc", "general"),
+        cmd("clean", "titlebar-clean-view", "palette-clean-desc", "general"),
+        cmd("memory", "menu-memory", "palette-memory-desc", "panel"),
+        cmd("skills", "menu-skills", "palette-skills-desc", "panel"),
+        cmd("settings", "slide-settings", "palette-settings-desc", "panel"),
+        cmd("help", "menu-help", "palette-help-desc", "general"),
+        cmd("diagnostics", "menu-diagnostics", "palette-diagnostics-desc", "panel"),
+        cmd("help-troubleshoot", "palette-troubleshoot", "palette-troubleshoot-desc", "general"),
+        cmd("help-commands", "palette-commands", "palette-commands-desc", "general"),
     ];
     for s in studio.sessions.get() {
         items.push(Command {
             id: format!("session-{}", s.id),
-            label: if s.title.is_empty() { "Untitled".into() } else { s.title },
-            description: format!("{} messages", s.message_count),
+            label: if s.title.is_empty() { crate::tr("palette-untitled", &[]) } else { s.title },
+            description: crate::tr("palette-session-messages", &[("count", s.message_count.into())]),
             category: "session".into(),
         });
     }
@@ -61,8 +61,8 @@ pub fn commands(studio: &Studio, chrome: &Chrome) -> Vec<Command> {
 fn cmd(id: &str, label: &str, description: &str, category: &str) -> Command {
     Command {
         id: id.into(),
-        label: label.into(),
-        description: description.into(),
+        label: crate::tr(label, &[]),
+        description: crate::tr(description, &[]),
         category: category.into(),
     }
 }

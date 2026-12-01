@@ -20,7 +20,7 @@ use remedy_ui::{App, El, Ui, show};
 use super::api::{self, GoalLink, LifeGoal, LifeTask};
 use super::logic::{self, Moment, MomentKind};
 use super::state::{Grove, HomeTab, Place, RoomTab, Surface};
-use super::{chat, child, decision, head, stage};
+use super::{chat, child, decision, head, say, sayer, stage};
 
 /// Grove, or a way back plus the Studio shell.
 pub(super) fn root(
@@ -153,7 +153,10 @@ pub(super) fn frame(
     let watch = ui.el("grove-pages").bind({
         let g = grove.clone();
         let pages = pages;
+        let locale_ui = ui.clone();
         move || {
+            // Notes raised off a widget are worded in the window's locale.
+            g.locale.set_if_changed(locale_ui.locale());
             let next = page_key(&g);
             if *last.borrow() != next {
                 *last.borrow_mut() = next.clone();
@@ -298,9 +301,13 @@ fn visiting_talk(ui: &Ui, grove: Grove, app: Option<App>) -> El {
             .padding(bar_insets(unit))
             .layout(|l| l.width = Length::Percent(1.0))
             .child(
-                w::button(&bar_ui, "‹ Back to Remedy", move || back.leave_session())
+                w::button(&bar_ui, tr(&bar_ui, "grove-visit-back"), move || back.leave_session())
                     .variant("quiet")
-                    .semantics(Semantics::new(Role::Button).label("Back to Remedy").action(Action::Click)),
+                    .semantics(
+                        Semantics::new(Role::Button)
+                            .label(tr(&bar_ui, "grove-visit-back-label"))
+                            .action(Action::Click),
+                    ),
             )
             .child(
                 w::text(&bar_ui, title)
@@ -357,6 +364,7 @@ fn goal_bar(ui: &Ui, grove: Grove) -> El {
         let grove = grove.clone();
         move || {
             let unit = ui.theme().spacing.unit;
+            let title_ui = ui.clone();
             let title = w::text(&ui, "").variant("strong").text({
                 let g = grove.clone();
                 move || match g.place.get() {
@@ -364,7 +372,7 @@ fn goal_bar(ui: &Ui, grove: Grove) -> El {
                         .goal(&id)
                         .map(|goal| goal.title)
                         .filter(|t| !t.is_empty())
-                        .unwrap_or_else(|| "Goal".into()),
+                        .unwrap_or_else(|| tr(&title_ui, "grove-goal-fallback")),
                     _ => String::new(),
                 }
             });
@@ -379,7 +387,7 @@ fn goal_bar(ui: &Ui, grove: Grove) -> El {
                             l.height = Length::Px(8.0);
                         })
                         .style(StylePatch::new().background(colors.accent).radius(crate::tokens::corner(crate::tokens::Corner::Medium)))
-                        .semantics(Semantics::new(Role::Status).label("Remedy is working"))
+                        .semantics(Semantics::new(Role::Status).label(tr(&ui, "grove-working-label")))
                 }
             })
             .el();
@@ -397,7 +405,7 @@ fn goal_bar(ui: &Ui, grove: Grove) -> El {
                 w::row(&ui)
                 .align(Align::Center)
                 .gap(unit * 0.5)
-                .semantics(Semantics::new(Role::Group).label("This goal"))
+                .semantics(Semantics::new(Role::Group).label(tr(&ui, "grove-goal-views-label")))
                 .child(room_tab(
                     &ui,
                     grove.clone(),
@@ -438,6 +446,7 @@ fn child_bar(ui: &Ui, grove: Grove) -> El {
         let grove = grove.clone();
         move || {
             let unit = ui.theme().spacing.unit;
+            let here_ui = ui.clone();
             let here = w::text(&ui, "").variant("strong").text({
                 let g = grove.clone();
                 move || match g.place.get() {
@@ -447,7 +456,7 @@ fn child_bar(ui: &Ui, grove: Grove) -> El {
                         .into_iter()
                         .find(|c| c.child_id == id)
                         .map(|c| c.label)
-                        .unwrap_or_else(|| "Side job".into()),
+                        .unwrap_or_else(|| tr(&here_ui, "grove-child-fallback")),
                     _ => String::new(),
                 }
             });
@@ -516,46 +525,46 @@ fn home_tabs(ui: &Ui, grove: Grove) -> El {
         return w::row(ui)
             .align(Align::Center)
             .gap(unit * 0.5)
-            .semantics(Semantics::new(Role::Group).label("Grove views"))
+            .semantics(Semantics::new(Role::Group).label(tr(ui, "grove-views-label")))
             .child(home_tab(
                 ui,
                 grove.clone(),
                 HomeTab::Talk,
                 tr(ui, "grove-talk"),
-                "Talk with Remedy",
+                &tr(ui, "grove-tip-talk"),
             ))
             .child(home_tab(
                 ui,
                 grove,
                 HomeTab::Plots,
                 tr(ui, "grove-work"),
-                "Your goals and what Remedy is working on",
+                &tr(ui, "grove-tip-work"),
             ));
     }
     w::row(ui)
         .align(Align::Center)
         .gap(unit * 0.5)
-        .semantics(Semantics::new(Role::Group).label("Grove views"))
+        .semantics(Semantics::new(Role::Group).label(tr(ui, "grove-views-label")))
         .child(home_tab(
             ui,
             grove.clone(),
             HomeTab::Plots,
-            "Home".into(),
-            "Your goals",
+            tr(ui, "browser-home"),
+            &tr(ui, "grove-tip-goals"),
         ))
         .child(home_tab(
             ui,
             grove.clone(),
             HomeTab::Alongside,
             tr(ui, "grove-alongside"),
-            "Live stage — I drive the browser, you watch (shop, forms, email)",
+            &tr(ui, "grove-tip-stage"),
         ))
         .child(home_tab(
             ui,
             grove,
             HomeTab::Storyline,
             tr(ui, "grove-storyline"),
-            "Everything we say and do, in order, in plain words",
+            &tr(ui, "grove-tip-story"),
         ))
 }
 
@@ -748,7 +757,7 @@ fn home_plots(ui: &Ui, grove: Grove, app: Option<App>) -> El {
             l.min_width = Length::Px(0.0);
             l.align_self = Some(Align::Stretch);
         })
-        .semantics(Semantics::new(Role::Region).label("Home plots"));
+        .semantics(Semantics::new(Role::Region).label(tr(ui, "grove-plots-region")));
     if grove.phone {
         // One column: the conversation is its own tab.
         return scroll;
@@ -825,7 +834,7 @@ fn goal_alongside(ui: &Ui, grove: Grove, app: Option<App>, id: String) -> El {
 fn space_kicker(ui: &Ui) -> El {
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
-    w::text(ui, "Your space")
+    w::text(ui, tr(ui, "grove-space"))
         .style(crate::tokens::typo(crate::tokens::SECTION).foreground(colors.muted))
         .layout(|l| {
             l.margin = Insets {
@@ -840,14 +849,13 @@ fn space_kicker(ui: &Ui) -> El {
 fn intro_line(grove: &Grove) -> String {
     let n = grove.goals.get().len();
     if n == 0 {
-        return "Bring a goal, a question, or something you’d like a hand with.".into();
+        return grove.say("grove-intro-empty", &[]);
     }
-    let word = if n == 1 { "goal" } else { "goals" };
     let needs = grove.ordered_decisions().len();
     if needs > 0 {
-        format!("{n} {word} in progress · {needs} waiting for you")
+        grove.say("grove-intro-waiting", &[("count", n.into()), ("waiting", needs.into())])
     } else {
-        format!("{n} {word} in progress")
+        grove.say("grove-intro-progress", &[("count", n.into())])
     }
 }
 
@@ -863,7 +871,7 @@ fn away(ui: &Ui, grove: Grove) -> El {
                 .variant("quiet")
                 .semantics(
                     Semantics::new(Role::Button)
-                        .label("Clear last activity")
+                        .label(tr(&ui, "grove-clear-last"))
                         .action(Action::Click),
                 );
             let line_g = last_body.clone();
@@ -882,12 +890,12 @@ fn away(ui: &Ui, grove: Grove) -> El {
         move || {
             let label_g = needs_body.clone();
             let press = needs_body.clone();
+            let u = ui.clone();
             w::button(
                 &ui,
                 move || {
                     let n = label_g.ordered_decisions().len();
-                    let s = if n == 1 { "" } else { "s" };
-                    format!("Needs you: {n} decision{s} waiting")
+                    say(&u, "grove-needs-decisions", &[("count", n.into())])
                 },
                 move || press.tuck(false),
             )
@@ -916,9 +924,9 @@ fn last_step_line(grove: &Grove) -> Option<String> {
         return None;
     }
     if step.goal.is_empty() {
-        Some(format!("Last: {}", step.did))
+        Some(grove.say("grove-last-step", &[("did", step.did.into())]))
     } else {
-        Some(format!("Last: {} — {}", step.did, step.goal))
+        Some(grove.say("grove-last-step-goal", &[("did", step.did.into()), ("goal", step.goal.into())]))
     }
 }
 
@@ -967,11 +975,14 @@ fn life_body(ui: &Ui, grove: Grove) -> El {
         }
     });
     let g = grove.clone();
-    let headline = w::text(ui, "").text(move || {
-        g.life_task
-            .get()
-            .map(|t| life_headline(&t))
-            .unwrap_or_default()
+    let headline = w::text(ui, "").text({
+        let ui = ui.clone();
+        move || {
+            g.life_task
+                .get()
+                .map(|t| life_headline(&ui, &t))
+                .unwrap_or_default()
+        }
     });
     let ask_watch = grove.clone();
     let ask_body = grove.clone();
@@ -1045,21 +1056,25 @@ fn life_step(ui: &Ui, task: &LifeTask) -> String {
     }
 }
 
-fn life_headline(task: &LifeTask) -> String {
+fn life_headline(ui: &Ui, task: &LifeTask) -> String {
     let spoken = task.spoken.trim();
     if !spoken.is_empty() {
         return spoken.to_string();
     }
     if task.step > 0 && task.total > 0 {
         let title = if task.title.trim().is_empty() {
-            "the next step"
+            tr(ui, "grove-life-next-step")
         } else {
-            task.title.trim()
+            task.title.trim().to_string()
         };
-        return format!("Step {} of {} — {title}.", task.step, task.total);
+        return say(
+            ui,
+            "grove-life-step",
+            &[("step", task.step.into()), ("total", task.total.into()), ("title", title.into())],
+        );
     }
     if !task.goal.trim().is_empty() {
-        format!("Toward {}.", task.goal.trim())
+        say(ui, "grove-life-toward", &[("goal", task.goal.trim().into())])
     } else {
         String::new()
     }
@@ -1073,17 +1088,17 @@ fn life_asks(task: &LifeTask) -> bool {
 fn section_label(ui: &Ui, grove: Grove) -> El {
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
+    let u = ui.clone();
     w::text(ui, "")
         .text(move || {
-            if grove.goals.get().is_empty() {
-                if started(&grove) {
-                    "Start something new".to_string()
+            tr(
+                &u,
+                if grove.goals.get().is_empty() {
+                    if started(&grove) { "grove-section-new" } else { "grove-section-start" }
                 } else {
-                    "A few places to start".to_string()
-                }
-            } else {
-                "Your goals".to_string()
-            }
+                    "grove-section-goals"
+                },
+            )
         })
         .style(crate::tokens::typo(crate::tokens::SECTION).foreground(colors.text))
         .layout(|l| {
@@ -1137,9 +1152,10 @@ fn example_row(ui: &Ui, grove: &Grove) -> El {
         bottom: 0.0,
         start: unit * 3.0,
     });
-    for (icon, title, hint) in logic::example_plots() {
+    for (icon, title_key, hint_key) in logic::example_plots() {
         let g = grove.clone();
-        let title = (*title).to_string();
+        let title = tr(ui, title_key);
+        let hint = tr(ui, hint_key);
         let open = title.clone();
         let colors = ui.theme().colors.clone();
         let b = plot_shell(
@@ -1153,11 +1169,11 @@ fn example_row(ui: &Ui, grove: &Grove) -> El {
                         .style(crate::tokens::typo(crate::tokens::BODY).weight(600.0).foreground(colors.text)),
                 )
                 .child(
-                    w::text(ui, *hint)
+                    w::text(ui, hint)
                         .style(crate::tokens::typo(crate::tokens::META).foreground(colors.muted)),
                 )
                 .child(
-                    w::text(ui, "Start here →")
+                    w::text(ui, tr(ui, "grove-start-here"))
                         .style(crate::tokens::typo(crate::tokens::META).foreground(colors.accent)),
                 ),
         )
@@ -1166,7 +1182,7 @@ fn example_row(ui: &Ui, grove: &Grove) -> El {
         })
         .semantics(
             Semantics::new(Role::Button)
-                .label(format!("Start {title}"))
+                .label(say(ui, "grove-start-label", &[("title", title.as_str().into())]))
                 .action(Action::Click),
         );
         row = row.child(b);
@@ -1184,22 +1200,22 @@ fn started(grove: &Grove) -> bool {
 fn example_chips(ui: &Ui, grove: &Grove) -> El {
     let unit = ui.theme().spacing.unit;
     let mut row = w::wrap(ui).gap(unit).padding(side_pad(unit));
-    for (_, title, hint) in logic::example_plots() {
+    for (_, title_key, hint_key) in logic::example_plots() {
         let g = grove.clone();
-        let open = (*title).to_string();
-        let chip = w::button(ui, *title, move || {
+        let open = tr(ui, title_key);
+        let chip = w::button(ui, open.clone(), move || {
             let _ = g.plant(&open);
         })
         .variant("quiet")
         .style(crate::tokens::chip(&ui.theme().colors, false));
-        w::tooltip(&chip, *hint);
+        w::tooltip(&chip, tr(ui, hint_key));
         row = row.child(chip);
     }
     row
 }
 
 /// A section heading in the left column.
-fn kicker(ui: &Ui, text: &'static str) -> El {
+fn kicker(ui: &Ui, text: String) -> El {
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
     w::text(ui, text)
@@ -1242,23 +1258,21 @@ fn right_now(ui: &Ui, grove: Grove) -> El {
                 let unit = ui.theme().spacing.unit;
                 let line = {
                     let g = grove.clone();
+                    let u = ui.clone();
                     w::text(&ui, "")
                         .text(move || {
                             let waiting = g.approvals.get().len();
-                            if waiting == 1 {
-                                return "Waiting for your answer on one thing.".to_string();
-                            }
-                            if waiting > 1 {
-                                return format!("Waiting for your answer on {waiting} things.");
+                            if waiting > 0 {
+                                return say(&u, "grove-waiting-answers", &[("count", waiting.into())]);
                             }
                             if g.streaming.get() {
                                 g.process
                                     .get()
                                     .last()
                                     .cloned()
-                                    .unwrap_or_else(|| "Working on your message…".to_string())
+                                    .unwrap_or_else(|| tr(&u, "grove-working-message"))
                             } else {
-                                "Next on her list".to_string()
+                                tr(&u, "grove-next-list")
                             }
                         })
                         .variant("muted")
@@ -1267,7 +1281,7 @@ fn right_now(ui: &Ui, grove: Grove) -> El {
                 if !phone {
                     col = col.child(chat::todo_block(&ui, grove.clone()));
                 }
-                w::column(&ui).child(kicker(&ui, "Right now")).child(col)
+                w::column(&ui).child(kicker(&ui, tr(&ui, "grove-right-now"))).child(col)
             }
         },
     )
@@ -1307,13 +1321,16 @@ fn sessions_block(ui: &Ui, grove: Grove) -> El {
             let unit = row_ui.theme().spacing.unit;
             // On the phone the row opens the conversation; say so, not a state word
             // that reads like a button.
-            let state = match (*working, row_grove.phone) {
-                (true, _) => "working",
-                (false, true) => "Continue ›",
-                (false, false) => "open",
-            };
+            let state = tr(
+                &row_ui,
+                match (*working, row_grove.phone) {
+                    (true, _) => "grove-session-working",
+                    (false, true) => "grove-session-continue",
+                    (false, false) => "grove-session-open",
+                },
+            );
             let name = if title.trim().is_empty() {
-                "Untitled session".to_string()
+                tr(&row_ui, "grove-session-untitled")
             } else {
                 title.clone()
             };
@@ -1332,11 +1349,11 @@ fn sessions_block(ui: &Ui, grove: Grove) -> El {
                     }),
                 ));
             let (g, sid, title) = (row_grove.clone(), id.clone(), name.clone());
-            let label = if row_grove.phone {
-                format!("Continue {name}")
-            } else {
-                format!("Open {name} in Studio")
-            };
+            let label = say(
+                &row_ui,
+                if row_grove.phone { "grove-session-continue-label" } else { "grove-session-open-label" },
+                &[("name", name.as_str().into())],
+            );
             // A finger needs a taller row than a pointer does.
             let tall = if row_grove.phone { crate::tokens::TOOL } else { 0.0 };
             let row = if row_grove.phone {
@@ -1360,7 +1377,7 @@ fn sessions_block(ui: &Ui, grove: Grove) -> El {
     );
     let has = show(ui, move || !rows.get().is_empty(), {
         let ui = ui.clone();
-        move || kicker(&ui, "Build sessions")
+        move || kicker(&ui, tr(&ui, "grove-build-sessions"))
     })
     .el();
     w::column(ui).child(zero(watch)).child(has).child(list)
@@ -1383,7 +1400,7 @@ fn made_block(ui: &Ui, grove: Grove) -> El {
             .align(Align::Center)
             .gap(unit * 2.0)
             .child(
-                w::text(&row_ui, "file")
+                w::text(&row_ui, tr(&row_ui, "grove-made-file"))
                     .style(crate::tokens::typo(crate::tokens::META).foreground(colors.muted))
                     .layout(|l| l.shrink = 0.0),
             )
@@ -1407,13 +1424,13 @@ fn made_block(ui: &Ui, grove: Grove) -> El {
         })
         .semantics(
             Semantics::new(Role::Button)
-                .label(format!("Open {label}"))
+                .label(say(&row_ui, "grove-made-open", &[("label", label.into())]))
                 .action(Action::Click),
         )
     });
     let has = show(ui, move || !rows.get().is_empty(), {
         let ui = ui.clone();
-        move || kicker(&ui, "Made here")
+        move || kicker(&ui, tr(&ui, "grove-made-here"))
     })
     .el();
     w::column(ui).child(zero(watch)).child(has).child(list)
@@ -1431,9 +1448,9 @@ fn seed(ui: &Ui, grove: Grove) -> El {
             bottom: unit * 2.0,
             start: unit * 3.0,
         })
-        .child(w::text(ui, "Something else in mind?").variant("muted"))
+        .child(w::text(ui, tr(ui, "grove-seed")).variant("muted"))
         .child(
-            w::button(ui, "Ask Remedy →", move || g.focus_composer())
+            w::button(ui, tr(ui, "grove-seed-ask"), move || g.focus_composer())
                 .variant("quiet"),
         )
 }
@@ -1474,23 +1491,24 @@ fn plot_card(ui: &Ui, grove: &Grove, id: &str) -> El {
         .child(plot_next(ui, grove.clone(), id.clone()))
         .child(plot_update(ui, grove.clone(), id.clone()))
         .child(
-            w::text(ui, "Continue →").style(StylePatch::new().foreground(ui.theme().colors.accent)),
+            w::text(ui, tr(ui, "grove-continue")).style(StylePatch::new().foreground(ui.theme().colors.accent)),
         )
         .on_click(move || g.open_goal(&id_open))
         .semantics({
             let g = grove.clone();
             let id = id.clone();
+            let u = ui.clone();
             move || {
                 let title = goal_of(&g, &id).map(|goal| goal.title).unwrap_or_default();
                 Semantics::new(Role::Button)
-                    .label(format!("Open goal: {title}"))
+                    .label(say(&u, "grove-goal-open-label", &[("title", title.into())]))
                     .action(Action::Click)
             }
         });
     let ui_r = ui.clone();
     let g = grove.clone();
     let id_r = id.clone();
-    let rename = w::button(ui, "Rename", move || {
+    let rename = w::button(ui, tr(ui, "rename"), move || {
         let title = goal_of(&g, &id_r)
             .map(|goal| goal.title)
             .unwrap_or_default();
@@ -1499,7 +1517,7 @@ fn plot_card(ui: &Ui, grove: &Grove, id: &str) -> El {
     .variant("quiet");
     let g = grove.clone();
     let id_x = id.clone();
-    let remove = confirm_button(ui, "Remove", "Sure? Click again", move || g.remove_goal(&id_x));
+    let remove = confirm_button(ui, "grove-remove", "grove-remove-sure", move || g.remove_goal(&id_x));
     let actions = w::row(ui)
         .align(Align::Center)
         .justify(Justify::End)
@@ -1529,6 +1547,7 @@ fn plot_next(ui: &Ui, grove: Grove, id: String) -> El {
         {
             let ui = ui.clone();
             move || {
+                let u = ui.clone();
                 w::text(&ui, "").variant("muted").text({
                     let g = grove.clone();
                     let id = id.clone();
@@ -1537,9 +1556,9 @@ fn plot_next(ui: &Ui, grove: Grove, id: String) -> El {
                             return String::new();
                         };
                         if !goal.next_action.is_empty() {
-                            format!("Next: {}", goal.next_action)
+                            say(&u, "grove-plot-next", &[("text", goal.next_action.into())])
                         } else {
-                            format!("Done looks like: {}", goal.done_looks_like)
+                            say(&u, "grove-plot-done", &[("text", goal.done_looks_like.into())])
                         }
                     }
                 })
@@ -1560,9 +1579,16 @@ fn plot_update(ui: &Ui, grove: Grove, id: String) -> El {
             move || {
                 let g = grove.clone();
                 let id = id.clone();
+                let u = ui.clone();
                 w::text(&ui, "").variant("muted").text(move || {
                     link_of(&g, &id)
-                        .map(|l| format!("{} · {}", logic::state_words(&l.state), l.last_update))
+                        .map(|l| {
+                            say(
+                                &u,
+                                "grove-joined",
+                                &[("head", tr(&u, logic::state_key(&l.state)).into()), ("tail", l.last_update.into())],
+                            )
+                        })
                         .unwrap_or_default()
                 })
             }
@@ -1575,14 +1601,11 @@ fn plot_foot(ui: &Ui, grove: Grove, id: String) -> El {
     let unit = ui.theme().spacing.unit;
     let g = grove.clone();
     let id_a = id.clone();
-    let auto = w::button(ui, "On its own", move || {
+    let auto = w::button(ui, tr(ui, "grove-auto"), move || {
         let on = link_of(&g, &id_a).is_some_and(|l| l.autopilot);
         g.toggle_autopilot(&id_a, !on);
     });
-    w::tooltip(
-        &auto,
-        "Keep going on its own — Remedy takes a step now and then, and stops when she needs you",
-    );
+    w::tooltip(&auto, tr(ui, "grove-auto-tip"));
     let paint = auto.clone();
     let g = grove.clone();
     let id_p = id.clone();
@@ -1593,13 +1616,14 @@ fn plot_foot(ui: &Ui, grove: Grove, id: String) -> El {
     });
     let g = grove.clone();
     let id_s = id.clone();
+    let u_auto = ui.clone();
     let auto = auto.semantics(move || {
         let on = link_of(&g, &id_s).is_some_and(|l| l.autopilot);
         let title = goal_of(&g, &id_s)
             .map(|goal| goal.title)
             .unwrap_or_default();
         Semantics::new(Role::Switch)
-            .label(format!("Keep going on {title} on its own"))
+            .label(say(&u_auto, "grove-auto-label", &[("title", title.into())]))
             .checked(on)
             .action(Action::Click)
     });
@@ -1615,9 +1639,10 @@ fn plot_foot(ui: &Ui, grove: Grove, id: String) -> El {
             move || {
                 let g = g.clone();
                 let id = id.clone();
+                let u = ui.clone();
                 w::text(&ui, "").variant("muted").text(move || {
                     link_of(&g, &id)
-                        .map(|l| logic::state_words(&l.state).to_string())
+                        .map(|l| tr(&u, logic::state_key(&l.state)))
                         .unwrap_or_default()
                 })
             }
@@ -1640,9 +1665,9 @@ fn plot_foot(ui: &Ui, grove: Grove, id: String) -> El {
             move || {
                 let g = g.clone();
                 let id = id.clone();
-                let b =
-                    w::button(&ui, "Mark complete", move || g.mark_complete(&id)).variant("quiet");
-                w::tooltip(&b, "Remedy thinks this is finished — confirm it");
+                let b = w::button(&ui, tr(&ui, "grove-mark-complete"), move || g.mark_complete(&id))
+                    .variant("quiet");
+                w::tooltip(&b, tr(&ui, "grove-mark-complete-tip"));
                 b
             }
         },
@@ -1654,8 +1679,8 @@ fn plot_foot(ui: &Ui, grove: Grove, id: String) -> El {
         move || {
             let g = g.clone();
             let id = id.clone();
-            let b = w::button(&ui, "Step now", move || g.step_now(&id)).variant("quiet");
-            w::tooltip(&b, "Remedy takes one step on this now, in the background");
+            let b = w::button(&ui, tr(&ui, "grove-step-now"), move || g.step_now(&id)).variant("quiet");
+            w::tooltip(&b, tr(&ui, "grove-step-now-tip"));
             b
         }
     })
@@ -1682,14 +1707,14 @@ fn plot_shell(ui: &Ui, body: El) -> El {
 
 fn open_rename(ui: &Ui, grove: &Grove, id: &str, title: &str) {
     let id = id.to_string();
-    let field = w::text_input(ui, format!("Rename {title}"));
+    let field = w::text_input(ui, say(ui, "grove-rename-label", &[("title", title.into())]));
     field.set_value(title);
     field.select_all();
     let slot: Rc<RefCell<Option<w::Modal>>> = Rc::new(RefCell::new(None));
     let field_s = field.clone();
     let g = grove.clone();
     let slot_s = slot.clone();
-    let save = w::button(ui, "Save", move || {
+    let save = w::button(ui, tr(ui, "grove-save"), move || {
         let next = field_s.value();
         let next = next.trim();
         if !next.is_empty() {
@@ -1700,7 +1725,7 @@ fn open_rename(ui: &Ui, grove: &Grove, id: &str, title: &str) {
         }
     });
     let slot_c = slot.clone();
-    let cancel = w::button(ui, "Cancel", move || {
+    let cancel = w::button(ui, tr(ui, "cancel"), move || {
         if let Some(m) = slot_c.borrow().clone() {
             m.close();
         }
@@ -1708,7 +1733,7 @@ fn open_rename(ui: &Ui, grove: &Grove, id: &str, title: &str) {
     .variant("quiet");
     let form = w::column(ui)
         .gap(ui.theme().spacing.unit)
-        .child(w::heading(ui, 2, "Rename this plot"))
+        .child(w::heading(ui, 2, tr(ui, "grove-rename-heading")))
         .child(field.el())
         .child(
             w::row(ui)
@@ -1716,7 +1741,7 @@ fn open_rename(ui: &Ui, grove: &Grove, id: &str, title: &str) {
                 .child(cancel)
                 .child(save),
         );
-    let modal = w::modal(ui, "Rename this plot", form, true);
+    let modal = w::modal(ui, tr(ui, "grove-rename-heading"), form, true);
     *slot.borrow_mut() = Some(modal);
 }
 
@@ -1734,14 +1759,11 @@ fn room_hint(ui: &Ui, grove: Grove) -> El {
             move || {
                 let g = g.clone();
                 let unit = ui.theme().spacing.unit;
+                let u = ui.clone();
                 w::text(&ui, "")
                     .variant("muted")
                     .text(move || {
-                        if g.loading.get() {
-                            "Opening this goal’s room…".to_string()
-                        } else {
-                            "Say what you’d like to do — I’ll drive, you watch.".to_string()
-                        }
+                        tr(&u, if g.loading.get() { "grove-room-opening" } else { "grove-room-hint" })
                     })
                     .layout(|l| {
                         l.margin = Insets {
@@ -1762,8 +1784,9 @@ fn storyline(ui: &Ui, grove: Grove, home: bool) -> El {
     let watch = ui.el("grove-moments").bind({
         let g = grove.clone();
         let moments = moments;
+        let say_moment = sayer(ui);
         move || {
-            moments.set(logic::messages_to_moments(&g.messages.get()));
+            moments.set(logic::messages_to_moments(&say_moment, &g.messages.get()));
         }
     });
     let unit = ui.theme().spacing.unit;
@@ -1783,11 +1806,7 @@ fn storyline(ui: &Ui, grove: Grove, home: bool) -> El {
         {
             let ui = ui.clone();
             move || {
-                let copy = if home {
-                    "Everything we say and everything I do lands here, in order, in plain words."
-                } else {
-                    "The story starts when you do — everything we say and everything I do in this goal lands here, in order, in plain words."
-                };
+                let copy = tr(&ui, if home { "grove-story-empty-home" } else { "grove-story-empty-goal" });
                 w::text(&ui, copy).variant("muted")
             }
         },
@@ -1818,7 +1837,7 @@ fn storyline(ui: &Ui, grove: Grove, home: bool) -> El {
             l.width = Length::Percent(1.0);
         })
         .style(crate::tokens::panel_surface(&ui.theme().colors))
-        .semantics(Semantics::new(Role::Region).label("Storyline timeline"))
+        .semantics(Semantics::new(Role::Region).label(tr(ui, "grove-story-region")))
         .child(zero(watch))
         .child(empty)
         .child(list)
@@ -1828,9 +1847,9 @@ fn storyline(ui: &Ui, grove: Grove, home: bool) -> El {
 fn moment_row(ui: &Ui, grove: &Grove, moment: &Moment) -> El {
     let unit = ui.theme().spacing.unit;
     let who = match moment.kind {
-        MomentKind::YouSaid => "You said".to_string(),
-        MomentKind::RemedySaid => format!("{} said", grove.partner()),
-        MomentKind::RemedyDid => format!("{} did", grove.partner()),
+        MomentKind::YouSaid => tr(ui, "grove-said-you"),
+        MomentKind::RemedySaid => say(ui, "grove-said-her", &[("name", grove.partner().into())]),
+        MomentKind::RemedyDid => say(ui, "grove-did-her", &[("name", grove.partner().into())]),
     };
     let row = w::column(ui)
         .gap(unit * 0.4)
@@ -1917,11 +1936,13 @@ mod tests {
             });
         });
         let settings = crate::settings::current().expect("preview settings");
-        for (tab, label) in [
-            (HomeTab::Plots, "Home plots"),
-            (HomeTab::Alongside, "Alongside browser"),
-            (HomeTab::Storyline, "Storyline timeline"),
+        for (tab, key) in [
+            (HomeTab::Plots, "grove-plots-region"),
+            (HomeTab::Alongside, "grove-stage-region"),
+            (HomeTab::Storyline, "grove-story-region"),
         ] {
+            let label = crate::fmt_in("en-US", key, None, &[]);
+            let label = label.as_str();
             grove.home_tab.set(tab);
             settings.workspace_style.set("open".into());
             app.frames(3);
@@ -1941,7 +1962,8 @@ mod tests {
 fn confirm_button(ui: &Ui, label: &'static str, ask: &'static str, on: impl Fn() + 'static) -> El {
     let armed = Signal::new(false);
     let u = ui.clone();
-    w::button(ui, move || if armed.get() { ask.to_string() } else { label.to_string() }, move || {
+    let shown = ui.clone();
+    w::button(ui, move || tr(&shown, if armed.get() { ask } else { label }), move || {
         if armed.get() {
             armed.set(false);
             on();

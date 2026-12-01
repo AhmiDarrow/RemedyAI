@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::runtime::Client;
 
 use super::state::Settings;
+use crate::settings::bits::{tx};
 
 pub fn call(client: &Client, req: Request, done: impl FnOnce(Result<Value, String>) + Send + 'static) {
     let http = client.http();
@@ -51,7 +52,7 @@ pub fn ui(done: impl FnOnce(Result<Value, String>) + Send + 'static) -> impl FnO
 
 pub fn put_settings(s: Settings, body: Value, done: impl FnOnce(Result<Value, String>) + Send + 'static) {
     let Some(client) = s.client.get() else {
-        done(Err("Remedy is not connected.".into()));
+        done(Err(tx("settings-remedy-is-not-connected").into()));
         return;
     };
     put(&client, "settings", &body, ui(done));
@@ -59,7 +60,7 @@ pub fn put_settings(s: Settings, body: Value, done: impl FnOnce(Result<Value, St
 
 pub fn get_settings(s: Settings, done: impl FnOnce(Result<Value, String>) + Send + 'static) {
     let Some(client) = s.client.get() else {
-        done(Err("Remedy is not connected.".into()));
+        done(Err(tx("settings-remedy-is-not-connected").into()));
         return;
     };
     get(&client, "settings", ui(done));
@@ -67,7 +68,7 @@ pub fn get_settings(s: Settings, done: impl FnOnce(Result<Value, String>) + Send
 
 pub fn request(s: Settings, method: &str, path: String, body: Option<Value>, done: impl FnOnce(Result<Value, String>) + Send + 'static) {
     let Some(client) = s.client.get() else {
-        done(Err("Remedy is not connected.".into()));
+        done(Err(tx("settings-remedy-is-not-connected").into()));
         return;
     };
     let req = match method {

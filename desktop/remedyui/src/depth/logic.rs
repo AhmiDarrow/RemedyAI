@@ -31,12 +31,12 @@ impl SlashCommand {
 /// Commands shown before `/api/commands` answers, and if it never does.
 pub fn fallback_commands() -> Vec<SlashCommand> {
     vec![
-        SlashCommand::new("/help", "List commands"),
-        SlashCommand::new("/new", "New session"),
-        SlashCommand::new("/reset", "Full reset this session (stay here — like new chat)"),
-        SlashCommand::new("/remember", "Save a memory"),
-        SlashCommand::new("/think", "Thinking level: off, low, medium or high"),
-        SlashCommand::new("/export", "Export session as .txt"),
+        SlashCommand::new("/help", crate::tr("depth-cmd-help", &[])),
+        SlashCommand::new("/new", crate::tr("new-session", &[])),
+        SlashCommand::new("/reset", crate::tr("depth-cmd-reset", &[])),
+        SlashCommand::new("/remember", crate::tr("depth-cmd-remember", &[])),
+        SlashCommand::new("/think", crate::tr("depth-cmd-think", &[])),
+        SlashCommand::new("/export", crate::tr("depth-cmd-export", &[])),
     ]
 }
 
@@ -399,18 +399,22 @@ pub fn should_render_as_diff(text: &str, lang: &str) -> bool {
 // --- reactions ---
 
 pub const REACTIONS: &[(&str, &str)] = &[
-    ("👍", "Thumbs up"),
-    ("👎", "Thumbs down"),
-    ("❤️", "Heart"),
-    ("💔", "Broken heart"),
+    ("👍", "depth-reaction-thumbs-up"),
+    ("👎", "depth-reaction-thumbs-down"),
+    ("❤️", "depth-reaction-heart"),
+    ("💔", "depth-reaction-broken-heart"),
 ];
 
 pub fn is_reaction(emoji: &str) -> bool {
     REACTIONS.iter().any(|(e, _)| *e == emoji)
 }
 
-pub fn reaction_label(emoji: &str) -> &str {
-    REACTIONS.iter().find(|(e, _)| *e == emoji).map(|(_, l)| *l).unwrap_or(emoji)
+pub fn reaction_label(emoji: &str) -> String {
+    REACTIONS
+        .iter()
+        .find(|(e, _)| *e == emoji)
+        .map(|(_, id)| crate::tr(id, &[]))
+        .unwrap_or_else(|| emoji.to_string())
 }
 
 pub fn next_reaction(current: &str, picked: &str) -> String {
@@ -606,9 +610,7 @@ pub fn should_confirm_new_turn(running: usize) -> bool {
 }
 
 pub fn concurrent_turn_message(running: usize) -> String {
-    format!(
-        "{running} sessions already have a live turn. Starting another can burn rate limits and contend for tools. Continue?"
-    )
+    crate::tr("depth-concurrent-body", &[("count", running.into())])
 }
 
 // --- sidebar order ---
@@ -765,8 +767,8 @@ pub fn ordered_groups(
     }
 }
 
-pub fn session_delete_body() -> &'static str {
-    "This removes the transcript plus session notes, attachments, plans, and undo history.\n\nWhat I remember about you (Partner Memory) is kept — clear that in Settings → You & Agent → Wipe persona."
+pub fn session_delete_body() -> String {
+    format!("{}\n\n{}", crate::tr("depth-delete-body-removes", &[]), crate::tr("depth-delete-body-kept", &[]))
 }
 
 pub fn project_remove_body(path: &str, session_count: usize) -> String {
@@ -775,14 +777,11 @@ pub fn project_remove_body(path: &str, session_count: usize) -> String {
         .and_then(|s| s.to_str())
         .unwrap_or(path);
     let chat = if session_count > 0 {
-        format!(
-            "Its {session_count} chat{} stay — they move to No project.",
-            if session_count == 1 { "" } else { "s" }
-        )
+        crate::tr("depth-project-remove-chats", &[("count", session_count.into())])
     } else {
-        "It has no chats.".into()
+        crate::tr("depth-project-remove-nochats", &[])
     };
-    format!("{chat}\n\nNothing on disk is touched — the folder and its files stay exactly where they are. You can add it back any time. The name was {name}.")
+    format!("{chat}\n\n{}", crate::tr("depth-project-remove-disk", &[("name", name.into())]))
 }
 
 pub fn short_model(model: &str) -> String {
@@ -801,11 +800,11 @@ pub fn life_headline(spoken: &str, goal: &str, title: &str, step: Option<u64>, t
         return spoken.to_string();
     }
     if let (Some(step), Some(total)) = (step.filter(|n| *n > 0), total.filter(|n| *n > 0)) {
-        let title = if title.trim().is_empty() { "the next step" } else { title.trim() };
-        return format!("Step {step} of {total} — {title}.");
+        let title = if title.trim().is_empty() { crate::tr("depth-life-next-step", &[]) } else { title.trim().to_string() };
+        return crate::tr("depth-life-step", &[("step", step.into()), ("total", total.into()), ("title", title.into())]);
     }
     let goal = goal.trim();
-    if goal.is_empty() { String::new() } else { format!("Toward {goal}.") }
+    if goal.is_empty() { String::new() } else { crate::tr("depth-life-toward", &[("goal", goal.into())]) }
 }
 
 pub fn show_life_banner(status: &str, spoken: &str, steps: usize, approval: bool) -> bool {
@@ -985,19 +984,11 @@ pub fn visible_session_ids(
 }
 
 pub fn delete_selected_title(count: usize) -> String {
-    if count == 1 {
-        "Delete 1 chat?".into()
-    } else {
-        format!("Delete {count} chats?")
-    }
+    crate::tr("depth-delete-selected-title", &[("count", count.into())])
 }
 
 pub fn delete_selected_confirm_label(count: usize) -> String {
-    if count == 1 {
-        "Delete chat".into()
-    } else {
-        format!("Delete {count} chats")
-    }
+    crate::tr("depth-delete-selected-confirm", &[("count", count.into())])
 }
 
 /// Trim, drop blanks and duplicates. As many tags as the owner wants.
@@ -1162,11 +1153,15 @@ pub fn sibling_chip_label(others: &[SiblingBeacon]) -> String {
             } else if !one.project.is_empty() {
                 one.project.as_str()
             } else {
-                "working"
+                ""
             };
-            format!("1 other session · {detail}")
+            if detail.is_empty() {
+                crate::tr("depth-sibling-one-working", &[])
+            } else {
+                crate::tr("depth-sibling-one", &[("detail", detail.into())])
+            }
         }
-        many => format!("{} other sessions working", many.len()),
+        many => crate::tr("depth-sibling-many", &[("count", many.len().into())]),
     }
 }
 
@@ -1178,9 +1173,9 @@ pub fn sibling_chip_tip(others: &[SiblingBeacon]) -> String {
         .iter()
         .map(|b| {
             let who = if b.muscle.is_empty() {
-                "another session"
+                crate::tr("depth-sibling-another", &[])
             } else {
-                b.muscle.as_str()
+                b.muscle.clone()
             };
             let where_ = if b.project.is_empty() { "?" } else { b.project.as_str() };
             let goal = if b.goal.is_empty() {
@@ -1197,7 +1192,7 @@ pub fn sibling_chip_tip(others: &[SiblingBeacon]) -> String {
                 } else {
                     String::new()
                 };
-                format!("\n   holding: {shown}{extra}")
+                format!("\n   {}", crate::tr("depth-sibling-holding", &[("files", format!("{shown}{extra}").into())]))
             };
             let phase = if b.phase.is_empty() {
                 String::new()
@@ -1207,10 +1202,7 @@ pub fn sibling_chip_tip(others: &[SiblingBeacon]) -> String {
             format!("• {who} · {where_}{goal}{phase}{held}")
         })
         .collect();
-    format!(
-        "Other Remedy sessions at work — their held files are protected from overwrites:\n{}",
-        lines.join("\n")
-    )
+    format!("{}\n{}", crate::tr("depth-sibling-tip", &[]), lines.join("\n"))
 }
 
 pub fn next_presence_poll_ms(others: usize, error: bool) -> u64 {
@@ -1228,22 +1220,19 @@ pub fn archive_unused_notice(count: u64, error: Option<&str>) -> String {
         return err.to_string();
     }
     if count == 0 {
-        "No unused skills to archive".into()
+        crate::tr("depth-archive-none", &[])
     } else {
-        format!("Archived {count} skill(s)")
+        crate::tr("depth-archive-done", &[("count", count.into())])
     }
 }
 
 pub fn import_pack_notice(imported: u64, names: &[String]) -> String {
     if imported == 0 {
-        "Imported 0 skills".into()
+        crate::tr("depth-import-none", &[])
     } else if names.is_empty() {
-        format!("Imported {imported} skill(s) in quarantine")
+        crate::tr("depth-import-done", &[("count", imported.into())])
     } else {
-        format!(
-            "Imported {imported} skill(s) in quarantine: {}",
-            names.join(", ")
-        )
+        crate::tr("depth-import-done-names", &[("count", imported.into()), ("names", names.join(", ").into())])
     }
 }
 
@@ -1374,13 +1363,25 @@ pub fn skill_tag(row: &crate::depth::SkillRow) -> &'static str {
     }
 }
 
+/// The words for a [`skill_tag`] id.
+pub fn skill_tag_label(tag: &str) -> String {
+    let id = match tag {
+        "archived" => "depth-skilltag-archived",
+        "quarantine" => "depth-skilltag-quarantine",
+        "learned · probation" => "depth-skilltag-probation",
+        "learned" => "depth-skilltag-learned",
+        _ => "depth-skilltag-active",
+    };
+    crate::tr(id, &[])
+}
+
 pub fn skill_budget_line(budget: &SkillBudget) -> String {
     if budget.active_budget == 0 {
         return String::new();
     }
-    format!(
-        "{} of {} skills in the active set",
-        budget.active_count, budget.active_budget
+    crate::tr(
+        "depth-skill-budget",
+        &[("count", budget.active_count.into()), ("budget", budget.active_budget.into())],
     )
 }
 
@@ -1400,9 +1401,14 @@ pub fn skill_learning_line(learn: &SkillLearning) -> String {
     {
         return String::new();
     }
-    format!(
-        "Learned {} · {} probation · {} uses · {} reused across chats",
-        learn.learned_count, learn.probation_count, learn.total_activations, learn.multi_session
+    crate::tr(
+        "depth-skill-learning",
+        &[
+            ("learned", learn.learned_count.into()),
+            ("probation", learn.probation_count.into()),
+            ("uses", learn.total_activations.into()),
+            ("reused", learn.multi_session.into()),
+        ],
     )
 }
 
@@ -1655,7 +1661,7 @@ mod tests {
     #[test]
     fn skills_pack_notices_cover_export_import_and_archive() {
         assert_eq!(archive_unused_notice(0, None), "No unused skills to archive");
-        assert_eq!(archive_unused_notice(2, None), "Archived 2 skill(s)");
+        assert_eq!(archive_unused_notice(2, None), "Archived 2 skills");
         assert_eq!(archive_unused_notice(0, Some("no runtime")), "no runtime");
         let (n, names) = parse_import_pack(&serde_json::json!({
             "imported": 2,
@@ -1663,7 +1669,7 @@ mod tests {
             "quarantine": true
         }));
         assert_eq!(n, 2);
-        assert_eq!(import_pack_notice(n, &names), "Imported 2 skill(s) in quarantine: alpha, beta");
+        assert_eq!(import_pack_notice(n, &names), "Imported 2 skills in quarantine: alpha, beta");
         assert_eq!(parse_archive_count(&serde_json::json!({"count": 3})), 3);
         assert_eq!(
             attachment_filename(Some("attachment; filename=\"remedy-skills-pack.zip\""), "fallback.zip"),

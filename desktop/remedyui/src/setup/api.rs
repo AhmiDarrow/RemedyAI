@@ -7,6 +7,7 @@ use crate::runtime::Client;
 use remedy_ui::net::Request;
 use remedy_ui::reactive::Cancel;
 use serde_json::{Value, json};
+use crate::settings::bits::{tx};
 
 pub fn get_json(client: &Client, path: &str) -> Result<Value, String> {
     let cancel = Cancel::new();
@@ -70,7 +71,7 @@ pub fn create_house_session(client: &Client) -> Result<String, String> {
     v.get("id")
         .and_then(|i| i.as_str())
         .map(|s| s.to_string())
-        .ok_or_else(|| "the runtime did not return a session".into())
+        .ok_or_else(|| tx("setup-the-runtime-did-not-return-a").into())
 }
 
 /// Device-code login. Does not open a browser; the code and URL stay on screen.

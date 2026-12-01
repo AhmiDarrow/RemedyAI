@@ -73,7 +73,7 @@ pub(crate) fn open_if_registered(app: &App) -> bool {
                 Ok(vault) => workspace(ui, vault.clone()),
                 Err(error) => w::column(ui)
                     .padding(24.0)
-                    .child(w::text(ui, error.clone())),
+                    .child(w::text(ui, shown(ui, error))),
             });
         },
     );
@@ -102,13 +102,13 @@ fn registered() -> Result<Option<Registration>, String> {
         return Ok(None);
     }
     if result != ERROR_SUCCESS || bytes < 2 || bytes % 2 != 0 || bytes as usize > raw.len() * 2 {
-        return Err("Remedy could not read the protected vault registration.".into());
+        return Err("vault-err-registration-read".into());
     }
     let text = String::from_utf16(&raw[..bytes as usize / 2 - 1])
-        .map_err(|_| "Invalid vault registration.")?;
+        .map_err(|_| "vault-err-registration-invalid")?;
     serde_json::from_str(&text)
         .map(Some)
-        .map_err(|_| "Invalid vault registration.".into())
+        .map_err(|_| "vault-err-registration-invalid".into())
 }
 
 fn current_user_sid() -> Result<String, String> {
@@ -124,8 +124,8 @@ fn current_user_sid() -> Result<String, String> {
     let mut handle = HANDLE::default();
     // SAFETY: the token is queried only for this process and is always closed.
     unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut handle) }
-        .map_err(|_| "Could not identify the signed-in Windows user.")?;
-    let error = "Could not identify the signed-in Windows user.";
+        .map_err(|_| "vault-err-user-unknown")?;
+    let error = "vault-err-user-unknown";
     let result = (|| {
         let mut required = 0;
         let _ = unsafe { GetTokenInformation(handle, TokenUser, None, 0, &mut required) };
@@ -157,7 +157,7 @@ fn current_user_sid() -> Result<String, String> {
 
 impl Vault {
     fn connect(reg: Registration) -> Result<Self, String> {
-        let origin = Url::parse(&reg.origin).map_err(|_| "Invalid vault address.")?;
+        let origin = Url::parse(&reg.origin).map_err(|_| "vault-err-address-invalid")?;
         let local = match origin.host() {
             Some(Host::Ipv4(ip)) => ip.is_loopback(),
             Some(Host::Ipv6(ip)) => ip.is_loopback(),
@@ -172,10 +172,10 @@ impl Vault {
             || origin.query().is_some()
             || origin.fragment().is_some()
         {
-            return Err("The vault must have a registered loopback HTTPS address.".into());
+            return Err("vault-err-address-loopback".into());
         }
         let cert = Certificate::from_pem(reg.certificate.as_bytes())
-            .map_err(|_| "The vault certificate is invalid.")?;
+            .map_err(|_| "vault-err-cert-invalid")?;
         let tls = TlsConfig::builder()
             .root_certs(RootCerts::new_with_certs(&[cert]))
             .build();
@@ -208,10 +208,10 @@ impl Vault {
             .with_config()
             .limit(1024)
             .read_json()
-            .map_err(|_| "The vault returned an invalid response.")?;
+            .map_err(|_| "vault-err-response-invalid")?;
         let token = Zeroizing::new(auth.token);
         if token.len() != 64 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return Err("The vault returned an invalid session.".into());
+            return Err("vault-err-session-invalid".into());
         }
         // The service leases access for 15 minutes. Clear the UI slightly
         // ahead of the deadline so protected content is removed promptly.
@@ -250,7 +250,7 @@ impl Vault {
             .with_config()
             .limit(16 << 20)
             .read_json()
-            .map_err(|_| "The vault returned invalid profile data.".into())
+            .map_err(|_| "vault-err-profile-invalid".into())
     }
 
     fn post(&self, route: &str, lease: &Lease, value: Value) -> Result<(), String> {
@@ -272,7 +272,7 @@ impl Vault {
             .with_config()
             .limit(32 << 10)
             .read_json()
-            .map_err(|_| "The protected connector sent an invalid response.".into())
+            .map_err(|_| "vault-err-connector-invalid".into())
     }
 
     fn run_turn(
@@ -305,12 +305,12 @@ impl Vault {
         let mut done = false;
         loop {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
-                return Err("The vault turn was cancelled.".into());
+                return Err("vault-err-turn-cancelled".into());
             }
             line.clear();
             if reader
                 .read_line(&mut line)
-                .map_err(|_| "The local model stream ended early.")?
+                .map_err(|_| "vault-err-stream-early")?
                 == 0
             {
                 break;
@@ -318,17 +318,17 @@ impl Vault {
             for frame in parser.push(&line) {
                 if frame.event == "vault_host_request" {
                     let Some(host) = host else {
-                        return Err("Host tools were not enabled for this turn.".into());
+                        return Err("vault-err-host-disabled".into());
                     };
                     let request: crate::vault_host::Request = serde_json::from_str(&frame.data)
-                        .map_err(|_| "The vault sent an invalid host approval request.")?;
+                        .map_err(|_| "vault-err-host-request-invalid")?;
                     if request.id.len() != 36
                         || !request
                             .id
                             .bytes()
                             .all(|b| b.is_ascii_hexdigit() || b == b'-')
                     {
-                        return Err("The vault sent an invalid host request ID.".into());
+                        return Err("vault-err-host-id-invalid".into());
                     }
                     let confirmed = host.approve(&request, cancel)?;
                     let path = format!(
@@ -337,7 +337,7 @@ impl Vault {
                         request.id
                     );
                     if cancel.load(std::sync::atomic::Ordering::Acquire) {
-                        return Err("The protected Studio turn was cancelled.".into());
+                        return Err("vault-err-studio-cancelled".into());
                     }
                     let reply = if confirmed {
                         crate::vault_host::execute(request, &host.workspace)
@@ -348,7 +348,7 @@ impl Vault {
                         &path,
                         lease,
                         serde_json::to_value(reply)
-                            .map_err(|_| "Could not encode the host result.")?,
+                            .map_err(|_| "vault-err-host-encode")?,
                     )?;
                 }
 
@@ -357,11 +357,11 @@ impl Vault {
                 }
                 if frame.event == "done" {
                     let payload: Value = serde_json::from_str(&frame.data)
-                        .map_err(|_| "The vault turn returned invalid status.")?;
+                        .map_err(|_| "vault-err-turn-status")?;
                     if payload["status"] != "ok" {
                         return Err(payload["error"]
                             .as_str()
-                            .unwrap_or("The protected Studio turn did not complete.")
+                            .unwrap_or("vault-err-studio-incomplete")
                             .to_owned());
                     }
                     done = true;
@@ -369,7 +369,7 @@ impl Vault {
             }
         }
         if !done {
-            return Err("The protected Studio turn ended before completion.".into());
+            return Err("vault-err-studio-ended".into());
         }
         self.transcript(lease, id)
     }
@@ -391,9 +391,19 @@ impl Lease {
 
 fn network_error(error: ureq::Error) -> String {
     match error {
-        ureq::Error::StatusCode(401) => "Unlock the vault with your vault passphrase.".into(),
-        ureq::Error::StatusCode(429) => "Wait a moment before trying again.".into(),
-        _ => "The protected vault request failed.".into(),
+        ureq::Error::StatusCode(401) => "vault-err-unlock".into(),
+        ureq::Error::StatusCode(429) => "vault-err-wait".into(),
+        _ => "vault-err-request".into(),
+    }
+}
+
+/// Feedback and errors are message keys (`vault-...`) so they follow the window
+/// locale; anything else came from the server and is shown as sent.
+fn shown(ui: &Ui, text: &str) -> String {
+    if text.starts_with("vault-") {
+        crate::messages().text(ui, text)
+    } else {
+        text.to_string()
     }
 }
 
@@ -465,7 +475,7 @@ impl HostDispatch {
         let requests = self
             .requests
             .as_ref()
-            .ok_or("No approval view is available.")?;
+            .ok_or("vault-err-no-approval")?;
         let (decide, choice) = mpsc::sync_channel(1);
         requests
             .send(HostApproval {
@@ -473,11 +483,11 @@ impl HostDispatch {
                 workspace: self.workspace.clone(),
                 decide,
             })
-            .map_err(|_| "The local host approval was cancelled.")?;
+            .map_err(|_| "vault-err-approval-cancelled")?;
         let deadline = Instant::now() + Duration::from_secs(45);
         loop {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
-                return Err("The protected Studio turn was cancelled.".into());
+                return Err("vault-err-studio-cancelled".into());
             }
             match choice.recv_timeout(Duration::from_millis(150)) {
                 Ok(answer) => return Ok(answer && Instant::now() < deadline),
@@ -547,7 +557,7 @@ impl State {
         }
         self.busy.set(true);
         self.feedback
-            .set("Running the local model in the vault…".into());
+            .set("vault-running".into());
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.turn_stop.set(Some(stop.clone()));
         let host = host.map(|(workspace, access)| {
@@ -605,7 +615,7 @@ impl State {
                         state.transcript.set(messages);
                         state
                             .feedback
-                            .set("Local Studio turn saved in the vault.".into());
+                            .set("vault-turn-saved".into());
                     }
                     Err(error) => state.feedback.set(error),
                 }
@@ -663,6 +673,7 @@ fn workspace(ui: &Ui, vault: Vault) -> El {
         google_panel: Signal::new(false),
     };
     let feedback = state.feedback;
+    let feedback_ui = ui.clone();
     let has_lease = state.lease;
     let lock_state = state.clone();
     let u = ui.clone();
@@ -673,7 +684,7 @@ fn workspace(ui: &Ui, vault: Vault) -> El {
         .fill_width()
         .grow(1.0)
         .child(w::text(ui, "Remedy Vault"))
-        .child(w::text(ui, move || feedback.get()))
+        .child(w::text(ui, move || shown(&feedback_ui, &feedback.get())))
         .child(
             remedy_ui::view::show(
                 ui,
@@ -687,20 +698,20 @@ fn workspace(ui: &Ui, vault: Vault) -> El {
 }
 
 fn unlock_screen(ui: &Ui, state: State) -> El {
-    let secret = w::secret_input(ui, "Vault passphrase");
+    let secret = w::secret_input(ui, crate::messages().text(ui, "vault-passphrase"));
     let field = secret.clone();
     let u = ui.clone();
     w::column(ui)
         .gap(10.0)
         .fill_width()
         .child(secret.el())
-        .child(w::button(ui, "Unlock vault", move || {
+        .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-unlock") }, move || {
             if state.busy.get() {
                 return;
             }
             let phrase = field.take_secret();
             if phrase.expose().is_empty() {
-                state.feedback.set("Enter your vault passphrase.".into());
+                state.feedback.set("vault-enter-passphrase".into());
                 return;
             }
             let phrase = Zeroizing::new(phrase.expose().as_bytes().to_vec());
@@ -791,12 +802,12 @@ fn unlocked(ui: &Ui, state: State) -> El {
         .child(
             w::row(ui)
                 .gap(8.0)
-                .child(w::button(ui, "Lock vault", move || lock.lock()))
-                .child(w::button(ui, "Studio", move || active_alongside.set(false)))
-                .child(w::button(ui, "Alongside", move || {
+                .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-lock") }, move || lock.lock()))
+                .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-studio") }, move || active_alongside.set(false)))
+                .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-alongside") }, move || {
                     active_alongside.set(true)
                 }))
-                .child(w::button(ui, "Google", move || {
+                .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-google") }, move || {
                     show_google.set(!show_google.get())
                 })),
         )
@@ -826,11 +837,14 @@ fn studio_transcript(ui: &Ui, state: State) -> El {
     let view = w::column(ui)
         .gap(8.0)
         .fill_width()
-        .child(w::text(ui, move || {
-            session.get().map_or_else(
-                || "Select a session to open its messages.".into(),
-                |s| s.title,
-            )
+        .child(w::text(ui, {
+            let u = ui.clone();
+            move || {
+                session.get().map_or_else(
+                    || crate::messages().text(&u, "vault-select-session"),
+                    |s| s.title,
+                )
+            }
         }));
     let message_ui = ui.clone();
     w::for_each(
@@ -848,33 +862,33 @@ fn studio_transcript(ui: &Ui, state: State) -> El {
 }
 
 fn alongside_panel(ui: &Ui, state: State) -> El {
-    let address = w::text_input(ui, "Public HTTPS address");
+    let address = w::text_input(ui, crate::messages().text(ui, "vault-address"));
     let entry = address.clone();
     let action_ui = ui.clone();
     let page = state.alongside_page;
     w::column(ui)
         .gap(8.0)
         .fill_width()
-        .child(w::text(ui, "Alongside"))
+        .child(w::text(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-alongside") }))
         .child(
             w::row(ui)
                 .gap(8.0)
                 .fill_width()
                 .child(address.el().grow(1.0))
-                .child(w::button(ui, "Open page", move || {
+                .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-open-page") }, move || {
                     if state.busy.get() || state.lease.get().is_none() {
                         return;
                     }
                     let url = entry.value();
                     let owner = state.clone();
                     state.busy.set(true);
-                    state.feedback.set("Opening the public page…".into());
+                    state.feedback.set("vault-opening-page".into());
                     task(
                         &action_ui,
                         move || {
                             crate::vault_host::preview_page(json!({"url":url})).and_then(|body| {
                                 serde_json::from_str::<AlongsidePage>(&body)
-                                    .map_err(|_| "The page result could not be displayed.".into())
+                                    .map_err(|_| "vault-err-page-display".into())
                             })
                         },
                         move |result| {
@@ -898,12 +912,11 @@ fn alongside_panel(ui: &Ui, state: State) -> El {
                 w::column(ui)
                     .gap(8.0)
                     .fill_width()
-                    .child(w::text(ui, move || {
+                    .child(w::text(ui, {
+                        let u = ui.clone();
+                        move || {
                         page.get().map_or_else(
-                            || {
-                                "Open a public page here, or ask Remedy to open it in Alongside."
-                                    .into()
-                            },
+                            || crate::messages().text(&u, "vault-page-empty"),
                             |p| {
                                 if p.title.is_empty() {
                                     p.final_url
@@ -912,6 +925,7 @@ fn alongside_panel(ui: &Ui, state: State) -> El {
                                 }
                             },
                         )
+                        }
                     }))
                     .child(w::text(ui, move || {
                         page.get().map_or_else(String::new, |p| p.content)
@@ -921,8 +935,8 @@ fn alongside_panel(ui: &Ui, state: State) -> El {
 }
 
 fn google_panel(ui: &Ui, state: State) -> El {
-    let client = w::text_input(ui, "Google desktop client ID");
-    let secret = w::secret_input(ui, "Google desktop client secret");
+    let client = w::text_input(ui, crate::messages().text(ui, "vault-google-client-id"));
+    let secret = w::secret_input(ui, crate::messages().text(ui, "vault-google-client-secret"));
     let mail = Signal::new(false);
     let calendar = Signal::new(false);
     let consent = Signal::new(false);
@@ -932,16 +946,16 @@ fn google_panel(ui: &Ui, state: State) -> El {
     let connect_ui = ui.clone();
     let disconnect_ui = ui.clone();
     w::column(ui).gap(6.0).fill_width()
-        .child(w::text(ui, "Connect Google in your system browser. Selected data can be read by your local model and saved with protected turns."))
+        .child(w::text(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-google-intro") }))
         .child(w::row(ui).gap(8.0).fill_width()
             .child(client.el().grow(1.0))
             .child(secret.el().grow(1.0)))
         .child(w::wrap(ui).gap(8.0)
-            .child(w::check(ui, "Read Gmail", mail))
-            .child(w::check(ui, "Read Calendar", calendar))
-            .child(w::check(ui, "I allow the selected account access", consent)))
+            .child(w::check(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-read-gmail") }, mail))
+            .child(w::check(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-read-calendar") }, calendar))
+            .child(w::check(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-google-consent") }, consent)))
         .child(w::row(ui).gap(8.0)
-            .child(w::button(ui, "Connect Google", move || {
+            .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-connect-google") }, move || {
                 let Some(lease) = owner.lease.get() else { return };
                 if owner.busy.get() {
                     return;
@@ -949,7 +963,7 @@ fn google_panel(ui: &Ui, state: State) -> El {
                 let permissions: Vec<_> = [(mail.get(), "mail_read"),(calendar.get(), "calendar_read")]
                     .into_iter().filter_map(|(enabled, scope)| enabled.then_some(scope)).collect();
                 if permissions.is_empty() || !consent.get() {
-                    owner.feedback.set("Select a read permission and allow account access.".into());
+                    owner.feedback.set("vault-google-select".into());
                     return;
                 }
                 let id = client_input.value();
@@ -959,7 +973,7 @@ fn google_panel(ui: &Ui, state: State) -> El {
                 let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
                 owner.turn_stop.set(Some(stop.clone()));
                 owner.busy.set(true);
-                owner.feedback.set("Finish Google sign-in in your system browser.".into());
+                owner.feedback.set("vault-google-finish".into());
                 task(&connect_ui, move || {
                     if !id.trim().is_empty() {
                         let mut app = json!({"client_id":id.trim()});
@@ -970,8 +984,8 @@ fn google_panel(ui: &Ui, state: State) -> El {
                     }
                     let start = vault.google_post("api/vault/google/start", &lease,
                         json!({"permissions":permissions,"consent":true}))?;
-                    let address = start["auth_url"].as_str().ok_or("Google sign-in link was missing.")?;
-                    let state = start["state"].as_str().ok_or("Google sign-in state was missing.")?;
+                    let address = start["auth_url"].as_str().ok_or("vault-err-google-link")?;
+                    let state = start["state"].as_str().ok_or("vault-err-google-state")?;
                     crate::vault_host::open_google_sign_in(address)?;
                     let deadline = Instant::now() + Duration::from_secs(230);
                     while Instant::now() < deadline && !stop.load(std::sync::atomic::Ordering::Acquire) {
@@ -979,16 +993,16 @@ fn google_panel(ui: &Ui, state: State) -> El {
                         if status["status"] == "connected" { return Ok(()); }
                         std::thread::sleep(Duration::from_secs(2));
                     }
-                    Err("Google sign-in expired or the vault was locked.".into())
+                    Err("vault-err-google-expired".into())
                 }, move |result| {
                     state.busy.set(false);
                     state.turn_stop.set(None);
                     if state.lease.get().is_some() {
-                        state.feedback.set(result.err().unwrap_or_else(|| "Google connected for the selected read permissions.".into()));
+                        state.feedback.set(result.err().unwrap_or_else(|| "vault-google-connected".into()));
                     }
                 });
             }))
-            .child(w::button(ui, "Disconnect Google", move || {
+            .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-disconnect-google") }, move || {
                 let Some(lease) = state.lease.get() else { return };
                 if state.busy.get() { return; }
                 state.busy.set(true);
@@ -997,20 +1011,20 @@ fn google_panel(ui: &Ui, state: State) -> El {
                 task(&disconnect_ui, move || vault.post("api/vault/google/disconnect", &lease,json!({})), move |result| {
                     owner.busy.set(false);
                     if owner.lease.get().is_some() {
-                        owner.feedback.set(result.err().unwrap_or_else(|| "Google disconnected.".into()));
+                        owner.feedback.set(result.err().unwrap_or_else(|| "vault-google-disconnected".into()));
                     }
                 });
             })))
 }
 fn note_input(ui: &Ui, state: State) -> El {
-    let field = w::text_input(ui, "Session note");
+    let field = w::text_input(ui, crate::messages().text(ui, "vault-note"));
     let input = field.clone();
     let u = ui.clone();
     w::row(ui)
         .gap(8.0)
         .fill_width()
         .child(field.el().grow(1.0))
-        .child(w::button(ui, "Save note", move || {
+        .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-save-note") }, move || {
             let (Some(lease), Some(session)) = (state.lease.get(), state.current.get()) else {
                 return;
             };
@@ -1043,12 +1057,12 @@ fn note_input(ui: &Ui, state: State) -> El {
                             match transcript {
                                 Ok(messages) => {
                                     owner.transcript.set(messages);
-                                    owner.feedback.set("Note saved in the vault.".into());
+                                    owner.feedback.set("vault-note-saved".into());
                                 }
                                 Err(_) => {
                                     owner
                                         .feedback
-                                        .set("Note saved. Reopen the session to refresh.".into());
+                                        .set("vault-note-saved-reopen".into());
                                 }
                             }
                         }
@@ -1062,7 +1076,7 @@ fn note_input(ui: &Ui, state: State) -> El {
 }
 
 fn studio_input(ui: &Ui, state: State) -> El {
-    let field = w::text_input(ui, "Studio message");
+    let field = w::text_input(ui, crate::messages().text(ui, "vault-studio-message"));
     let plain_input = field.clone();
     let calculator_input = field.clone();
     let plain_state = state.clone();
@@ -1072,29 +1086,30 @@ fn studio_input(ui: &Ui, state: State) -> El {
         .gap(8.0)
         .fill_width()
         .child(field.el().grow(1.0))
-        .child(w::button(ui, "Send local turn", move || {
+        .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-send-local") }, move || {
             plain_state.send(&plain_ui, plain_input.value(), false, None);
         }))
-        .child(w::button(ui, "Send with calculator", move || {
+        .child(w::button(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-send-calculator") }, move || {
             state.send(&calculator_ui, calculator_input.value(), true, None);
         }))
 }
 
 fn host_controls(ui: &Ui, state: State) -> El {
-    let workspace = w::text_input(ui, "Host workspace path");
-    let prompt = w::text_input(ui, "Host tool request");
+    let workspace = w::text_input(ui, crate::messages().text(ui, "vault-host-workspace"));
+    let prompt = w::text_input(ui, crate::messages().text(ui, "vault-host-request"));
     let mut actions = w::wrap(ui).gap(8.0);
     for (label, access) in [
-        ("Read workspace with Studio", HostAccess::WorkspaceRead),
-        ("Read in Full mode", HostAccess::WorkspaceReadFull),
-        ("Send and ask", HostAccess::Ask),
-        ("Send in Full mode", HostAccess::Full),
+        ("vault-host-read", HostAccess::WorkspaceRead),
+        ("vault-host-read-full", HostAccess::WorkspaceReadFull),
+        ("vault-host-send-ask", HostAccess::Ask),
+        ("vault-host-send-full", HostAccess::Full),
     ] {
         let u = ui.clone();
         let state = state.clone();
         let workspace = workspace.clone();
         let prompt = prompt.clone();
-        actions = actions.child(w::button(ui, label, move || {
+        let label_ui = ui.clone();
+        actions = actions.child(w::button(ui, move || crate::messages().text(&label_ui, label), move || {
             state.send(&u, prompt.value(), false, Some((workspace.value(), access)));
         }));
     }
@@ -1108,7 +1123,7 @@ fn host_controls(ui: &Ui, state: State) -> El {
                 .child(prompt.el().grow(2.0)),
         )
         .child(actions)
-        .child(w::text(ui, "Full mode approves the selected tools for this turn, including workspace edits and isolated commands. Browser and GitHub requests leave this device."))
+        .child(w::text(ui, { let u = ui.clone(); move || crate::messages().text(&u, "vault-full-mode-note") }))
 }
 fn approval_panel(ui: &Ui, state: State) -> El {
     let shown = state.host_pending;
@@ -1120,9 +1135,14 @@ fn approval_panel(ui: &Ui, state: State) -> El {
             let Some(request) = shown.get() else {
                 return w::column(&inner);
             };
-            let detail = format!(
-                "{}\nWorkspace: {}\n{}",
-                request.request.name, request.workspace, request.request.args
+            let detail = crate::fmt_ui(
+                &inner,
+                "vault-approval-detail",
+                &[
+                    ("name", request.request.name.clone().into()),
+                    ("workspace", request.workspace.clone().into()),
+                    ("args", request.request.args.to_string().into()),
+                ],
             );
             let yes = request.decide.clone();
             let no = request.decide;
@@ -1132,11 +1152,11 @@ fn approval_panel(ui: &Ui, state: State) -> El {
                 .child(
                     w::row(&inner)
                         .gap(8.0)
-                        .child(w::button(&inner, "Approve host tool", move || {
+                        .child(w::button(&inner, { let u = inner.clone(); move || crate::messages().text(&u, "vault-approve") }, move || {
                             let _ = yes.try_send(true);
                             shown.set(None);
                         }))
-                        .child(w::button(&inner, "Decline host tool", move || {
+                        .child(w::button(&inner, { let u = inner.clone(); move || crate::messages().text(&u, "vault-decline") }, move || {
                             let _ = no.try_send(false);
                             shown.set(None);
                         })),

@@ -20,13 +20,13 @@ use std::rc::Rc;
 
 /// Default brush colors, matching the approved markup mockups.
 pub const COLORS: &[(&str, &str)] = &[
-    ("Red", "#ef4444"),
-    ("Orange", "#f97316"),
-    ("Yellow", "#eab308"),
-    ("Green", "#22c55e"),
-    ("Blue", "#3b82f6"),
-    ("White", "#f8fafc"),
-    ("Black", "#0f172a"),
+    ("depth-color-red", "#ef4444"),
+    ("depth-color-orange", "#f97316"),
+    ("depth-color-yellow", "#eab308"),
+    ("depth-color-green", "#22c55e"),
+    ("depth-color-blue", "#3b82f6"),
+    ("depth-color-white", "#f8fafc"),
+    ("depth-color-black", "#0f172a"),
 ];
 
 /// Small, medium, and large stroke widths, in image pixels.
@@ -566,7 +566,7 @@ fn chip_style(colors: &ColorRoles, on: bool) -> StylePatch {
 fn color_size_row(ui: &Ui, markup: &Markup) -> El {
     let mut row = wrap_row(ui);
     for (name, hex) in COLORS {
-        row = row.child(color_button(ui, markup, name, hex));
+        row = row.child(color_button(ui, markup, &crate::tr(name, &[]), hex));
     }
     for (name, width) in WIDTHS {
         row = row.child(size_button(ui, markup, name, *width));
@@ -1027,12 +1027,12 @@ fn download(studio: &Studio, image: Option<&Image>) {
     match composite_png(image, &studio.depth.markup.strokes.get()) {
         Some(bytes) => {
             let name = annotated_name(&studio.depth.markup.src_name.get());
-            save_bytes_as(studio, "Download markup", &name, bytes);
+            save_bytes_as(studio, &crate::tr("depth-markup-download-title", &[]), &name, bytes);
         }
         None => studio
             .depth
             .notice
-            .set("The image could not be written.".into()),
+            .set(crate::tr("depth-markup-write-failed", &[])),
     }
 }
 
@@ -1041,7 +1041,7 @@ fn attach(studio: &Studio, image: Option<&Image>) -> bool {
         studio
             .depth
             .notice
-            .set("The image could not be written.".into());
+            .set(crate::tr("depth-markup-write-failed", &[]));
         return false;
     };
     let name = annotated_name(&studio.depth.markup.src_name.get());
@@ -1052,7 +1052,7 @@ fn attach(studio: &Studio, image: Option<&Image>) -> bool {
             studio
                 .depth
                 .notice
-                .set("Attached to the next prompt.".into());
+                .set(crate::tr("depth-markup-attached", &[]));
             true
         }
         Err(e) => {

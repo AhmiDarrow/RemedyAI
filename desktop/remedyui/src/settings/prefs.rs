@@ -19,6 +19,7 @@ use crate::fonts::{self, Fonts};
 use crate::settings::logic;
 
 use super::state::Settings;
+use crate::settings::bits::{tx};
 
 thread_local! {
     static UI: RefCell<Option<Ui>> = RefCell::new(None);
@@ -312,7 +313,7 @@ pub fn persist(s: Settings) {
         let _ = fs::create_dir_all(parent);
     }
     if fs::write(path, text).is_err() {
-        s.banner.set("Could not write config.toml. The change still applies for this session.".into());
+        s.banner.set(tx("settings-could-not-write-config-toml-the").into());
     }
 }
 

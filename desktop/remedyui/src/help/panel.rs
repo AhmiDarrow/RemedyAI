@@ -16,9 +16,10 @@ use remedy_ui::widgets as w;
 use remedy_ui::{App, El, TextField, Ui, show};
 
 use super::article::{self, percent_decode};
-use super::catalog::{self, articles, articles_by_category, get_article, DEFAULT_ID};
+use super::catalog::{self, article_summary, article_title, articles, articles_by_category, category_name, get_article, DEFAULT_ID};
 use super::search::search_articles;
 use crate::{tool_button, SELECT_MARK};
+use crate::settings::bits::{tx, txf};
 
 const NAV_WIDTH: f32 = 240.0;
 const NARROW_AT: f32 = 640.0;
@@ -243,7 +244,7 @@ impl HelpPanel {
             )
             .semantics(
                 Semantics::new(Role::Dialog)
-                    .label("Help \u{2014} Owner's Manual")
+                    .label(tx("help-help-owner-s-manual"))
                     .modal(true),
             )
             .child(self.nav(ui, narrow))
@@ -315,13 +316,13 @@ impl HelpPanel {
                 BorderEdge::Bottom,
                 BorderSide::new(1.0, ui.theme().colors.line.unwrap_or(ui.theme().colors.muted)),
             ))
-            .child(w::text(ui, "Owner's Manual"))
-            .child(w::text(ui, format!("Offline wiki \u{00B7} {count} chapters")).variant("muted"))
+            .child(w::text(ui, tx("help-owner-s-manual")))
+            .child(w::text(ui, txf("help-offline-wiki-chapters", &[("count", count.to_string().into())])).variant("muted"))
             .child(self.search_row(ui))
     }
 
     fn search_row(&self, ui: &Ui) -> El {
-        let field = w::text_input(ui, "Search help articles").placeholder("Search help\u{2026}");
+        let field = w::text_input(ui, tx("help-search-help-articles")).placeholder(tx("help-search-help"));
         let _ = field.el().variant("bare");
         field.set_value(&self.query.get());
         let watch = field.clone();
@@ -355,7 +356,7 @@ impl HelpPanel {
                 if query.trim().is_empty() {
                     for group in articles_by_category() {
                         let _ = list_key.clone().child(
-                            w::text(&ui_toc, group.category.to_uppercase())
+                            w::text(&ui_toc, category_name(group.category).to_uppercase())
                                 .variant("muted")
                                 .padding(Insets {
                                     top: 8.0,
@@ -369,7 +370,7 @@ impl HelpPanel {
                             let panel = panel.clone();
                             let _ = list_key.clone().child(toc_button(
                                 &ui_toc,
-                                article.title,
+                                &article_title(article.id),
                                 None,
                                 article.id == current,
                                 move || panel.navigate(&id),
@@ -378,9 +379,8 @@ impl HelpPanel {
                     }
                 } else {
                     let hits = search_articles(&query);
-                    let noun = if hits.len() == 1 { "result" } else { "results" };
-                    let _ = list_key.clone().child(
-                        w::text(&ui_toc, format!("{} {noun}", hits.len()))
+                                        let _ = list_key.clone().child(
+                        w::text(&ui_toc, txf("help-result-count", &[("count", hits.len().into())]))
                             .variant("muted")
                             .padding(Insets {
                                 top: 6.0,
@@ -393,7 +393,7 @@ impl HelpPanel {
                         let _ = list_key.clone().child(
                             w::text(
                                 &ui_toc,
-                                "No matches. Try \u{201C}oauth\u{201D}, \u{201C}compact\u{201D}, or \u{201C}uninstall\u{201D}.",
+                                tx("help-no-matches-try-oauth-compact-or"),
                             )
                             .variant("muted")
                             .padding(Insets {
@@ -409,8 +409,8 @@ impl HelpPanel {
                         let panel = panel.clone();
                         let _ = list_key.clone().child(toc_button(
                             &ui_toc,
-                            article.title,
-                            Some(article.summary),
+                            &article_title(article.id),
+                            Some(&article_summary(article.id)),
                             article.id == current,
                             move || panel.navigate(&id),
                         ));
@@ -461,14 +461,14 @@ impl HelpPanel {
             let row_key = row_key.clone();
             untrack(move || {
                 row_key.clear();
-                let back = w::button(&ui_row, "\u{2190} Back", {
+                let back = w::button(&ui_row, tx("help-back"), {
                     let panel = panel.clone();
                     move || panel.go_back()
                 })
                 .variant("quiet")
                 .disabled(!can_back)
                 .grow(1.0);
-                let home = w::button(&ui_row, "Home", {
+                let home = w::button(&ui_row, tx("browser-home"), {
                     let panel = panel.clone();
                     move || panel.navigate(DEFAULT_ID)
                 })
@@ -526,9 +526,9 @@ impl HelpPanel {
             untrack(move || {
                 titles_key.clear();
                 let article = get_article(&id).or_else(|| articles().first());
-                let category = article.map(|article| article.category).unwrap_or("");
-                let title = article.map(|article| article.title).unwrap_or("Help");
-                let summary = article.map(|article| article.summary).unwrap_or("");
+                let category = article.map(|article| category_name(article.category)).unwrap_or_default();
+                let title = article.map(|article| article_title(article.id)).unwrap_or_else(|| tx("menu-help"));
+                let summary = article.map(|article| article_summary(article.id)).unwrap_or_default();
                 let _ = titles_key
                     .child(w::text(&ui_head, category.to_uppercase()).variant("muted"))
                     .child(w::text(&ui_head, title).nowrap().truncate())
@@ -536,7 +536,7 @@ impl HelpPanel {
             });
         });
         let panel = self.clone();
-        head.child(titles).child(tool_button(ui, w::Icon::Close, "Close help", move || panel.close()))
+        head.child(titles).child(tool_button(ui, w::Icon::Close, tx("help-close-help"), move || panel.close()))
     }
 
     fn article_body(&self, ui: &Ui) -> El {
@@ -595,9 +595,9 @@ impl HelpPanel {
                 // Whole links stay intact. The tip takes the leftover width and wraps.
                 l.shrink = 0.0;
             })
-            .child(self.footer_nav(ui, "Commands", "11-reference-commands"))
-            .child(self.footer_nav(ui, "Shortcuts", "12-reference-shortcuts"))
-            .child(self.footer_nav(ui, "Fix a problem", "09-troubleshooting"))
+            .child(self.footer_nav(ui, tx("settings-commands"), "11-reference-commands"))
+            .child(self.footer_nav(ui, tx("help-shortcuts"), "12-reference-shortcuts"))
+            .child(self.footer_nav(ui, tx("help-fix-a-problem"), "09-troubleshooting"))
             .child(self.footer_report(ui));
         ui.el("help_footer")
             .row()
@@ -619,7 +619,7 @@ impl HelpPanel {
             .child(
                 w::text(
                     ui,
-                    "Tip: wiki links navigate in-app \u{00B7} external links open in browser \u{00B7} Esc closes",
+                    tx("help-tip-wiki-links-navigate-in-app"),
                 )
                 .variant("muted")
                 .grow(1.0),
@@ -627,14 +627,14 @@ impl HelpPanel {
             .child(links)
     }
 
-    fn footer_nav(&self, ui: &Ui, label: &str, id: &'static str) -> El {
+    fn footer_nav(&self, ui: &Ui, label: impl Into<String>, id: &'static str) -> El {
         let panel = self.clone();
-        footer_link(w::link(ui, label, move || panel.navigate(id)))
+        footer_link(w::link(ui, label.into(), move || panel.navigate(id)))
     }
 
     fn footer_report(&self, ui: &Ui) -> El {
         let panel = self.clone();
-        footer_link(w::link(ui, "Report an issue", move || {
+        footer_link(w::link(ui, tx("help-report-an-issue"), move || {
             let url = report_issue_url(&panel.version.get());
             panel.open_external(&url);
         }))

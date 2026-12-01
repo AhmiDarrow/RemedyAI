@@ -1059,7 +1059,7 @@ pub fn apply_llm(
             let out = match http.send_blocking(Request::put(&path).json(&body), &cancel) {
                 Ok(r) => r.json::<serde_json::Value>().map_err(|e| e.to_string()),
                 Err(e) if e.status() == Some(409) => {
-                    Err("Stop generation before switching provider or model.".into())
+                    Err("model-picker-stop-first".into())
                 }
                 Err(e) => Err(e.to_string()),
             };

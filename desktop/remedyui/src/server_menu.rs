@@ -41,20 +41,20 @@ pub fn format_ago(at_ms: Option<i64>, now_ms: i64) -> String {
     };
     let s = ((now_ms - at) / 1000).max(0);
     if s < 5 {
-        return "just now".into();
+        return crate::tr("server-ago-now", &[]);
     }
     if s < 60 {
-        return format!("{s}s ago");
+        return crate::tr("server-ago-seconds", &[("n", s.into())]);
     }
     let m = s / 60;
     if m < 60 {
-        return format!("{m} min ago");
+        return crate::tr("server-ago-minutes", &[("n", m.into())]);
     }
     let h = m / 60;
     if h < 48 {
-        return format!("{h} h ago");
+        return crate::tr("server-ago-hours", &[("n", h.into())]);
     }
-    format!("{} d ago", h / 24)
+    crate::tr("server-ago-days", &[("n", (h / 24).into())])
 }
 
 /// Turn an OS exit status into something a person can act on.
@@ -66,16 +66,16 @@ pub fn describe_exit(status: &str) -> String {
     if let Some(n) = exit_code(raw) {
         let unsigned = if n < 0 { (n as i64) + 0x1_0000_0000 } else { n };
         let hint = match unsigned {
-            0 => Some("exited cleanly (something asked it to stop)"),
-            1 => Some("exited with an error (see the last output below)"),
-            2 => Some("refused to start: bad arguments or another instance holds the lock"),
-            3 => Some("API server failed to start (port busy or startup error)"),
-            0xC000_0005 => Some("access violation — a native crash inside the server"),
-            0xC000_0409 => Some("stack buffer overrun / fast-fail — a native crash"),
-            0xC000_013A => Some("closed by a console Ctrl+C / Ctrl+Break event"),
-            0xC000_0374 => Some("heap corruption — a native crash"),
-            0xE043_4352 => Some(".NET/CLR exception in a native component"),
-            0xC000_00FD => Some("stack overflow — a native crash"),
+            0 => Some(crate::tr("server-exit-clean", &[])),
+            1 => Some(crate::tr("server-exit-error", &[])),
+            2 => Some(crate::tr("server-exit-refused", &[])),
+            3 => Some(crate::tr("server-exit-api-failed", &[])),
+            0xC000_0005 => Some(crate::tr("server-exit-access-violation", &[])),
+            0xC000_0409 => Some(crate::tr("server-exit-fast-fail", &[])),
+            0xC000_013A => Some(crate::tr("server-exit-ctrl-c", &[])),
+            0xC000_0374 => Some(crate::tr("server-exit-heap", &[])),
+            0xE043_4352 => Some(crate::tr("server-exit-clr", &[])),
+            0xC000_00FD => Some(crate::tr("server-exit-stack-overflow", &[])),
             _ => None,
         };
         let hex = if unsigned > 255 {
@@ -93,13 +93,13 @@ pub fn describe_exit(status: &str) -> String {
         let token = rest.split_whitespace().next().unwrap_or("");
         let name = token.trim_matches(|c: char| !c.is_ascii_alphanumeric());
         if name == "sigkill" || name == "9" {
-            return format!("{raw} — killed by the OS or another process");
+            return format!("{raw} — {}", crate::tr("server-signal-kill", &[]));
         }
         if name == "sigsegv" || name == "11" {
-            return format!("{raw} — segmentation fault, a native crash");
+            return format!("{raw} — {}", crate::tr("server-signal-segv", &[]));
         }
         if name == "sigterm" || name == "15" {
-            return format!("{raw} — asked to terminate");
+            return format!("{raw} — {}", crate::tr("server-signal-term", &[]));
         }
     }
     raw.to_string()
@@ -255,22 +255,46 @@ pub fn summary_lines(info: &ServerInfo, status: &str, now_ms: i64) -> Vec<String
     let mut lines = vec![format!("{status} · {}", info.api_origin)];
     let since = format_uptime(info.started_at_ms, now_ms);
     lines.push(match (info.mode.as_str(), info.pid) {
-        ("managed", Some(pid)) => format!("Started by this app · pid {pid} · up {since}"),
-        ("attached", _) => format!("Started outside this app · attached {since} ago"),
-        (mode, _) => format!("Server {mode}"),
+        ("managed", Some(pid)) => crate::tr("server-managed", &[("pid", pid.to_string().into()), ("since", since.as_str().into())]),
+        ("attached", _) => crate::tr("server-attached", &[("since", since.as_str().into())]),
+        (mode, _) => crate::tr(
+            match mode {
+                "error" => "server-mode-error",
+                "down" => "server-mode-down",
+                "starting" => "server-mode-starting",
+                _ => "server-mode-external",
+            },
+            &[],
+        ),
     });
     if !info.last_exit_status.is_empty() {
-        let recovered = if info.recovered_at_ms.is_some() { "recovered" } else { "not recovered" };
-        lines.push(format!(
-            "Last exit {}: {} · {recovered}",
-            format_ago(info.last_exit_at_ms, now_ms),
-            describe_exit(&info.last_exit_status),
+        let recovered = crate::tr(if info.recovered_at_ms.is_some() { "server-recovered" } else { "server-not-recovered" }, &[]);
+        lines.push(crate::tr(
+            "server-last-exit",
+            &[
+                ("ago", format_ago(info.last_exit_at_ms, now_ms).into()),
+                ("what", describe_exit(&info.last_exit_status).into()),
+                ("recovered", recovered.into()),
+            ],
         ));
     }
     if !info.last_error.is_empty() {
         lines.push(info.last_error.clone());
     }
     lines
+}
+
+/// The indicator in the words of the window's language.
+pub fn indicator_text(studio: &Studio) -> String {
+    crate::tr(
+        match studio.conn.get() {
+            Conn::Ready => "server-state-connected",
+            Conn::Connecting => "server-state-connecting",
+            Conn::Error(_) => "server-state-error",
+            Conn::Disconnected => "server-state-disconnected",
+        },
+        &[],
+    )
 }
 
 pub fn indicator(studio: &Studio) -> &'static str {
@@ -325,7 +349,7 @@ pub fn panel(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
     let s_sum = studio.clone();
     let summary = w::text(ui, move || {
         let info = info_from(&s_sum, &chrome);
-        summary_lines(&info, indicator(&s_sum), now_ms()).join("\n")
+        summary_lines(&info, &indicator_text(&s_sum), now_ms()).join("\n")
     })
     .variant("muted")
     .layout(|l| {
@@ -361,7 +385,7 @@ fn reveal(path: std::path::PathBuf, chrome: Chrome, ui: &Ui) {
     if !prefs::reveal(&path) {
         chrome.toast(
             ui,
-            messages().format(
+            crate::fmt_ui(
                 ui,
                 "toast-folder",
                 &[("path", path.display().to_string().into())],

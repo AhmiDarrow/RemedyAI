@@ -16,6 +16,7 @@ use super::messengers::{self, Messenger};
 use super::model::{self, STEP_FOLDER, STEP_PROVIDER, STEP_READY, STEP_STYLE, STEP_VISION, STEP_WELCOME};
 use crate::runtime::Client;
 use crate::tokens::{typo, BODY, HERO, META, SECTION, space, TITLE};
+use crate::settings::bits::{tx, txf};
 
 #[derive(Clone)]
 pub struct Wizard {
@@ -172,7 +173,7 @@ impl Wizard {
                 self.xai_connected.get(),
             )
         {
-            self.error.set(model::key_error(&self.provider.get()).into());
+            self.error.set(tx(model::key_error(&self.provider.get())));
             return;
         }
         self.error.set(String::new());
@@ -205,7 +206,7 @@ impl Wizard {
 
     pub fn skip(&self) {
         let Some(client) = self.client.get() else {
-            self.error.set(model::SERVER_UNREACHABLE.into());
+            self.error.set(tx(model::SERVER_UNREACHABLE));
             return;
         };
         self.saving.set(true);
@@ -214,7 +215,7 @@ impl Wizard {
         let saving = self.saving.clone();
         let Ok(waker) = remedy_ui::reactive::waker() else {
             self.saving.set(false);
-            self.error.set(model::SERVER_UNREACHABLE.into());
+            self.error.set(tx(model::SERVER_UNREACHABLE));
             return;
         };
         std::thread::spawn(move || {
@@ -245,12 +246,12 @@ impl Wizard {
             // "On this PC" just works; Ollama can be set up after.
             if !model.is_empty() && !pulled.is_empty() && !pulled.iter().any(|m| m == &model) {
                 self.error
-                    .set("Pull that model in Ollama first, or pick one from the list.".into());
+                    .set(tx("setup-pull-that-model-in-ollama-first").into());
                 return;
             }
         }
         let Some(client) = self.client.get() else {
-            self.error.set(model::SERVER_UNREACHABLE.into());
+            self.error.set(tx(model::SERVER_UNREACHABLE));
             return;
         };
         self.saving.set(true);
@@ -260,7 +261,7 @@ impl Wizard {
         let saving = self.saving.clone();
         let Ok(waker) = remedy_ui::reactive::waker() else {
             self.saving.set(false);
-            self.error.set(model::SERVER_UNREACHABLE.into());
+            self.error.set(tx(model::SERVER_UNREACHABLE));
             return;
         };
         std::thread::spawn(move || {
@@ -273,7 +274,7 @@ impl Wizard {
                 saving.set(false);
                 match saved {
                     Ok(_) => { presence::set_skin_override(None); done.set(true); },
-                    Err(e) if had_key => error.set(format!("{e} Enter the API key again, then retry.")),
+                    Err(e) if had_key => error.set(txf("setup-enter-the-api-key-again-then", &[("e", e.to_string().into())])),
                     Err(e) => error.set(e),
                 }
             });
@@ -341,7 +342,7 @@ impl Wizard {
     pub fn xai_sign_in(&self) {
         let Some(client) = self.client.get() else {
             self.xai_msg
-                .set("Enter code at xAI when the local server is running.".into());
+                .set(tx("setup-enter-code-at-xai-when-the").into());
             return;
         };
         self.xai_busy.set(true);
@@ -376,7 +377,7 @@ impl Wizard {
                         code.set(user_code.into());
                         url.set(verify.into());
                         if !user_code.is_empty() {
-                            msg.set(format!("Enter code {user_code} at xAI."));
+                            msg.set(txf("setup-enter-code-at-xai", &[("user_code", user_code.to_string().into())]));
                         }
                         busy.set(user_code.is_empty());
                     }
@@ -411,9 +412,9 @@ impl Wizard {
                             Ok(_) => {
                                 connected.set(true);
                                 provider.set("xai".into());
-                                msg.set("Signed in with xAI".into());
+                                msg.set(tx("setup-signed-in-with-xai").into());
                             }
-                            Err(_) => error.set(model::XAI_SAVE_FAILED.into()),
+                            Err(_) => error.set(tx(model::XAI_SAVE_FAILED)),
                         }
                     });
                     return;
@@ -422,13 +423,14 @@ impl Wizard {
             // Eighty seconds with no sign-in: say so instead of going quiet.
             let _ = waker.post(move || {
                 busy.set(false);
-                error.set("The xAI sign-in did not finish. Try again.".into());
+                error.set(tx("setup-the-xai-sign-in-did-not").into());
             });
         });
     }
 }
 
 pub fn wizard_screen(ui: &Ui, wiz: Wizard) -> El {
+    crate::settings::bits::bind_ui(ui);
     wiz.ensure_booted();
     presence::set_skin_override(Some("square"));
     let unit = ui.theme().spacing.unit;
@@ -447,10 +449,7 @@ pub fn wizard_screen(ui: &Ui, wiz: Wizard) -> El {
             let f = wiz.failure.clone();
             move || {
                 w::text(&ui_banner, "").variant("muted").text(move || {
-                    format!(
-                        "The mind couldn’t start. {} Traditional setup has the same settings. You can retry the mind from Talk with Remedy, or keep going here.",
-                        f.get()
-                    )
+                    txf("setup-the-mind-couldn-t-start-traditional", &[("v0", f.get().to_string().into())])
                 })
             }
         },
@@ -512,9 +511,9 @@ fn welcome(ui: &Ui, wiz: Wizard) -> El {
             .align(Align::Center)
             .layout(|l| l.width = Length::Percent(1.0))
             .child(face_mark)
-            .child(w::text(ui, "I'm Remedy.").style(typo(HERO)))
+            .child(w::text(ui, tx("setup-i-m-remedy")).style(typo(HERO)))
             .child(
-                w::text(ui, "On this PC. No account, no key.")
+                w::text(ui, tx("setup-on-this-pc-no-account-no"))
                     .style(typo(META))
                     .variant("muted"),
             );
@@ -522,12 +521,12 @@ fn welcome(ui: &Ui, wiz: Wizard) -> El {
             ui,
             vec![
                 face,
-                chrome::primary(ui, "Use the recommended setup", move || wiz_go.take_recommended()),
-                chrome::quiet(ui, "More options", move || wiz_more.take_more()),
+                chrome::primary(ui, tx("setup-use-the-recommended-setup"), move || wiz_go.take_recommended()),
+                chrome::quiet(ui, tx("setup-more-options"), move || wiz_more.take_more()),
                 chrome::when_ui(ui, move || !langs.get().is_empty(), move |ui| {
                     language_select(ui, wiz_lang.clone())
                 }),
-                chrome::quiet(ui, "Skip for now", move || wiz_skip.skip()),
+                chrome::quiet(ui, tx("setup-skip-for-now"), move || wiz_skip.skip()),
             ],
         )
     })
@@ -538,7 +537,7 @@ fn language_select(ui: &Ui, wiz: Wizard) -> El {
     let index = Signal::new(0usize);
     let index2 = index.clone();
     let language = wiz.language.clone();
-    let row = w::select(ui, "Language", options, index);
+    let row = w::select(ui, tx("settings-language"), options, index);
     let row2 = row.clone();
     let row = row.bind(move || {
         let langs = wiz.languages.get();
@@ -557,8 +556,8 @@ fn provider_step(ui: &Ui, wiz: Wizard) -> El {
         let unit = ui.theme().spacing.unit;
         let on_pc = chrome::choice(
             ui,
-            "On this PC",
-            "No account, no key. Local models when they’re here; you can add more later.",
+            tx("setup-on-this-pc"),
+            tx("setup-no-account-no-key-local-models"),
             {
                 let flag = wiz.on_this_pc.clone();
                 move || flag.get()
@@ -573,8 +572,8 @@ fn provider_step(ui: &Ui, wiz: Wizard) -> El {
         );
         let demo = chrome::choice(
             ui,
-            "Demo · no signup",
-            "Chat immediately on a rate-limited free gateway. Switch later in Settings.",
+            tx("setup-demo-no-signup"),
+            tx("setup-chat-immediately-on-a-rate-limited"),
             {
                 let p = wiz.provider.clone();
                 move || p.get() == "demo"
@@ -586,8 +585,8 @@ fn provider_step(ui: &Ui, wiz: Wizard) -> El {
         );
         let ollama = chrome::choice(
             ui,
-            "Ollama · free & private on this PC",
-            model::OLLAMA_HINT,
+            tx("setup-ollama-free-private-on-this-pc"),
+            tx(model::OLLAMA_HINT),
             {
                 let p = wiz.provider.clone();
                 let flag = wiz.on_this_pc.clone();
@@ -600,10 +599,10 @@ fn provider_step(ui: &Ui, wiz: Wizard) -> El {
         );
         let free_keys = model::free_key_options(&wiz.free_options.get());
         let free_ids: Vec<String> = free_keys.iter().map(|o| o.id.clone()).collect();
-        let free_names: Vec<String> = std::iter::once("Choose provider…".to_string())
+        let free_names: Vec<String> = std::iter::once(tx("setup-choose-provider").to_string())
             .chain(free_keys.iter().map(|o| o.title.clone()))
             .collect();
-        let free = w::select(ui, "Or a free key", free_names, wiz.free_index.clone());
+        let free = w::select(ui, tx("setup-or-a-free-key"), free_names, wiz.free_index.clone());
         let free2 = free.clone();
         let wiz_free = wiz.clone();
         let free_keys_bind = free_keys.clone();
@@ -620,10 +619,10 @@ fn provider_step(ui: &Ui, wiz: Wizard) -> El {
             let _ = &free2;
         });
         let paid_list = model::paid_providers_except(&free_ids);
-        let paid_names: Vec<String> = std::iter::once("Choose provider…".to_string())
+        let paid_names: Vec<String> = std::iter::once(tx("setup-choose-provider").to_string())
             .chain(paid_list.iter().map(|p| p.name.to_string()))
             .collect();
-        let paid = w::select(ui, "Or pick a paid / full provider", paid_names, wiz.paid_index.clone());
+        let paid = w::select(ui, tx("setup-or-pick-a-paid-full-provider"), paid_names, wiz.paid_index.clone());
         let paid2 = paid.clone();
         let wiz_paid = wiz.clone();
         let paid = paid.bind(move || {
@@ -643,15 +642,15 @@ fn provider_step(ui: &Ui, wiz: Wizard) -> El {
         chrome::stack(
             ui,
             vec![
-                w::text(ui, "Recommended").style(typo(SECTION)),
+                w::text(ui, tx("setup-recommended")).style(typo(SECTION)),
                 on_pc,
-                w::text(ui, "Free").style(typo(SECTION)),
+                w::text(ui, tx("setup-free")).style(typo(SECTION)),
                 demo,
                 ollama,
-                w::text(ui, "Or a free key").variant("muted"),
+                w::text(ui, tx("setup-or-a-free-key")).variant("muted"),
                 free,
-                w::text(ui, "Other models").style(typo(SECTION)),
-                w::text(ui, "Or pick a paid / full provider").variant("muted"),
+                w::text(ui, tx("setup-other-models")).style(typo(SECTION)),
+                w::text(ui, tx("setup-or-pick-a-paid-full-provider")).variant("muted"),
                 paid,
                 chrome::when_ui(
                     ui,
@@ -662,7 +661,7 @@ fn provider_step(ui: &Ui, wiz: Wizard) -> El {
                     |ui| {
                         w::text(
                             ui,
-                            "Demo is rate-limited and not private. Prefer Ollama or your own key for real work.",
+                            tx("setup-demo-is-rate-limited-and-not"),
                         )
                         .variant("muted")
                     },
@@ -720,9 +719,9 @@ fn provider_step(ui: &Ui, wiz: Wizard) -> El {
 
 fn api_key_field(ui: &Ui, wiz: Wizard) -> El {
     let label = if wiz.provider.get() == "xai" {
-        "API key (optional if signed in)"
+        tx("setup-api-key-optional-if-signed-in")
     } else {
-        "API key"
+        tx("settings-api-key")
     };
     let slot = wiz.key_field.clone();
     let field = {
@@ -736,7 +735,7 @@ fn api_key_field(ui: &Ui, wiz: Wizard) -> El {
 }
 
 fn model_field(ui: &Ui, wiz: Wizard) -> El {
-    let field = w::text_input(ui, "Model").placeholder("Or type a model name");
+    let field = w::text_input(ui, tx("status-model")).placeholder(tx("setup-or-type-a-model-name"));
     let f2 = field.clone();
     let model_name = wiz.model_name.clone();
     let field = field.on_change(move || model_name.set(f2.value()));
@@ -744,7 +743,7 @@ fn model_field(ui: &Ui, wiz: Wizard) -> El {
 }
 
 fn base_field(ui: &Ui, wiz: Wizard) -> El {
-    let field = w::text_input(ui, "Base URL");
+    let field = w::text_input(ui, tx("settings-base-url"));
     let f2 = field.clone();
     let url = wiz.base_url.clone();
     field.set_value(&wiz.base_url.get());
@@ -753,7 +752,7 @@ fn base_field(ui: &Ui, wiz: Wizard) -> El {
 }
 
 fn custom_name_field(ui: &Ui, wiz: Wizard) -> El {
-    let field = w::text_input(ui, "Name (shown in the status bar)");
+    let field = w::text_input(ui, tx("setup-name-shown-in-the-status-bar"));
     let f2 = field.clone();
     let name = wiz.custom_name.clone();
     let field = field.on_change(move || name.set(f2.value()));
@@ -772,22 +771,22 @@ fn xai_box(ui: &Ui, wiz: Wizard) -> El {
         ui,
         vec![
             chrome::when_ui(ui, move || connected.get(), |ui| {
-                w::text(ui, "Signed in with xAI").variant("strong")
+                w::text(ui, tx("setup-signed-in-with-xai")).variant("strong")
             }),
             chrome::when_ui(ui, move || !signed_out.get(), move |ui| {
                 let wiz_sign = wiz_sign.clone();
-                chrome::primary(ui, "Sign in with xAI", move || wiz_sign.xai_sign_in())
+                chrome::primary(ui, tx("settings-sign-in-with-xai"), move || wiz_sign.xai_sign_in())
             }),
-            chrome::when_ui(ui, move || busy.get(), |ui| w::text(ui, "Waiting…").variant("muted")),
+            chrome::when_ui(ui, move || busy.get(), |ui| w::text(ui, tx("setup-waiting")).variant("muted")),
             chrome::when_ui(ui, move || !code_on.get().is_empty(), move |ui| {
                 let wiz = wiz_code.clone();
                 w::text(ui, "").variant("muted").text(move || {
                     let code = wiz.xai_code.get();
                     let url = wiz.xai_url.get();
                     if url.is_empty() {
-                        format!("Enter code {code} at xAI.")
+                        txf("setup-enter-code-at-xai-2", &[("code", code.to_string().into())])
                     } else {
-                        format!("Enter code {code} at xAI.\n{url}")
+                        format!("{}\n{url}", txf("setup-enter-code-at-xai-2", &[("code", code.to_string().into())]))
                     }
                 })
             }),
@@ -800,7 +799,7 @@ fn xai_box(ui: &Ui, wiz: Wizard) -> El {
 fn folder_step(ui: &Ui, wiz: Wizard) -> El {
     let path_sig = wiz.project_path.clone();
     chrome::when_ui(ui, on_step(&wiz, STEP_FOLDER), move |ui| {
-        let field = w::text_input(ui, "Default project folder").placeholder(model::WORKSPACE_PLACEHOLDER);
+        let field = w::text_input(ui, tx("setup-default-project-folder")).placeholder(model::WORKSPACE_PLACEHOLDER);
         field.set_value(&path_sig.get());
         let f2 = field.clone();
         let path = path_sig.clone();
@@ -820,7 +819,7 @@ fn folder_step(ui: &Ui, wiz: Wizard) -> El {
                 l.min_width = Length::Px(0.0);
                 l.width = Length::Percent(1.0);
             }))
-            .child(w::button(ui, "Browse…", {
+            .child(w::button(ui, tx("browse-folder"), {
                 let path = path_sig.clone();
                 move || {
                     crate::slides::pick_folder(move |out| {
@@ -840,8 +839,8 @@ fn folder_step(ui: &Ui, wiz: Wizard) -> El {
         chrome::stack(
             ui,
             vec![
-                w::text(ui, "Where should we work?").style(typo(TITLE)),
-                w::text(ui, "Default project folder for tools and shell (optional).")
+                w::text(ui, tx("setup-where-should-we-work")).style(typo(TITLE)),
+                w::text(ui, tx("setup-default-project-folder-for-tools-and"))
                     .style(typo(META))
                     .variant("muted"),
                 path_row,
@@ -854,32 +853,32 @@ fn style_step(ui: &Ui, wiz: Wizard) -> El {
     let wiz_body = wiz.clone();
     chrome::when_ui(ui, on_step(&wiz, STEP_STYLE), move |ui| {
         let wiz = wiz_body.clone();
-        let name = labeled_input(ui, "Your name", "e.g. Alex", wiz.user_name.clone());
-        let agent = labeled_input(ui, "Partner name", "Remedy", wiz.agent_name.clone());
+        let name = labeled_input(ui, tx("settings-your-name"), tx("setup-e-g-alex"), wiz.user_name.clone());
+        let agent = labeled_input(ui, tx("settings-partner-name"), "Remedy", wiz.agent_name.clone());
         let genders = chrome::stack(
             ui,
             vec![
-                gender(ui, wiz.clone(), "female", "Female", "she/her"),
-                gender(ui, wiz.clone(), "male", "Male", "he/him"),
-                gender(ui, wiz.clone(), "neutral", "Neither / AI", "they/them"),
+                gender(ui, wiz.clone(), "female", tx("settings-female"), "she/her"),
+                gender(ui, wiz.clone(), "male", tx("settings-male"), "he/him"),
+                gender(ui, wiz.clone(), "neutral", tx("setup-neither-ai"), "they/them"),
             ],
         );
         let styles = chrome::stack(
             ui,
             vec![
-                style_card(ui, wiz.clone(), "balanced", "Balanced", "A trusted colleague: warm, plain and direct"),
-                style_card(ui, wiz.clone(), "warm", "Warm", "An encouraging friend, honest all the same"),
-                style_card(ui, wiz.clone(), "candid", "Candid", "Tells it straight and pushes back"),
-                style_card(ui, wiz.clone(), "efficient", "Efficient", "The answer first, few words"),
-                style_card(ui, wiz.clone(), "detailed", "Detailed", "Context, options, trade-offs and why"),
-                style_card(ui, wiz.clone(), "playful", "Playful", "Casual with light humour"),
+                style_card(ui, wiz.clone(), "balanced", tx("settings-balanced"), tx("setup-a-trusted-colleague-warm-plain-and")),
+                style_card(ui, wiz.clone(), "warm", tx("settings-warm"), tx("setup-an-encouraging-friend-honest-all-the")),
+                style_card(ui, wiz.clone(), "candid", tx("settings-candid"), tx("setup-tells-it-straight-and-pushes-back")),
+                style_card(ui, wiz.clone(), "efficient", tx("settings-efficient"), tx("setup-the-answer-first-few-words")),
+                style_card(ui, wiz.clone(), "detailed", tx("settings-detailed"), tx("setup-context-options-trade-offs-and-why")),
+                style_card(ui, wiz.clone(), "playful", tx("settings-playful"), tx("setup-casual-with-light-humour")),
             ],
         );
         if wiz.short.get() {
             chrome::stack(
                 ui,
                 vec![
-                    w::text(ui, "What should I call you?").style(typo(TITLE)),
+                    w::text(ui, tx("setup-what-should-i-call-you")).style(typo(TITLE)),
                     name,
                 ],
             )
@@ -887,12 +886,12 @@ fn style_step(ui: &Ui, wiz: Wizard) -> El {
             chrome::stack(
                 ui,
                 vec![
-                    w::text(ui, "What should I call you?").style(typo(TITLE)),
+                    w::text(ui, tx("setup-what-should-i-call-you")).style(typo(TITLE)),
                     name,
                     agent,
-                    w::text(ui, "Partner gender").variant("strong"),
+                    w::text(ui, tx("setup-partner-gender")).variant("strong"),
                     genders,
-                    w::text(ui, "Style").variant("strong"),
+                    w::text(ui, tx("setup-style")).variant("strong"),
                     styles,
                 ],
             )
@@ -900,7 +899,7 @@ fn style_step(ui: &Ui, wiz: Wizard) -> El {
     })
 }
 
-fn labeled_input(ui: &Ui, label: &'static str, placeholder: &'static str, value: Signal<String>) -> El {
+fn labeled_input(ui: &Ui, label: impl Into<String>, placeholder: impl Into<String>, value: Signal<String>) -> El {
     let field = w::text_input(ui, label).placeholder(placeholder);
     field.set_value(&value.get());
     let f2 = field.clone();
@@ -908,7 +907,7 @@ fn labeled_input(ui: &Ui, label: &'static str, placeholder: &'static str, value:
     field.el()
 }
 
-fn gender(ui: &Ui, wiz: Wizard, id: &'static str, title: &'static str, hint: &'static str) -> El {
+fn gender(ui: &Ui, wiz: Wizard, id: &'static str, title: impl Into<String>, hint: impl Into<String>) -> El {
     chrome::choice(
         ui,
         title,
@@ -924,7 +923,7 @@ fn gender(ui: &Ui, wiz: Wizard, id: &'static str, title: &'static str, hint: &'s
     )
 }
 
-fn style_card(ui: &Ui, wiz: Wizard, id: &'static str, title: &'static str, hint: &'static str) -> El {
+fn style_card(ui: &Ui, wiz: Wizard, id: &'static str, title: impl Into<String>, hint: impl Into<String>) -> El {
     chrome::choice(
         ui,
         title,
@@ -952,10 +951,10 @@ fn vision_step(ui: &Ui, wiz: Wizard) -> El {
         chrome::stack(
             ui,
             vec![
-                w::text(ui, "Optional local models").variant("strong"),
+                w::text(ui, tx("setup-optional-local-models")).variant("strong"),
                 w::text(
                     ui,
-                    "After setup, open Settings → Local models to install llama.cpp and choose a GGUF from Hugging Face.",
+                    tx("setup-after-setup-open-settings-local-models"),
                 )
                 .variant("muted"),
             ],
@@ -970,10 +969,10 @@ fn ready_step(ui: &Ui, wiz: Wizard) -> El {
         chrome::stack(
             ui,
             vec![
-                w::text(ui, "We're ready.").style(typo(TITLE)),
-                w::text(ui, "I'll meet you in the Grove.").style(typo(BODY)).variant("muted"),
-                w::check(ui, "Start with Windows — Optional tray + warm server", wiz.launch.clone()),
-                chrome::primary(ui, "Open Grove", move || wiz.finish()),
+                w::text(ui, tx("setup-we-re-ready")).style(typo(TITLE)),
+                w::text(ui, tx("setup-i-ll-meet-you-in-the")).style(typo(BODY)).variant("muted"),
+                w::check(ui, tx("setup-start-with-windows-optional-tray-warm"), wiz.launch.clone()),
+                chrome::primary(ui, tx("setup-open-grove"), move || wiz.finish()),
             ],
         )
     })
@@ -998,11 +997,11 @@ fn nav(ui: &Ui, wiz: Wizard) -> El {
                     chrome::actions(
                         ui,
                         vec![
-                            chrome::quiet(ui, "Back", move || wiz_back.back()),
-                            chrome::primary(ui, "Continue", move || wiz_next.advance()),
+                            chrome::quiet(ui, tx("browser-back"), move || wiz_back.back()),
+                            chrome::primary(ui, tx("concurrent-continue"), move || wiz_next.advance()),
                         ],
                     ),
-                    chrome::quiet(ui, "Skip remaining", move || wiz_skip.skip()),
+                    chrome::quiet(ui, tx("setup-skip-remaining"), move || wiz_skip.skip()),
                 ],
             )
         },

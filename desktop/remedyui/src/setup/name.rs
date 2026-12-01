@@ -15,6 +15,7 @@ use super::chrome;
 use super::model::reject_empty_name;
 use crate::logo;
 use crate::runtime::{self, Client};
+use crate::settings::bits::{tx};
 
 pub fn skip_path() -> PathBuf {
     runtime::remedy_home()
@@ -72,7 +73,7 @@ impl NamePrompt {
         }
         let Some(client) = self.client.get() else {
             self.error
-                .set("Could not reach the local server to save your name.".into());
+                .set(tx("setup-could-not-reach-the-local-server").into());
             return;
         };
         let saved = self.saved.clone();
@@ -80,7 +81,7 @@ impl NamePrompt {
         let error = self.error.clone();
         let Ok(waker) = remedy_ui::reactive::waker() else {
             self.error
-                .set("Could not reach the local server to save your name.".into());
+                .set(tx("setup-could-not-reach-the-local-server").into());
             return;
         };
         let trimmed = name.trim().to_string();
@@ -108,6 +109,7 @@ impl NamePrompt {
 }
 
 pub fn name_layer(ui: &Ui, prompt: NamePrompt) -> El {
+    crate::settings::bits::bind_ui(ui);
     let open = prompt.open.clone();
     let ui_body = ui.clone();
     chrome::when(ui, move || open.get(), move || card(&ui_body, prompt.clone()))
@@ -115,6 +117,7 @@ pub fn name_layer(ui: &Ui, prompt: NamePrompt) -> El {
 
 /// Overlay with no fallback, so a closed prompt does not cover the studio.
 pub fn name_overlay(ui: &Ui, prompt: NamePrompt) -> El {
+    crate::settings::bits::bind_ui(ui);
     let open = prompt.open.clone();
     let ui_body = ui.clone();
     show(ui, move || open.get(), move || card(&ui_body, prompt.clone())).el()
@@ -125,13 +128,13 @@ fn card(ui: &Ui, prompt: NamePrompt) -> El {
     let colors = ui.theme().colors.clone();
     let line = colors.line.unwrap_or(colors.muted);
     let name = prompt.name.clone();
-    let field = w::text_input(ui, "What should Remedy call you?").placeholder("Your name");
+    let field = w::text_input(ui, tx("setup-what-should-remedy-call-you")).placeholder(tx("settings-your-name"));
     let f2 = field.clone();
     let name2 = name.clone();
     let field = field.on_change(move || name2.set(f2.value()));
     let prompt_enter = prompt.clone();
     let field = field.on_submit(move || prompt_enter.save());
-    let save = chrome::primary(ui, "Save", {
+    let save = chrome::primary(ui, tx("skill-save"), {
         let prompt = prompt.clone();
         move || prompt.save()
     });
@@ -148,9 +151,9 @@ fn card(ui: &Ui, prompt: NamePrompt) -> El {
                 .child(
                     w::column(ui)
                         .gap(unit * 0.4)
-                        .child(w::text(ui, "What should Remedy call you?").variant("strong"))
+                        .child(w::text(ui, tx("setup-what-should-remedy-call-you")).variant("strong"))
                         .child(
-                            w::text(ui, "Used in chat and memory — change anytime in Settings.")
+                            w::text(ui, tx("setup-used-in-chat-and-memory-change"))
                                 .variant("muted"),
                         ),
                 ),
@@ -160,7 +163,7 @@ fn card(ui: &Ui, prompt: NamePrompt) -> El {
         .child(chrome::actions(
             ui,
             vec![
-                chrome::quiet(ui, "Later", {
+                chrome::quiet(ui, tx("setup-later"), {
                     let prompt = prompt.clone();
                     move || prompt.later()
                 }),
@@ -175,7 +178,7 @@ fn card(ui: &Ui, prompt: NamePrompt) -> El {
             l.width = Length::Percent(1.0);
             l.height = Length::Percent(1.0);
         })
-        .semantics(|| Semantics::new(Role::Dialog).label("What should Remedy call you?").modal(true))
+        .semantics(|| Semantics::new(Role::Dialog).label(tx("setup-what-should-remedy-call-you")).modal(true))
         .child(
             w::column(ui)
                 .padding(Insets::all(unit * 3.0))

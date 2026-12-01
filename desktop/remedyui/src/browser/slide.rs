@@ -499,7 +499,7 @@ fn embed(ui: &Ui, model: &Model) -> El {
                 *last = Some(status.clone());
                 match &status {
                     WebViewStatus::Unsupported(reason) | WebViewStatus::Failed(reason) => {
-                        progress.flash(&format!("Browser unavailable: {reason}"));
+                        progress.flash(&crate::tr("browser-unavailable", &[("reason", reason.as_str().into())]));
                     }
                     _ => {}
                 }
@@ -597,13 +597,13 @@ fn open_external(model: &Model, raw: &str) {
         || lower.starts_with("https://")
         || lower.starts_with("mailto:");
     if url.is_empty() || !openable || !(lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")) {
-        model.flash("Nothing to open — enter a URL first");
+        model.flash(&crate::tr("browser-nothing-to-open", &[]));
         return;
     }
     let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
-        model.flash("Open in system browser needs the desktop window");
+        model.flash(&crate::tr("browser-needs-window", &[]));
         return;
     };
-    model.flash("Opened in system browser");
+    model.flash(&crate::tr("browser-opened-external", &[]));
     app.open_url(url, |_| {});
 }

@@ -15,6 +15,7 @@ use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui, show};
 
 use super::logic::{self, BubblePos, StoryMessage};
+use super::{say, tr};
 use super::state::{Grove, Place};
 
 const BUBBLE_W: f32 = 340.0;
@@ -31,7 +32,7 @@ pub(super) fn room(ui: &Ui, grove: Grove, id: String) -> El {
         let id = id.clone();
         show(ui, move || child_of(&g, &id).is_none(), {
             let ui = ui.clone();
-            move || w::text(&ui, "This side job is no longer listed.")
+            move || w::text(&ui, tr(&ui, "grove-child-gone"))
         })
         .el()
     };
@@ -82,31 +83,34 @@ fn child_head(ui: &Ui, grove: Grove, id: String) -> El {
     let unit = ui.theme().spacing.unit;
     let g = grove.clone();
     let id_l = id.clone();
+    let u = ui.clone();
     let title = w::text(ui, "").variant("strong").text(move || {
         child_of(&g, &id_l)
             .map(|c| c.label)
-            .unwrap_or_else(|| "Side job".into())
+            .unwrap_or_else(|| tr(&u, "grove-child-fallback"))
     });
     let g = grove.clone();
     let id_s = id.clone();
+    let u = ui.clone();
     let state = w::text(ui, "").text(move || {
         child_of(&g, &id_s)
             .map(|c| {
-                let words = logic::state_words(&c.state);
+                let words = tr(&u, logic::state_key(&c.state));
                 if logic::needs_owner(&c.state) {
-                    format!("{words} · needs you")
+                    say(&u, "grove-child-needs-you", &[("words", words.into())])
                 } else {
-                    words.into()
+                    words
                 }
             })
             .unwrap_or_default()
     });
     let g = grove.clone();
     let id_t = id.clone();
+    let u = ui.clone();
     let task = w::text(ui, "").variant("muted").text(move || {
         let name = g.partner();
         child_of(&g, &id_t)
-            .map(|c| format!("{name}’s side job · {}", c.task))
+            .map(|c| say(&u, "grove-child-task", &[("name", name.into()), ("task", c.task.into())]))
             .unwrap_or_default()
     });
     let g = grove.clone();
@@ -126,7 +130,7 @@ fn child_head(ui: &Ui, grove: Grove, id: String) -> El {
             move || {
                 let g = g.clone();
                 let id = id.clone();
-                w::button(&ui, "Stop", move || {
+                w::button(&ui, tr(&ui, "composer-stop"), move || {
                     if let Some(c) = child_of(&g, &id) {
                         g.stop_child(&c.child_id);
                     }
@@ -164,7 +168,7 @@ fn child_feed(ui: &Ui, grove: Grove, id: String) -> El {
             } else {
                 child_of(&row_g, &row_id)
                     .map(|c| c.label)
-                    .unwrap_or_else(|| "Side job".into())
+                    .unwrap_or_else(|| tr(&ui, "grove-child-fallback"))
             };
             w::column(&ui)
                 .child(w::text(&ui, who).variant("muted"))
@@ -181,7 +185,7 @@ fn child_feed(ui: &Ui, grove: Grove, id: String) -> El {
         },
         {
             let ui = ui.clone();
-            move || w::text(&ui, "Working — new steps appear here as they happen").variant("muted")
+            move || w::text(&ui, tr(&ui, "grove-child-working")).variant("muted")
         },
     )
     .el();
@@ -196,15 +200,16 @@ fn child_feed(ui: &Ui, grove: Grove, id: String) -> El {
             move || {
                 let empty_body = empty_body.clone();
                 let empty_id = empty_id.clone();
+                let u = ui.clone();
                 w::text(&ui, "").variant("muted").text(move || {
                     if empty_body.child_loading.get() {
-                        "Opening…".to_string()
+                        tr(&u, "grove-child-opening")
                     } else if child_of(&empty_body, &empty_id)
                         .is_some_and(|c| c.state == "working" || c.state == "queued")
                     {
-                        "Starting up…".to_string()
+                        tr(&u, "grove-child-starting")
                     } else {
-                        "Nothing here yet.".to_string()
+                        tr(&u, "grove-child-empty")
                     }
                 })
             }
@@ -217,24 +222,24 @@ fn child_feed(ui: &Ui, grove: Grove, id: String) -> El {
 fn child_talk(ui: &Ui, grove: Grove, id: String) -> El {
     let unit = ui.theme().spacing.unit;
     let g = grove.clone();
-    let prompt = move || {
-        format!(
-            "Tell {} about this job — she’ll answer right here",
-            g.partner()
-        )
+    let prompt = {
+        let u = ui.clone();
+        move || say(&u, "grove-child-prompt", &[("name", g.partner().into())])
     };
-    let field = w::text_input(ui, "Message Remedy about this side job")
-        .placeholder("Tell Remedy about this job — she’ll answer right here");
+    let field = w::text_input(ui, tr(ui, "grove-child-field")).placeholder(tr(ui, "grove-child-field-hint"));
     let label_field = field.clone();
     let g_label = grove.clone();
     let id_label = id.clone();
+    let u = ui.clone();
     let _ = field.el().bind(move || {
         let job = child_of(&g_label, &id_label)
             .map(|c| c.label)
-            .unwrap_or_else(|| "this side job".into());
-        let _ = label_field
-            .clone()
-            .label(format!("Message {} about {job}", g_label.partner()));
+            .unwrap_or_else(|| tr(&u, "grove-child-this"));
+        let _ = label_field.clone().label(say(
+            &u,
+            "grove-child-field-label",
+            &[("name", g_label.partner().into()), ("job", job.into())],
+        ));
     });
     let empty = Rc::new(Cell::new(true));
     let f = field.clone();
@@ -243,11 +248,12 @@ fn child_talk(ui: &Ui, grove: Grove, id: String) -> El {
     let f = field.clone();
     let g = grove.clone();
     let id_key = id.clone();
+    let u_key = ui.clone();
     field.intercept_keys(move |e| {
         if e.pressed && !e.composing && e.key == Key::Enter && !e.modifiers.shift {
             let label = child_of(&g, &id_key)
                 .map(|c| c.label)
-                .unwrap_or_else(|| "this side job".into());
+                .unwrap_or_else(|| tr(&u_key, "grove-child-this"));
             if g.send_about_child(&label, &f.value()) {
                 f.set_value("");
             }
@@ -257,10 +263,11 @@ fn child_talk(ui: &Ui, grove: Grove, id: String) -> El {
     });
     let f = field.clone();
     let g = grove.clone();
-    let go = w::button(ui, "Send", move || {
+    let u_go = ui.clone();
+    let go = w::button(ui, tr(ui, "composer-send"), move || {
         let label = child_of(&g, &id)
             .map(|c| c.label)
-            .unwrap_or_else(|| "this side job".into());
+            .unwrap_or_else(|| tr(&u_go, "grove-child-this"));
         if g.send_about_child(&label, &f.value()) {
             f.set_value("");
         }
@@ -333,11 +340,11 @@ fn bubble(ui: &Ui, grove: Grove) -> El {
             let g = grove.clone();
             move || g.partner()
         }))
-        .child(w::text(ui, "Also in her main thread").variant("muted"))
+        .child(w::text(ui, tr(ui, "grove-bubble-note")).variant("muted"))
         .child({
             let g = grove.clone();
-            w::button(ui, "Close", move || g.bubble_from.set(None))
-                .semantics(Semantics::new(Role::Button).label("Close chat").action(Action::Click))
+            w::button(ui, tr(ui, "close"), move || g.bubble_from.set(None))
+                .semantics(Semantics::new(Role::Button).label(tr(ui, "grove-bubble-close")).action(Action::Click))
         })
         .on_pointer({
             let g = grove.clone();
@@ -348,7 +355,7 @@ fn bubble(ui: &Ui, grove: Grove) -> El {
             let g = grove.clone();
             move |e| on_nudge(e, &g)
         })
-        .semantics(Semantics::new(Role::Button).label("Move chat (arrow keys)").action(Action::Click));
+        .semantics(Semantics::new(Role::Button).label(tr(ui, "grove-bubble-move")).action(Action::Click));
     let list = w::column(ui).gap(unit).padding(Insets::all(unit));
     let items = remedy_ui::reactive::Signal::new(Vec::<(String, String, String)>::new());
     let pub_el = ui.el("grove-bubble-slice").bind({
@@ -369,7 +376,7 @@ fn bubble(ui: &Ui, grove: Grove) -> El {
         move |m| {
             let who = if m.1 == "user" {
                 let n = g.studio.user_name.get();
-                if n.trim().is_empty() { "You".into() } else { n }
+                if n.trim().is_empty() { tr(&ui, "grove-you") } else { n }
             } else {
                 g.partner()
             };
@@ -393,19 +400,22 @@ fn bubble(ui: &Ui, grove: Grove) -> El {
         }
     })
     .el();
-    let field = w::text_input(ui, "Reply to Remedy").placeholder("Reply to Remedy…");
+    let field = w::text_input(ui, say(ui, "grove-bubble-reply", &[("name", grove.partner().into())]))
+        .placeholder(tr(ui, "grove-bubble-reply-hint"));
     let label_field = field.clone();
     let g_label = grove.clone();
+    let u = ui.clone();
     let _ = field.el().bind(move || {
         let _ = label_field
             .clone()
-            .label(format!("Reply to {}", g_label.partner()));
+            .label(say(&u, "grove-bubble-reply", &[("name", g_label.partner().into())]));
     });
     let f = field.clone();
     let g = grove.clone();
+    let u_key = ui.clone();
     field.intercept_keys(move |e| {
         if e.pressed && !e.composing && e.key == Key::Enter {
-            let label = current_label(&g);
+            let label = current_label(&u_key, &g);
             if g.send_about_child(&label, &f.value()) {
                 f.set_value("");
             }
@@ -415,8 +425,9 @@ fn bubble(ui: &Ui, grove: Grove) -> El {
     });
     let f = field.clone();
     let g = grove;
-    let go = w::button(ui, "Send", move || {
-        let label = current_label(&g);
+    let u_go = ui.clone();
+    let go = w::button(ui, tr(ui, "composer-send"), move || {
+        let label = current_label(&u_go, &g);
         if g.send_about_child(&label, &f.value()) {
             f.set_value("");
         }
@@ -449,13 +460,13 @@ fn bubble(ui: &Ui, grove: Grove) -> El {
         )
 }
 
-fn current_label(grove: &Grove) -> String {
+fn current_label(ui: &Ui, grove: &Grove) -> String {
     let Place::Child(id) = grove.place.get() else {
-        return "this side job".into();
+        return tr(ui, "grove-child-this");
     };
     child_of(grove, &id)
         .map(|c| c.label)
-        .unwrap_or_else(|| "this side job".into())
+        .unwrap_or_else(|| tr(ui, "grove-child-this"))
 }
 
 fn on_drag(e: &remedy_ui::input::PointerEvent, grove: &Grove, drag: &Cell<Option<(f32, f32)>>) -> bool {

@@ -16,6 +16,7 @@ use remedy_ui::{El, Ui, show};
 use super::chrome;
 use super::model::{OFFER_BODY, OFFER_PRIMARY, OFFER_SECONDARY, OFFER_TITLE, OfferCopy};
 use crate::logo;
+use crate::settings::bits::{tx};
 
 #[derive(Clone)]
 pub struct Offer {
@@ -66,22 +67,22 @@ impl Offer {
 fn fill_blanks(copy: OfferCopy) -> OfferCopy {
     OfferCopy {
         title: if copy.title.trim().is_empty() {
-            OFFER_TITLE.into()
+            tx(OFFER_TITLE)
         } else {
             copy.title
         },
         body: if copy.body.trim().is_empty() {
-            OFFER_BODY.into()
+            tx(OFFER_BODY)
         } else {
             copy.body
         },
         primary: if copy.primary.trim().is_empty() {
-            OFFER_PRIMARY.into()
+            tx(OFFER_PRIMARY)
         } else {
             copy.primary
         },
         secondary: if copy.secondary.trim().is_empty() {
-            OFFER_SECONDARY.into()
+            tx(OFFER_SECONDARY)
         } else {
             copy.secondary
         },
@@ -90,6 +91,7 @@ fn fill_blanks(copy: OfferCopy) -> OfferCopy {
 
 /// In-flow banner for the Grove content area. Closed, it takes no space.
 pub fn offer_banner(ui: &Ui, offer: Offer) -> El {
+    crate::settings::bits::bind_ui(ui);
     let open = offer.open.clone();
     let ui_body = ui.clone();
     show(
@@ -106,6 +108,7 @@ pub fn offer_banner(ui: &Ui, offer: Offer) -> El {
 
 /// Standalone preview of the banner on a plain page (button tests).
 pub fn offer_overlay(ui: &Ui, offer: Offer) -> El {
+    crate::settings::bits::bind_ui(ui);
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
     w::column(ui)

@@ -8,6 +8,7 @@
 //! here is built the same way as [`crate::runtime::Client::new`]: base
 //! `{origin}/api`, bearer from [`crate::runtime::load_token`].
 
+use remedy_ui::i18n::Arg;
 use remedy_ui::net::{Http, NetError, Request};
 use remedy_ui::reactive::Cancel;
 use serde_json::Value;
@@ -44,8 +45,51 @@ pub struct Step {
     pub assistant_preview: Option<String>,
 }
 
+/// Why a call failed. Worker threads carry this instead of a sentence so the rail
+/// can word it in the window locale when it draws.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fault {
+    /// The timeline did not load.
+    Load,
+    /// The restore did not run.
+    Restore,
+    /// The mind is not connected.
+    Offline,
+    /// No message id was given.
+    MissingId,
+    /// The local API did not answer.
+    Unreachable { origin: String, path: String },
+    /// The request ran out of time.
+    Timeout { path: String },
+    /// The request was cancelled.
+    Cancelled,
+    /// Text the server or the transport sent, shown as it came.
+    Server(String),
+}
+
+impl Fault {
+    /// The sentence for this fault, looked up through `say`.
+    pub fn say(&self, say: &dyn Fn(&str, &[(&str, Arg)]) -> String) -> String {
+        match self {
+            Self::Load => say("timetravel-err-load", &[]),
+            Self::Restore => say("timetravel-err-restore", &[]),
+            Self::Offline => say("timetravel-err-offline", &[]),
+            Self::MissingId => say("timetravel-err-missing-id", &[]),
+            Self::Unreachable { origin, path } => say(
+                "timetravel-err-unreachable",
+                &[("origin", origin.as_str().into()), ("path", path.as_str().into())],
+            ),
+            Self::Timeout { path } => {
+                say("timetravel-err-timeout", &[("path", path.as_str().into())])
+            }
+            Self::Cancelled => say("timetravel-err-cancelled", &[]),
+            Self::Server(text) => text.clone(),
+        }
+    }
+}
+
 /// `GET /sessions/{id}/timeline`, blocking. Call from a worker thread.
-pub fn fetch_timeline(session_id: &str) -> Result<Vec<Step>, String> {
+pub fn fetch_timeline(session_id: &str) -> Result<Vec<Step>, Fault> {
     let session_id = session_id.trim();
     if session_id.is_empty() {
         return Ok(Vec::new());
@@ -61,11 +105,11 @@ pub fn fetch_timeline(session_id: &str) -> Result<Vec<Step>, String> {
 }
 
 /// `POST /sessions/{id}/time-travel` with `{ "message_id": ... }`, blocking.
-pub fn restore(session_id: &str, message_id: &str) -> Result<(), String> {
+pub fn restore(session_id: &str, message_id: &str) -> Result<(), Fault> {
     let session_id = session_id.trim();
     let message_id = message_id.trim();
     if session_id.is_empty() || message_id.is_empty() {
-        return Err("message_id required".into());
+        return Err(Fault::MissingId);
     }
     let http = client();
     let cancel = Cancel::new();
@@ -187,16 +231,18 @@ fn string_list(value: &Value, key: &str) -> Vec<String> {
 /// A sentence for the rail. Wording follows `formatApiErrorBody` / `apiFetch` in
 /// `desktop/src/api/client.ts`: JSON `detail` when the server sent one, otherwise
 /// the status, a timeout that names the route, or a reachability line.
-pub fn explain(err: NetError, path: &str) -> String {
+pub fn explain(err: NetError, path: &str) -> Fault {
     match err {
-        NetError::Http(http) => http_message(&http),
-        NetError::Network(_) => format!(
-            "Cannot reach local API at {} ({path}). Check the connection and try again.",
-            crate::runtime::origin()
-        ),
-        NetError::Timeout => format!("Request timed out after 30000ms ({path})"),
-        NetError::Cancelled => "Request cancelled".into(),
-        other => other.to_string(),
+        NetError::Http(http) => Fault::Server(http_message(&http)),
+        NetError::Network(_) => Fault::Unreachable {
+            origin: crate::runtime::origin(),
+            path: path.to_string(),
+        },
+        NetError::Timeout => Fault::Timeout {
+            path: path.to_string(),
+        },
+        NetError::Cancelled => Fault::Cancelled,
+        other => Fault::Server(other.to_string()),
     }
 }
 
@@ -370,11 +416,13 @@ mod tests {
     #[test]
     fn network_errors_stay_short() {
         let path = "/sessions/s1/timeline";
-        assert_eq!(
-            explain(NetError::Timeout, path),
-            "Request timed out after 30000ms (/sessions/s1/timeline)"
-        );
-        assert_eq!(explain(NetError::Cancelled, path), "Request cancelled");
+        let say = |id: &str, args: &[(&str, Arg)]| {
+            crate::fmt_in("en-US", id, None, args)
+        };
+        let timeout = explain(NetError::Timeout, path).say(&say);
+        assert!(timeout.contains("Request timed out after 30000ms"));
+        assert!(timeout.contains("/sessions/s1/timeline"));
+        assert_eq!(explain(NetError::Cancelled, path).say(&say), "Request cancelled");
         let http = serde_json::json!({"error": "rolled back nothing"});
         // `HttpError` is non_exhaustive, so this checks the same keys the rail reads.
         assert_eq!(

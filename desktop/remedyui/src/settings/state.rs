@@ -13,6 +13,7 @@ use crate::runtime::{self, Client};
 use super::http;
 use super::logic::{self, SaveDraft};
 use super::prefs;
+use crate::settings::bits::{tx, txf};
 
 #[derive(Clone, Debug)]
 pub struct Prov {
@@ -779,10 +780,10 @@ impl Settings {
         self.open_ids.get().iter().any(|x| x == id)
     }
 
-    pub fn report(self, out: Result<Value, String>, ok: &str) {
+    pub fn report(self, out: Result<Value, String>, ok: impl AsRef<str>) {
         self.banner.set(match out {
-            Ok(_) => ok.to_string(),
-            Err(e) if e.is_empty() => "Request failed.".into(),
+            Ok(_) => ok.as_ref().to_string(),
+            Err(e) if e.is_empty() => tx("settings-request-failed").into(),
             Err(e) => e,
         });
     }
@@ -792,8 +793,8 @@ impl Settings {
         http::put_settings(self, body, move |out| {
             self.saving.set(false);
             match out {
-                Ok(_) => self.banner.set("Saved. Applies from the next message.".into()),
-                Err(e) => self.banner.set(if e.is_empty() { "Could not save.".into() } else { e }),
+                Ok(_) => self.banner.set(tx("settings-saved-applies-from-the-next-message").into()),
+                Err(e) => self.banner.set(if e.is_empty() { tx("settings-could-not-save").into() } else { e }),
             }
         });
     }
@@ -857,17 +858,17 @@ impl Settings {
                     self.assistant_draft.set(json!({}));
                     let changed = next_project.trim() != prev_project.trim() && !next_project.trim().is_empty();
                     self.banner.set(if changed {
-                        "Settings saved · Workspace updated".into()
+                        tx("settings-settings-saved-workspace-updated").into()
                     } else {
-                        "Settings saved".into()
+                        tx("settings-settings-saved").into()
                     });
                     self.loaded_once.set(false);
                     self.ensure_loaded();
                 }
                 Err(e) => {
-                    let msg = if e.is_empty() { "Failed to save settings".into() } else { e };
+                    let msg = if e.is_empty() { tx("settings-failed-to-save-settings").into() } else { e };
                     if sent_key {
-                        self.banner.set(format!("{msg} Enter the API key again."));
+                        self.banner.set(txf("settings-enter-the-api-key-again", &[("msg", msg.to_string().into())]));
                     } else {
                         self.banner.set(msg);
                     }

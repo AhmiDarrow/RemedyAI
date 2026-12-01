@@ -96,13 +96,13 @@ pub fn plan(studio: &Studio) -> MenuPlan {
 
     if providers.is_empty() {
         let message = match &status {
-            PickerStatus::Loading => Some("Loading providers…".into()),
+            PickerStatus::Loading => Some(crate::tr("model-picker-loading-providers", &[])),
             PickerStatus::Error(e) => Some(e.clone()),
             PickerStatus::Ready => {
                 if studio.local_only && !studio.models.get().is_empty() {
                     None
                 } else {
-                    Some("No providers are set up yet.".into())
+                    Some(crate::tr("model-picker-no-providers-yet", &[]))
                 }
             }
         };
@@ -114,7 +114,7 @@ pub fn plan(studio: &Studio) -> MenuPlan {
                 groups.push(MenuGroup {
                     id: current_p.clone(),
                     name: if current_p.is_empty() {
-                        "Model".into()
+                        crate::tr("status-model", &[])
                     } else {
                         current_p.clone()
                     },
@@ -183,11 +183,11 @@ fn trigger_label(
     studio: &Studio,
 ) -> String {
     if matches!(status, PickerStatus::Loading) && providers.is_empty() {
-        return "Loading models…".into();
+        return crate::tr("model-picker-loading-models", &[]);
     }
     if let PickerStatus::Error(_) = status {
         if providers.is_empty() && (current_m.is_empty() || is_stub_model(current_m, current_p)) {
-            return "Models".into();
+            return crate::tr("model-picker-models", &[]);
         }
     }
     if let Some(p) = providers.iter().find(|p| p.id == current_p) {
@@ -210,9 +210,9 @@ fn trigger_label(
         return short_model_name(current_m, current_m);
     }
     if providers.is_empty() && matches!(status, PickerStatus::Ready) && !studio.local_only {
-        return "No providers".into();
+        return crate::tr("model-picker-no-providers", &[]);
     }
-    "Model".into()
+    crate::tr("status-model", &[])
 }
 
 /// Last path segment, or a human display name that isn't the raw provider/path id.
@@ -495,13 +495,11 @@ pub fn discovery_hint(discovery: Option<&Value>, endpoint_count: usize) -> Strin
     }
     if d.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
         let n = endpoint_count;
-        let cached = if d.get("cached").and_then(|x| x.as_bool()).unwrap_or(false) {
-            " (cached)"
-        } else {
-            ""
-        };
-        let noun = if n == 1 { "model" } else { "models" };
-        return format!("{n} {noun} from endpoint{cached}");
+        let cached = d.get("cached").and_then(|x| x.as_bool()).unwrap_or(false);
+        return crate::tr(
+            if cached { "model-picker-endpoint-count-cached" } else { "model-picker-endpoint-count" },
+            &[("count", n.into())],
+        );
     }
     let why = d
         .get("error")
@@ -514,16 +512,15 @@ pub fn discovery_hint(discovery: Option<&Value>, endpoint_count: usize) -> Strin
                 .and_then(|s| s.as_i64())
                 .map(|s| format!("HTTP {s}"))
         })
-        .unwrap_or_else(|| "no response".into());
+        .unwrap_or_else(|| crate::tr("model-picker-no-response", &[]));
     let url = d
         .get("url")
         .and_then(|x| x.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("endpoint");
-    format!(
-        "Couldn't list models from {url}: {why}. Models come from the provider — check the key or connection."
-    )
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::tr("model-picker-endpoint", &[]));
+    crate::tr("model-picker-list-failed-url", &[("url", url.as_str().into()), ("why", why.as_str().into())])
 }
 
 /// Parsed `GET /api/models` body: live rows plus the discovery hint.
@@ -589,7 +586,7 @@ pub fn refresh(studio: &Studio, client: &Client) {
                     studio
                         .picker_status
                         .set(PickerStatus::Error(if e.is_empty() {
-                            "Could not load providers.".into()
+                            crate::tr("model-picker-load-failed", &[])
                         } else {
                             e
                         }));
@@ -618,8 +615,7 @@ fn refresh_models_for(
                 Err(e) => ModelsPage {
                     models: Vec::new(),
                     hint: if e.is_empty() {
-                        "Couldn't list models from the provider — check the key or connection."
-                            .into()
+                        crate::tr("model-picker-list-failed", &[])
                     } else {
                         e
                     },
@@ -658,7 +654,7 @@ pub fn apply(studio: &Studio, provider: String, model: String) {
         studio
             .picker_status
             .set(PickerStatus::Error(
-                "Stop generation before switching provider or model.".into(),
+                crate::tr("model-picker-stop-first", &[]),
             ));
         return;
     }
@@ -711,7 +707,10 @@ pub fn apply(studio: &Studio, provider: String, model: String) {
                 studio.model.set(before.1);
                 studio.models.set(before.2);
                 studio.picker_status.set(PickerStatus::Error(if e.is_empty() {
-                    "Could not switch provider or model.".into()
+                    crate::tr("model-picker-switch-failed", &[])
+                } else if e.starts_with("model-picker-") {
+                    // runtime.rs hands back the message id: the lookup belongs on this thread.
+                    crate::tr(&e, &[])
                 } else {
                     e
                 }));
@@ -882,13 +881,13 @@ fn menu_items(studio: &Studio) -> Vec<MenuItem> {
     }
     for g in &plan.groups {
         let title = if g.current {
-            format!("{} — current", g.name)
+            crate::tr("model-picker-current", &[("name", g.name.as_str().into())])
         } else {
             g.name.clone()
         };
         if g.models.is_empty() {
             let empty = if g.list_error.is_empty() {
-                "Couldn't list models from the provider — check the key or connection.".into()
+                crate::tr("model-picker-list-failed", &[])
             } else {
                 g.list_error.clone()
             };
@@ -919,8 +918,8 @@ fn menu_items(studio: &Studio) -> Vec<MenuItem> {
             items.push(MenuItem::separator());
         }
         let st = studio.clone();
-        items.push(MenuItem::new("Browse for a local model…", move || browse_local_model(&st)));
-        items.push(MenuItem::new("Add a provider…", open_settings_models));
+        items.push(MenuItem::new(crate::tr("model-picker-browse", &[]), move || browse_local_model(&st)));
+        items.push(MenuItem::new(crate::tr("model-picker-add-provider", &[]), open_settings_models));
     }
     items
 }
@@ -932,8 +931,8 @@ fn browse_local_model(studio: &Studio) {
         return;
     };
     let mut dialog = remedy_ui::host::FileDialog::default();
-    dialog.title = "Choose a local model (.gguf)".into();
-    dialog.filters = vec![("GGUF model".into(), vec!["gguf".into()])];
+    dialog.title = crate::tr("model-picker-choose-title", &[]);
+    dialog.filters = vec![(crate::tr("model-picker-gguf-filter", &[]), vec!["gguf".into()])];
     let st = studio.clone();
     app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| {
         let Some(path) = paths.into_iter().next() else {

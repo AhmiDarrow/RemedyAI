@@ -9,6 +9,7 @@ use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui, show};
 
 use super::model::{self, STEP_LABELS};
+use crate::settings::bits::{tx};
 
 pub fn when(ui: &Ui, on: impl Fn() -> bool + 'static, body: impl Fn() -> El + 'static) -> El {
     let u = ui.clone();
@@ -53,7 +54,7 @@ pub fn card(ui: &Ui, inner: El, width: f32) -> El {
 }
 
 pub fn progress_bar(ui: &Ui, fraction: Signal<Option<f32>>) -> El {
-    w::progress(ui, "Setup progress", fraction).layout(|l| {
+    w::progress(ui, tx("setup-setup-progress"), fraction).layout(|l| {
         l.width = Length::Percent(1.0);
         l.height = Length::Px(8.0);
     })
@@ -81,7 +82,7 @@ pub fn step_chips(ui: &Ui, step: Signal<usize>) -> El {
 
 fn chip(ui: &Ui, label: &'static str, index: usize, step: Signal<usize>) -> El {
     let colors = ui.theme().colors.clone();
-    let el = w::text(ui, label).variant("muted");
+    let el = w::text(ui, tx(label)).variant("muted");
     let el2 = el.clone();
     let unit = ui.theme().spacing.unit;
     let wrapped = el
@@ -116,11 +117,13 @@ fn chip(ui: &Ui, label: &'static str, index: usize, step: Signal<usize>) -> El {
 /// A multi-line choice. The button label is the title, so tests can find it.
 pub fn choice(
     ui: &Ui,
-    title: &'static str,
-    body: &'static str,
+    title: impl Into<String>,
+    body: impl Into<String>,
     selected: impl Fn() -> bool + 'static,
     on_press: impl Fn() + 'static,
 ) -> El {
+    let title: String = title.into();
+    let body: String = body.into();
     let colors = ui.theme().colors.clone();
     let unit = ui.theme().spacing.unit;
     let el = w::column(ui)
@@ -128,7 +131,7 @@ pub fn choice(
         .align(Align::Start)
         .padding(Insets::all(unit * 2.0))
         .layout(|l| l.width = Length::Percent(1.0))
-        .child(w::text(ui, title).variant("strong"))
+        .child(w::text(ui, title.clone()).variant("strong"))
         .child(w::text(ui, body).variant("muted"))
         .on_click(on_press)
         .semantics(Semantics::new(Role::Button).label(title).action(Action::Click));

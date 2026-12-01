@@ -3,7 +3,11 @@
 //! The runtime sends loose JSON (`map[string]any` on the Go side). Missing
 //! fields follow the Tauri panel: an em dash, or the same badge fallback.
 
+use remedy_ui::i18n::Arg;
 use serde_json::{Number, Value};
+
+/// Looks a message up for the locale the view is built in.
+pub(crate) type Say<'a> = &'a dyn Fn(&str, &[(&str, Arg)]) -> String;
 
 /// Green, amber, red, or quiet. Order matches the Tauri `Badge`:
 /// `ok === true`, then `warn`, then `ok === false`, then muted.
@@ -26,7 +30,7 @@ pub(crate) struct Badge {
 /// One label and the figure next to it. Empty values are already an em dash.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Pair {
-    pub label: &'static str,
+    pub label: String,
     pub value: String,
 }
 
@@ -156,9 +160,6 @@ pub(crate) struct HiveOp {
     pub error: Option<String>,
 }
 
-/// Pronoun line the inspector hard-codes when i18n is not mounted here.
-pub(crate) const HIVE_INTRO: &str = "Daughters Remedy hired. They report to them, not you.";
-
 /// Tone of a Tauri `Badge`, including the harsh cases (Off, Starting, Idle are red).
 pub(crate) fn badge_tone(ok: Option<bool>, warn: bool) -> Tone {
     if ok == Some(true) {
@@ -182,12 +183,13 @@ pub(crate) fn overall_tone(overall: &str) -> Tone {
     }
 }
 
+/// Message key of the header pill for `overall`.
 pub(crate) fn overall_label(overall: &str) -> &'static str {
     match overall {
-        "ok" => "Healthy",
-        "degraded" => "Degraded",
-        "error" => "Issues",
-        _ => "Unknown",
+        "ok" => "diag-healthy",
+        "degraded" => "diag-degraded",
+        "error" => "diag-issues",
+        _ => "diag-unknown",
     }
 }
 
@@ -210,10 +212,11 @@ pub(crate) fn format_tokens(n: f64) -> String {
 
 /// `formatCost` from `desktop/src/utils/tokenCost.ts`.
 /// `hiveRowLabel`: cadence, status, and the goal clipped at 72 characters.
-pub(crate) fn hive_row_label(row: &HiveRow) -> String {
+pub(crate) fn hive_row_label(row: &HiveRow, say: Say) -> String {
     let trimmed = row.goal.trim();
+    let untitled = say("diag-untitled-job", &[]);
     let goal = if trimmed.is_empty() {
-        "untitled job"
+        untitled.as_str()
     } else {
         trimmed
     };
@@ -251,7 +254,7 @@ pub(crate) fn short_stamp(s: &str) -> String {
 }
 
 /// Parse `GET /diagnostics` into the cards. Never fails: missing objects become dashes.
-pub(crate) fn view_from(v: &Value) -> DiagnosticsView {
+pub(crate) fn view_from(v: &Value, say: Say) -> DiagnosticsView {
     let overall = string_field(v, "overall").unwrap_or_default();
     let remedy = obj(v, "remedy");
     let rmb = obj(v, "rmb");
@@ -261,37 +264,38 @@ pub(crate) fn view_from(v: &Value) -> DiagnosticsView {
     let providers = obj(v, "providers");
     let issues = issues_from(v);
     DiagnosticsView {
-        overall_label: overall_label(&overall).to_string(),
+        overall_label: say(overall_label(&overall), &[]),
         collect_ms: val(v, "collect_ms").and_then(as_f64).map(fmt_num),
         checked_at: string_field(v, "checked_at").map(|s| stamp(&s)),
-        issue_subtitle: format!("{} findings", issues.len()),
+        issue_subtitle: say("diag-findings", &[("count", issues.len().into())]),
         issues,
-        server: server_fact(remedy),
-        rmb: rmb_fact(rmb),
-        hardware: hardware_from(hw),
-        providers: providers_from(providers),
-        vision: vision_fact(vision),
-        computer: computer_fact(computer),
+        server: server_fact(remedy, say),
+        rmb: rmb_fact(rmb, say),
+        hardware: hardware_from(hw, say),
+        providers: providers_from(providers, say),
+        vision: vision_fact(vision, say),
+        computer: computer_fact(computer, say),
         json: serde_json::to_string_pretty(v).unwrap_or_else(|_| "{}".into()),
         overall,
     }
 }
 
 /// Parse `GET /self-inject/rounds`. Keeps server order. A bad payload is no rounds.
-pub(crate) fn rounds_from(v: &Value) -> Vec<RoundLine> {
+pub(crate) fn rounds_from(v: &Value, say: Say) -> Vec<RoundLine> {
     let Some(arr) = v.get("rounds").and_then(Value::as_array) else {
         return Vec::new();
     };
     arr.iter()
         .enumerate()
-        .map(|(i, round)| round_line(round, i))
+        .map(|(i, round)| round_line(round, i, say))
         .collect()
 }
 
-/// Parse `GET /hive/roster`. An `{ok:false, error}` body is an error.
+/// Parse `GET /hive/roster`. An `{ok:false, error}` body is an error; an empty
+/// error string means the server gave no reason (the caller words that).
 pub(crate) fn roster_from(v: &Value) -> Result<HiveRoster, String> {
     if v.get("ok").and_then(Value::as_bool) == Some(false) {
-        return Err(string_field(v, "error").unwrap_or_else(|| "roster failed".into()));
+        return Err(string_field(v, "error").unwrap_or_default());
     }
     let rows = v
         .get("daughters")
@@ -498,7 +502,7 @@ pub(crate) fn sample_roster() -> HiveRoster {
     })
 }
 
-fn server_fact(remedy: Option<&Value>) -> Fact {
+fn server_fact(remedy: Option<&Value>, say: Say) -> Fact {
     let api = remedy.and_then(|r| obj(r, "api"));
     let process = remedy.and_then(|r| obj(r, "process"));
     let disk = remedy.and_then(|r| obj(r, "home_disk"));
@@ -514,65 +518,64 @@ fn server_fact(remedy: Option<&Value>) -> Fact {
                 .and_then(as_f64)
                 .map(fmt_num)
                 .unwrap_or_else(|| "—".into());
-            format!("{} GB ({used}% used)", fmt_num(free))
+            say("diag-home-disk", &[("free", fmt_num(free).into()), ("used", used.into())])
         }
         None => "—".into(),
     };
     Fact {
         subtitle: api
             .and_then(|a| string_field(a, "base_url"))
-            .unwrap_or_else(|| "local API".into()),
+            .unwrap_or_else(|| say("diag-sub-local-api", &[])),
         badge: Badge {
             ok: Some(!listening_down),
             warn: false,
-            label: if listening_down { "Down" } else { "Up" }.into(),
+            label: say(if listening_down { "diag-down" } else { "diag-up" }, &[]),
         },
         rows: vec![
-            pair("Version", remedy.and_then(|r| string_field(r, "version"))),
-            pair("Uptime", remedy.and_then(|r| string_field(r, "uptime"))),
-            pair("PID", process.and_then(|p| num_field(p, "pid"))),
+            pair(say, "diag-row-version", remedy.and_then(|r| string_field(r, "version"))),
+            pair(say, "diag-row-uptime", remedy.and_then(|r| string_field(r, "uptime"))),
+            pair(say, "diag-row-pid", process.and_then(|p| num_field(p, "pid"))),
             pair(
-                "Memory entries",
+                say,
+                "diag-row-memory-entries",
                 remedy.and_then(|r| num_field(r, "memory_entries")),
             ),
             pair(
-                "Chat sessions",
+                say,
+                "diag-row-chat-sessions",
                 remedy.and_then(|r| num_field(r, "chat_sessions_count")),
             ),
-            pair("Skills", remedy.and_then(|r| num_field(r, "skills_count"))),
-            pair("Active", Some(active_line(remedy))),
-            pair("Home", remedy.and_then(|r| string_field(r, "home_dir"))),
-            pair("Home disk free", Some(home_disk)),
+            pair(say, "diag-row-skills", remedy.and_then(|r| num_field(r, "skills_count"))),
+            pair(say, "diag-row-active", Some(active_line(remedy))),
+            pair(say, "diag-row-home", remedy.and_then(|r| string_field(r, "home_dir"))),
+            pair(say, "diag-row-home-disk", Some(home_disk)),
         ],
         meter: meter_of(
             disk.and_then(|d| val(d, "used_pct")).and_then(as_f64),
-            "Remedy disk",
+            &say("diag-meter-disk", &[]),
         ),
         hint: None,
         error: None,
     }
 }
 
-fn rmb_fact(rmb: Option<&Value>) -> Fact {
+fn rmb_fact(rmb: Option<&Value>, say: Say) -> Fact {
     let running = flag(rmb, "running");
     let ready = flag(rmb, "ready");
     let enabled = flag(rmb, "enabled");
     let label = if running {
-        if ready { "Running" } else { "Starting" }
+        if ready { "diag-running" } else { "diag-starting" }
     } else if enabled {
-        "Stopped"
+        "diag-stopped"
     } else {
-        "Off"
+        "diag-off"
     };
     let gguf = match rmb.and_then(|r| string_field(r, "model_path")) {
         Some(path) => file_name(&path),
-        None => {
-            if flag(rmb, "model_present") {
-                "present".into()
-            } else {
-                "missing".into()
-            }
-        }
+        None => say(
+            if flag(rmb, "model_present") { "diag-present" } else { "diag-missing" },
+            &[],
+        ),
     };
     Fact {
         subtitle: rmb
@@ -581,34 +584,33 @@ fn rmb_fact(rmb: Option<&Value>) -> Fact {
         badge: Badge {
             ok: Some(running && ready),
             warn: enabled && !running,
-            label: label.into(),
+            label: say(label, &[]),
         },
         rows: vec![
             pair(
-                "Model",
+                say,
+                "diag-row-model",
                 rmb.and_then(|r| {
                     string_field(r, "model_name").or_else(|| string_field(r, "model_id"))
                 }),
             ),
-            pair("GGUF", Some(gguf)),
-            pair("Context", rmb.and_then(|r| num_field(r, "ctx_size"))),
-            pair("Profile", rmb.and_then(|r| string_field(r, "profile"))),
-            pair("GPU layers", rmb.and_then(|r| num_field(r, "n_gpu_layers"))),
-            pair("NVIDIA", Some(yes_no(flag(rmb, "nvidia")))),
+            pair(say, "diag-row-gguf", Some(gguf)),
+            pair(say, "diag-row-context", rmb.and_then(|r| num_field(r, "ctx_size"))),
+            pair(say, "diag-row-profile", rmb.and_then(|r| string_field(r, "profile"))),
+            pair(say, "diag-row-gpu-layers", rmb.and_then(|r| num_field(r, "n_gpu_layers"))),
+            pair(say, "diag-row-nvidia", Some(yes_no(say, flag(rmb, "nvidia")))),
             pair(
-                "Runtime",
-                Some(
-                    if flag(rmb, "runtime_present") {
-                        "ok"
-                    } else {
-                        "missing"
-                    }
-                    .into(),
-                ),
+                say,
+                "diag-row-runtime",
+                Some(say(
+                    if flag(rmb, "runtime_present") { "diag-ok" } else { "diag-missing" },
+                    &[],
+                )),
             ),
             pair(
-                "Vision suspended",
-                Some(yes_no(flag(rmb, "vision_suspended"))),
+                say,
+                "diag-row-vision-suspended",
+                Some(yes_no(say, flag(rmb, "vision_suspended"))),
             ),
         ],
         meter: None,
@@ -617,16 +619,16 @@ fn rmb_fact(rmb: Option<&Value>) -> Fact {
     }
 }
 
-fn hardware_from(hw: Option<&Value>) -> Hardware {
+fn hardware_from(hw: Option<&Value>, say: Say) -> Hardware {
     let cpu = hw.and_then(|h| obj(h, "cpu"));
     let memory = hw.and_then(|h| obj(h, "memory"));
     let gpu = hw.and_then(|h| obj(h, "gpu"));
     let nvidia = flag(gpu, "nvidia");
-    let cpu_label = format!(
-        "{} cores",
-        cpu.and_then(|c| num_field(c, "count_logical"))
-            .unwrap_or_else(|| "—".into())
-    );
+    let cores = cpu.and_then(|c| val(c, "count_logical")).and_then(as_f64);
+    let cpu_label = match cores {
+        Some(n) => say("diag-cores", &[("count", n.into())]),
+        None => say("diag-cores-unknown", &[]),
+    };
     let ram = memory
         .and_then(|m| val(m, "total_gb"))
         .and_then(as_f64)
@@ -636,12 +638,12 @@ fn hardware_from(hw: Option<&Value>) -> Hardware {
                 .and_then(as_f64)
                 .map(fmt_num)
                 .unwrap_or_else(|| "—".into());
-            format!("{free} / {} GB free", fmt_num(total))
+            say("diag-ram-free", &[("free", free.into()), ("total", fmt_num(total).into())])
         });
     let gpus = gpu
         .and_then(|g| g.get("gpus"))
         .and_then(Value::as_array)
-        .map(|arr| arr.iter().map(gpu_block).collect())
+        .map(|arr| arr.iter().map(|g| gpu_block(g, say)).collect())
         .unwrap_or_default();
     Hardware {
         fact: Fact {
@@ -655,29 +657,29 @@ fn hardware_from(hw: Option<&Value>) -> Hardware {
                     "NVIDIA".into()
                 } else {
                     hw.and_then(|h| string_field(h, "system"))
-                        .unwrap_or_else(|| "CPU".into())
+                        .unwrap_or_else(|| say("diag-row-cpu", &[]))
                 },
             },
             rows: vec![
-                pair("CPU", Some(cpu_label)),
-                pair("RAM", ram),
-                pair("Machine", hw.and_then(|h| string_field(h, "machine"))),
+                pair(say, "diag-row-cpu", Some(cpu_label)),
+                pair(say, "diag-row-ram", ram),
+                pair(say, "diag-row-machine", hw.and_then(|h| string_field(h, "machine"))),
             ],
             meter: meter_of(
                 memory.and_then(|m| val(m, "used_pct")).and_then(as_f64),
-                "System RAM",
+                &say("diag-meter-ram", &[]),
             ),
             hint: None,
             error: None,
         },
         gpu_error: gpu
             .and_then(|g| string_field(g, "error"))
-            .map(|e| format!("GPU: {e}")),
+            .map(|e| say("diag-gpu-error", &[("error", e.into())])),
         gpus,
     }
 }
 
-fn providers_from(providers: Option<&Value>) -> Providers {
+fn providers_from(providers: Option<&Value>, say: Say) -> Providers {
     let list = providers
         .and_then(|p| p.get("providers"))
         .and_then(Value::as_array)
@@ -698,9 +700,9 @@ fn providers_from(providers: Option<&Value>) -> Providers {
             } else {
                 Some(reason.clone())
             })
-            .unwrap_or_else(|| "ok".into())
+            .unwrap_or_else(|| say("diag-ok", &[]))
         } else if reason.is_empty() {
-            "off".into()
+            say("diag-off-lower", &[])
         } else {
             reason.clone()
         };
@@ -741,12 +743,15 @@ fn providers_from(providers: Option<&Value>) -> Providers {
                 .and_then(as_i64)
                 .unwrap_or(0);
             let local_n = p.get("local_connected_count").and_then(as_i64).unwrap_or(0);
-            format!("{remote_n} remote · {local_n} local connected")
+            say(
+                "diag-providers-subtitle",
+                &[("remote", remote_n.into()), ("local", local_n.into())],
+            )
         }),
         badge: Badge {
             ok: Some(n > 0),
             warn: false,
-            label: format!("{n} ready"),
+            label: say("diag-ready-count", &[("count", n.into())]),
         },
         active: format!(
             "{} / {}",
@@ -760,37 +765,37 @@ fn providers_from(providers: Option<&Value>) -> Providers {
         probes: providers
             .and_then(|p| p.get("probes"))
             .and_then(Value::as_array)
-            .and_then(|probes| probe_line(probes)),
+            .and_then(|probes| probe_line(probes, say)),
         remote,
         local,
         usage,
     }
 }
 
-fn vision_fact(vision: Option<&Value>) -> Fact {
+fn vision_fact(vision: Option<&Value>, say: Say) -> Fact {
     let running = flag(vision, "running");
     let suspended = flag(vision, "suspended_for_rmb");
     let label = if suspended {
-        "Suspended"
+        "diag-suspended"
     } else if running {
-        "Running"
+        "diag-running"
     } else {
-        "Idle"
+        "diag-idle"
     };
     Fact {
         subtitle: vision
             .and_then(|v| string_field(v, "base_url"))
-            .unwrap_or_else(|| "local vision".into()),
+            .unwrap_or_else(|| say("diag-sub-local-vision", &[])),
         badge: Badge {
             ok: Some(running),
             warn: suspended,
-            label: label.into(),
+            label: say(label, &[]),
         },
         rows: vec![
-            pair("Model", vision.and_then(|v| string_field(v, "model_id"))),
-            pair("Enabled", Some(yes_no(flag(vision, "enabled")))),
-            pair("Ready", Some(yes_no(flag(vision, "ready")))),
-            pair("Port", vision.and_then(|v| num_field(v, "port"))),
+            pair(say, "diag-row-model", vision.and_then(|v| string_field(v, "model_id"))),
+            pair(say, "diag-row-enabled", Some(yes_no(say, flag(vision, "enabled")))),
+            pair(say, "diag-row-ready", Some(yes_no(say, flag(vision, "ready")))),
+            pair(say, "diag-row-port", vision.and_then(|v| num_field(v, "port"))),
         ],
         meter: None,
         hint: vision.and_then(|v| string_field(v, "not_ready_hint")),
@@ -798,22 +803,24 @@ fn vision_fact(vision: Option<&Value>) -> Fact {
     }
 }
 
-fn computer_fact(computer: Option<&Value>) -> Fact {
+fn computer_fact(computer: Option<&Value>, say: Say) -> Fact {
     let connected = flag(computer, "host_connected");
     Fact {
-        subtitle: "Desktop poller / browser rail".into(),
+        subtitle: say("diag-sub-computer", &[]),
         badge: Badge {
             ok: Some(connected),
             warn: false,
-            label: if connected { "Connected" } else { "Offline" }.into(),
+            label: say(if connected { "diag-connected" } else { "diag-offline-badge" }, &[]),
         },
         rows: vec![
             pair(
-                "Pending jobs",
+                say,
+                "diag-row-pending-jobs",
                 computer.and_then(|c| num_field(c, "pending_jobs")),
             ),
             pair(
-                "Jobs root",
+                say,
+                "diag-row-jobs-root",
                 computer.and_then(|c| string_field(c, "jobs_root")),
             ),
         ],
@@ -840,7 +847,7 @@ fn issues_from(v: &Value) -> Vec<IssueLine> {
         .unwrap_or_default()
 }
 
-fn round_line(round: &Value, index: usize) -> RoundLine {
+fn round_line(round: &Value, index: usize, say: Say) -> RoundLine {
     let status = string_field(round, "status").unwrap_or_else(|| "draft".into());
     let applied = status == "applied";
     let live_state = round
@@ -858,11 +865,11 @@ fn round_line(round: &Value, index: usize) -> RoundLine {
             .unwrap_or_else(|| format!("round-{index}")),
         status: status_badge(&status),
         live: if applied {
-            Some(live_badge(live_state))
+            Some(live_badge(live_state, say))
         } else {
             None
         },
-        summary: string_field(round, "summary").unwrap_or_else(|| "(no summary)".into()),
+        summary: string_field(round, "summary").unwrap_or_else(|| say("diag-no-summary", &[])),
         meta,
     }
 }
@@ -884,33 +891,38 @@ fn status_badge(status: &str) -> Badge {
     }
 }
 
-fn live_badge(live: &str) -> Badge {
+fn live_badge(live: &str, say: Say) -> Badge {
     let label = match live {
-        "live" => "Live",
-        "awaiting_restart" => "Awaiting restart",
-        "not_loaded" => "Not loaded",
-        _ => "Applied",
+        "live" => "diag-live",
+        "awaiting_restart" => "diag-awaiting-restart",
+        "not_loaded" => "diag-not-loaded",
+        _ => "diag-applied",
     };
     Badge {
         ok: if live == "live" { Some(true) } else { None },
         warn: live != "live",
-        label: label.into(),
+        label: say(label, &[]),
     }
 }
 
-fn gpu_block(g: &Value) -> GpuBlock {
+fn gpu_block(g: &Value, say: Say) -> GpuBlock {
     let tot = g.get("memory_total_mb").and_then(as_f64).unwrap_or(0.0);
     let used = g.get("memory_used_mb").and_then(as_f64).unwrap_or(0.0);
     let mut title = string_field(g, "name").unwrap_or_default();
     if let Some(temp) = val(g, "temp_c").and_then(as_f64) {
-        title.push_str(&format!(" · {}°C", fmt_num(temp)));
+        title.push_str(" · ");
+        title.push_str(&say("diag-gpu-temp", &[("temp", fmt_num(temp).into())]));
     }
     if let Some(util) = val(g, "util_pct").and_then(as_f64) {
-        title.push_str(&format!(" · {}% util", fmt_num(util)));
+        title.push_str(" · ");
+        title.push_str(&say("diag-gpu-util", &[("util", fmt_num(util).into())]));
     }
     let meter = if tot > 0.0 {
         Some(Meter {
-            label: format!("VRAM {}/{} MB", fixed0(used), fixed0(tot)),
+            label: say(
+                "diag-meter-vram",
+                &[("used", fixed0(used).into()), ("total", fixed0(tot).into())],
+            ),
             pct: (100.0 * used) / tot,
         })
     } else {
@@ -919,7 +931,7 @@ fn gpu_block(g: &Value) -> GpuBlock {
     GpuBlock { title, meter }
 }
 
-fn probe_line(probes: &[Value]) -> Option<String> {
+fn probe_line(probes: &[Value], say: Say) -> Option<String> {
     if probes.is_empty() {
         return None;
     }
@@ -934,13 +946,13 @@ fn probe_line(probes: &[Value]) -> Option<String> {
                     Some(Value::String(s)) => s.clone(),
                     _ => "null".into(),
                 };
-                format!("{id}: {ms} ms")
+                say("diag-probe-ok", &[("id", id.into()), ("ms", ms.into())])
             } else {
-                format!("{id}: fail")
+                say("diag-probe-fail", &[("id", id.into())])
             }
         })
         .collect();
-    Some(format!("Probes: {}", parts.join(" · ")))
+    Some(say("diag-probes", &[("list", parts.join(" · ").into())]))
 }
 
 fn blockers_of(row: &Value) -> Vec<String> {
@@ -966,9 +978,9 @@ fn active_line(remedy: Option<&Value>) -> String {
     format!("{provider}/{model}")
 }
 
-fn pair(label: &'static str, value: Option<String>) -> Pair {
+fn pair(say: Say, label: &str, value: Option<String>) -> Pair {
     Pair {
-        label,
+        label: say(label, &[]),
         value: value
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "—".into()),
@@ -982,8 +994,8 @@ fn meter_of(pct: Option<f64>, label: &str) -> Option<Meter> {
     })
 }
 
-fn yes_no(on: bool) -> String {
-    if on { "yes" } else { "no" }.into()
+fn yes_no(say: Say, on: bool) -> String {
+    say(if on { "diag-yes" } else { "diag-no" }, &[])
 }
 
 fn flag(v: Option<&Value>, key: &str) -> bool {
@@ -1086,6 +1098,11 @@ fn replace_first(s: &str, from: char, to: &str) -> String {
 mod tests {
     use super::*;
 
+    /// The English catalog, for the assertions below.
+    fn en(id: &str, args: &[(&str, Arg)]) -> String {
+        crate::fmt_in("en-US", id, None, args)
+    }
+
     #[test]
     fn tokens_follow_the_ts_thresholds() {
         assert_eq!(format_tokens(0.0), "0");
@@ -1109,10 +1126,10 @@ mod tests {
             outcome: String::new(),
             blockers: Vec::new(),
         };
-        assert_eq!(hive_row_label(&row), "post · running · untitled job");
+        assert_eq!(hive_row_label(&row, &en), "post · running · untitled job");
         let long = "x".repeat(73);
         let row = HiveRow { goal: long, ..row };
-        let label = hive_row_label(&row);
+        let label = hive_row_label(&row, &en);
         assert!(label.ends_with('…'));
         assert_eq!(label.chars().filter(|c| *c == 'x').count(), 71);
         let exact = "y".repeat(72);
@@ -1120,7 +1137,7 @@ mod tests {
             goal: exact.clone(),
             ..row
         };
-        assert!(hive_row_label(&row).ends_with(&exact));
+        assert!(hive_row_label(&row, &en).ends_with(&exact));
     }
 
     #[test]
@@ -1158,7 +1175,7 @@ mod tests {
 
     #[test]
     fn sample_snapshot_uses_the_tauri_rules() {
-        let view = view_from(&sample_snapshot());
+        let view = view_from(&sample_snapshot(), &en);
         assert_eq!(view.overall_label, "Degraded");
         assert_eq!(view.checked_at.as_deref(), Some("2026-11-22 21:04:05 UTC"));
         assert_eq!(view.collect_ms.as_deref(), Some("128"));
@@ -1204,6 +1221,7 @@ mod tests {
         assert_eq!(view.computer.badge.label, "Connected");
         let down = view_from(
             &serde_json::json!({"remedy": {"api": {"listening": false}}, "rmb": {"enabled": false}}),
+            &en,
         );
         assert_eq!(down.server.badge.label, "Down");
         assert_eq!(down.rmb.badge.label, "Off");
@@ -1211,7 +1229,7 @@ mod tests {
             badge_tone(down.rmb.badge.ok, down.rmb.badge.warn),
             Tone::Danger
         );
-        let stopped = view_from(&serde_json::json!({"rmb": {"enabled": true, "running": false}}));
+        let stopped = view_from(&serde_json::json!({"rmb": {"enabled": true, "running": false}}), &en);
         assert_eq!(stopped.rmb.badge.label, "Stopped");
         assert_eq!(
             badge_tone(stopped.rmb.badge.ok, stopped.rmb.badge.warn),
@@ -1221,7 +1239,7 @@ mod tests {
 
     #[test]
     fn rounds_keep_server_order_and_badge_rules() {
-        let rounds = rounds_from(&sample_rounds());
+        let rounds = rounds_from(&sample_rounds(), &en);
         assert_eq!(rounds.len(), 3);
         assert_eq!(rounds[0].status.label, "applied");
         assert_eq!(

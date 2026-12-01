@@ -40,7 +40,7 @@ pub fn submit(
             studio
                 .depth
                 .notice
-                .set("Commands wait until this turn finishes.".into());
+                .set(crate::tr("depth-commands-wait", &[]));
             return;
         }
         run_slash(studio, &text);
@@ -76,7 +76,7 @@ pub(crate) fn submit_message(
                 studio
                     .depth
                     .notice
-                    .set("Queued until this turn ends.".into());
+                    .set(crate::tr("depth-queued-after-turn", &[]));
             }
             SubmitKind::Interrupt => interrupt(studio, &sid, text, attachments),
             SubmitKind::Send | SubmitKind::Steer => {
@@ -87,7 +87,7 @@ pub(crate) fn submit_message(
                     studio
                         .depth
                         .notice
-                        .set("Files need their own turn. Queued until this one ends.".into());
+                        .set(crate::tr("depth-files-queued", &[]));
                 }
             }
         }
@@ -191,7 +191,7 @@ fn interrupt(studio: &Studio, sid: &str, text: String, attachments: Vec<Attachme
                 if let Some(m) = back {
                     give_back_for(&st, &sid_back, &m.text, m.attachments);
                 }
-                st.depth.notice.set(format!("Could not interrupt her ({e}). Your message is back in the box."));
+                st.depth.notice.set(crate::tr("depth-interrupt-failed", &[("error", e.to_string().into())]));
             });
             return;
         }
@@ -212,7 +212,7 @@ fn steer(studio: &Studio, sid: &str, text: &str) {
     // writing. It shows under that reply and joins the list where she takes
     // it in (the "steered" frame) or when the turn ends.
     let Some(client) = studio.runtime() else {
-        studio.depth.notice.set("I’m offline. Your message is still in the composer.".into());
+        studio.depth.notice.set(crate::tr("depth-offline-kept", &[]));
         set_composer_draft(studio, text);
         return;
     };
@@ -220,7 +220,7 @@ fn steer(studio: &Studio, sid: &str, text: &str) {
         return;
     };
     studio.depth.steers.update(|v| v.push((sid.to_string(), text.to_string())));
-    studio.depth.notice.set("Sending your message…".into());
+    studio.depth.notice.set(crate::tr("depth-sending", &[]));
     let path = format!("sessions/{sid}/steer");
     let body = json!({ "message": text });
     let (st, sid, text) = (studio.clone(), sid.to_string(), text.to_string());
@@ -242,7 +242,7 @@ fn steer_answered(studio: &Studio, sid: &str, text: String, out: Result<Value, S
                 }
             });
             give_back_for(studio, sid, &text, Vec::new());
-            studio.depth.notice.set(format!("Your message did not reach her ({e}). It is back in the box."));
+            studio.depth.notice.set(crate::tr("depth-steer-failed", &[("error", e.to_string().into())]));
             return;
         }
     };
@@ -250,7 +250,7 @@ fn steer_answered(studio: &Studio, sid: &str, text: String, out: Result<Value, S
         if studio.active.get().as_deref() == Some(sid)
             && studio.depth.steers.get().iter().any(|(s, t)| s == sid && t == &text)
         {
-            studio.depth.notice.set("Message received. I’ll work it in as I go.".into());
+            studio.depth.notice.set(crate::tr("depth-steer-received", &[]));
         }
         return;
     }
@@ -263,7 +263,7 @@ fn steer_answered(studio: &Studio, sid: &str, text: String, out: Result<Value, S
     });
     if studio.streaming.get() {
         studio.depth.push_queued(text, "after", Vec::new());
-        studio.depth.notice.set("I’ll take your message next.".into());
+        studio.depth.notice.set(crate::tr("depth-steer-next", &[]));
     } else {
         // Not found: the turn's end already put it in the conversation. Send it without
         // showing it twice.
@@ -307,7 +307,7 @@ fn begin_turn_with(
     if studio.local_only || studio.runtime().is_none() {
         push_system(
             studio,
-            "The mind is not connected. Start this chat once it is.",
+            &crate::tr("depth-mind-offline-chat", &[]),
         );
         return;
     }
@@ -404,7 +404,7 @@ fn send_failed_give_back(studio: &Studio, sid: &str, why: String) {
         });
     }
     give_back_for(studio, sid, &text, files);
-    studio.depth.notice.set(format!("{why} Your message and files are back in the box."));
+    studio.depth.notice.set(crate::tr("depth-send-failed-back", &[("reason", why.to_string().into())]));
 }
 
 fn attachment_meta(v: &Value, file: &Attachment) -> Value {
@@ -460,14 +460,14 @@ fn run_slash(studio: &Studio, text: &str) {
     }
     if stripped == "/new" && studio.runtime().is_none() {
         studio.add();
-        push_system(studio, "New session.");
+        push_system(studio, &crate::tr("depth-new-session-done", &[]));
         return;
     }
     let Some(client) = studio.runtime() else {
         push_user(studio, &ensure_session(studio).unwrap_or_default(), text);
         push_system(
             studio,
-            "The mind is not connected. Start this chat once it is.",
+            &crate::tr("depth-mind-offline-chat", &[]),
         );
         return;
     };
@@ -605,7 +605,7 @@ fn recover_missing_session(studio: &Studio, sid: &str, message: &str) {
         attachments: files,
         kind: SubmitKind::Send,
     }));
-    studio.depth.notice.set("That chat was gone. Starting a new one…".into());
+    studio.depth.notice.set(crate::tr("depth-chat-gone", &[]));
     studio.add();
 }
 
@@ -897,7 +897,7 @@ pub fn apply_frame(studio: &Studio, sid: &str, kind: &str, data: &str) {
                 if !outgoing.trim().is_empty() || !held.is_empty() {
                     studio.depth.insert_front(outgoing, "retry", held);
                     studio.depth.notice.set(
-                        "Remedy is still finishing her last turn here. Your message is queued and goes as soon as she is done.".into(),
+                        crate::tr("depth-turn-still-finishing", &[]),
                     );
                     let st = studio.clone();
                     if let Ok(wake) = waker() {
@@ -918,7 +918,7 @@ pub fn apply_frame(studio: &Studio, sid: &str, kind: &str, data: &str) {
                 studio
                     .depth
                     .notice
-                    .set("This session is still working. The files stayed on the composer.".into());
+                    .set(crate::tr("depth-session-busy-files", &[]));
                 studio.streaming.set(true);
                 studio.depth.remote_busy.set(!here);
             }
@@ -1800,7 +1800,7 @@ pub fn resolve_approval(studio: &Studio, id: &str, approve: bool, scope: &str) {
         let _ = wake.post(move || {
             // A failed answer leaves the question up: Remedy is still waiting on it.
             if out.is_err() {
-                studio.depth.notice.set("That answer did not go through. Try again.".into());
+                studio.depth.notice.set(crate::tr("depth-answer-failed", &[]));
                 return;
             }
             studio
@@ -1828,7 +1828,7 @@ pub fn request_plan_changes(studio: &Studio) {
     studio
         .depth
         .notice
-        .set("Plan mode stays on. Say what should change.".into());
+        .set(crate::tr("depth-plan-changes", &[]));
 }
 
 pub fn send_life(studio: &Studio, word: &str) {
@@ -1867,7 +1867,7 @@ pub fn install_library(studio: &Studio) {
                         .unwrap_or("")
                         .to_string();
                     dismiss_library(&studio);
-                    studio.depth.notice.set("Installed. Turning it on…".into());
+                    studio.depth.notice.set(crate::tr("depth-installed-turning-on", &[]));
                     if !name.is_empty() {
                         if let (Some(client), Ok(wake)) = (studio.runtime(), waker()) {
                             // "Active" is said only once the runtime confirms it.
@@ -1891,8 +1891,8 @@ pub fn install_library(studio: &Studio) {
                                             let res = first.and(out2.map(|_| ()));
                                             let _ = wake.post(move || {
                                                 st.depth.notice.set(match res {
-                                                    Ok(()) => format!("Installed {name}. It is active."),
-                                                    Err(e) => format!("Installed {name}, but it could not be turned on ({e}). Turn it on in Skills."),
+                                                    Ok(()) => crate::tr("depth-installed-active", &[("name", name.as_str().into())]),
+                                                    Err(e) => crate::tr("depth-installed-not-on", &[("name", name.as_str().into()), ("error", e.to_string().into())]),
                                                 });
                                             });
                                         },
@@ -1962,7 +1962,7 @@ pub fn react(studio: &Studio, message_id: &str, emoji: &str) {
             };
             let _ = wake.post(move || {
                 set_visible_reaction(&st, &message_id, &current);
-                st.depth.notice.set("That reaction did not save.".into());
+                st.depth.notice.set(crate::tr("depth-reaction-failed", &[]));
             });
         },
     );
@@ -2067,7 +2067,7 @@ pub fn edit_user_message(studio: &Studio, msg_id: &str, content: &str) {
                 }
                 Err(e) => {
                     set_composer_draft(&studio, &before);
-                    studio.depth.notice.set(format!("Could not edit message. {e}"));
+                    studio.depth.notice.set(crate::tr("depth-edit-failed", &[("error", e.to_string().into())]));
                 }
             }
         });
@@ -2113,7 +2113,7 @@ pub fn regenerate(studio: &Studio, assistant_msg_id: &str) {
                 Err(e) => studio
                     .depth
                     .notice
-                    .set(format!("Could not regenerate reply. {e}")),
+                    .set(crate::tr("depth-regenerate-failed", &[("error", e.to_string().into())])),
             }
         });
     });
@@ -2172,7 +2172,7 @@ pub fn rename_session(studio: &Studio, id: &str, title: &str) {
                             s.title = old;
                         }
                     });
-                    st.depth.notice.set("That name did not save. Try again.".into());
+                    st.depth.notice.set(crate::tr("depth-rename-failed", &[]));
                 });
             },
         );
@@ -2206,7 +2206,7 @@ pub fn assign_project(studio: &Studio, id: &str, project: Option<String>) {
                 rehome_order(&mut map, &sid, project.as_deref(), old.as_deref());
                 st.depth.session_order.set(map);
                 st.depth.save_order();
-                st.depth.notice.set("That move did not save.".into());
+                st.depth.notice.set(crate::tr("depth-move-failed", &[]));
             });
         });
     }
@@ -2264,8 +2264,8 @@ pub fn bulk_assign_project(studio: &Studio, ids: &[String], project: Option<Stri
                 st.depth.session_order.set(map);
                 st.depth.save_order();
                 st.depth.notice.set(match why {
-                    Some(why) => format!("That move did not save: {why}"),
-                    None => format!("{} of those chats no longer exist and were not moved.", back.len()),
+                    Some(why) => crate::tr("depth-move-failed-why", &[("reason", why.to_string().into())]),
+                    None => crate::tr("depth-move-gone", &[("count", back.len().into())]),
                 });
             });
         });
@@ -2434,9 +2434,9 @@ pub fn trust_skill(studio: &Studio, name: &str) {
         move |first| {
             let said = |studio: Studio, ok: bool| {
                 studio.depth.notice.set(if ok {
-                    "Trusted. It can run.".into()
+                    crate::tr("depth-skill-trusted", &[])
                 } else {
-                    "Could not trust that skill. Try again.".into()
+                    crate::tr("depth-skill-trust-failed", &[])
                 });
                 load_skills(&studio);
             };
@@ -2535,7 +2535,7 @@ fn save_text(studio: &Studio, name: &str, text: String) {
     let name = name.to_string();
     let ok = with_host(move |app, window| {
         let mut dialog = FileDialog::default();
-        dialog.title = "Export session".into();
+        dialog.title = crate::tr("depth-export-session-title", &[]);
         dialog.save = true;
         dialog.file_name = Some(name);
         let studio = dialog_studio.clone();
@@ -2545,7 +2545,7 @@ fn save_text(studio: &Studio, name: &str, text: String) {
                     Ok(()) => studio
                         .depth
                         .notice
-                        .set(format!("Exported {}", path.display())),
+                        .set(crate::tr("depth-exported", &[("path", path.display().to_string().into())])),
                     Err(e) => studio.depth.notice.set(e.to_string()),
                 }
             }
@@ -2561,15 +2561,15 @@ pub fn import_session(studio: &Studio) {
     let dialog_studio = studio.clone();
     let ok = with_host(move |app, window| {
         let mut dialog = FileDialog::default();
-        dialog.title = "Import session".into();
-        dialog.filters = vec![("Text".into(), vec!["txt".into(), "md".into()])];
+        dialog.title = crate::tr("depth-import-session-title", &[]);
+        dialog.filters = vec![(crate::tr("depth-filter-text", &[]), vec!["txt".into(), "md".into()])];
         let studio = dialog_studio.clone();
         app.file_dialog(Some(window), dialog, move |paths| {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
             let Ok(text) = std::fs::read_to_string(&path) else {
-                studio.depth.notice.set("Could not read that file.".into());
+                studio.depth.notice.set(crate::tr("depth-file-unreadable", &[]));
                 return;
             };
             let Some(client) = studio.runtime() else {
@@ -2585,7 +2585,7 @@ pub fn import_session(studio: &Studio) {
                 let _ = wake.post(move || match out {
                     Ok(v) => {
                         let id = api::str_field(&v, "id");
-                        studio.depth.notice.set("Imported.".into());
+                        studio.depth.notice.set(crate::tr("depth-imported", &[]));
                         if !id.is_empty() {
                             if let Some(client) = studio.runtime() {
                                 let studio = studio.clone();
@@ -2618,7 +2618,7 @@ pub fn pick_attachments(studio: &Studio) {
     let dialog_studio = studio.clone();
     let ok = with_host(move |app, window| {
         let mut dialog = FileDialog::default();
-        dialog.title = "Attach files".into();
+        dialog.title = crate::tr("depth-attach-files-title", &[]);
         dialog.multiple = true;
         let studio = dialog_studio.clone();
         app.file_dialog(Some(window), dialog, move |paths| {
@@ -2646,7 +2646,7 @@ pub fn pick_folder(studio: &Studio) {
     let dialog_studio = studio.clone();
     let ok = with_host(move |app, window| {
         let mut dialog = FileDialog::default();
-        dialog.title = "Project folder".into();
+        dialog.title = crate::tr("project-path", &[]);
         dialog.folders = true;
         let studio = dialog_studio.clone();
         app.file_dialog(Some(window), dialog, move |paths| {
@@ -2666,7 +2666,7 @@ pub fn pick_folder(studio: &Studio) {
         studio
             .depth
             .notice
-            .set("File picking needs a window. Type the folder path.".into());
+            .set(crate::tr("depth-picker-needs-window-path", &[]));
     }
 }
 
@@ -2674,7 +2674,7 @@ fn studio_notice_window(studio: &Studio) {
     studio
         .depth
         .notice
-        .set("File picking needs a window.".into());
+        .set(crate::tr("depth-picker-needs-window", &[]));
 }
 
 pub fn add_paths(studio: &Studio, paths: &[PathBuf]) {
@@ -2688,9 +2688,9 @@ pub fn add_paths(studio: &Studio, paths: &[PathBuf]) {
             .to_string();
         let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         if let Some(limit) = limit.filter(|l| size > *l) {
-            studio.depth.notice.set(format!(
-                "{name} is over {}, the most api_max_body_mb allows. Raise it in Settings to send bigger files.",
-                api::mb(limit)
+            studio.depth.notice.set(crate::tr(
+                "depth-file-over-limit-settings",
+                &[("name", name.as_str().into()), ("limit", api::mb(limit).to_string().into())],
             ));
             continue;
         }
@@ -2699,7 +2699,7 @@ pub fn add_paths(studio: &Studio, paths: &[PathBuf]) {
             studio
                 .depth
                 .notice
-                .set(format!("{name} is already attached."));
+                .set(crate::tr("depth-already-attached", &[("name", name.as_str().into())]));
             continue;
         }
         let mime = mime_for(&name);
@@ -2738,7 +2738,7 @@ fn mime_for(name: &str) -> String {
 fn read_capped(path: &str) -> Result<Vec<u8>, String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if let Some(limit) = api::attach_limit().filter(|l| meta.len() > *l) {
-        return Err(format!("That file is over {}, the most api_max_body_mb allows.", api::mb(limit)));
+        return Err(crate::tr("depth-file-over-limit", &[("limit", api::mb(limit).to_string().into())]));
     }
     std::fs::read(path).map_err(|e| e.to_string())
 }
@@ -2775,7 +2775,7 @@ pub fn toggle_mic(studio: &Studio) {
         let msg = mic
             .error()
             .map(|e| e.to_string())
-            .unwrap_or_else(|| "The microphone did not open.".into());
+            .unwrap_or_else(|| crate::tr("depth-mic-failed", &[]));
         studio.depth.notice.set(msg);
         return;
     }
@@ -2787,15 +2787,15 @@ fn transcribe(studio: &Studio, samples: Vec<f32>) {
     studio.depth.mic_on.set(false);
     if samples.is_empty() {
         clear_hearing(studio);
-        studio.depth.notice.set("No speech captured.".into());
+        studio.depth.notice.set(crate::tr("depth-no-speech", &[]));
         return;
     }
-    studio.depth.notice.set("Hearing…".into());
+    studio.depth.notice.set(crate::tr("depth-hearing", &[]));
     let Some(client) = studio.runtime() else {
         studio
             .depth
             .notice
-            .set("Voice needs the local mind.".into());
+            .set(crate::tr("depth-voice-needs-mind", &[]));
         return;
     };
     let wav = api::wav_bytes(&samples, 48_000);
@@ -2812,7 +2812,7 @@ fn transcribe(studio: &Studio, samples: Vec<f32>) {
                 Ok(v) => {
                     let heard = api::str_field(&v, "text");
                     if heard.trim().is_empty() {
-                        studio.depth.notice.set("Nothing to transcribe.".into());
+                        studio.depth.notice.set(crate::tr("depth-nothing-to-transcribe", &[]));
                         return;
                     }
                     let cur = studio.depth.composer_value.get();
@@ -2835,7 +2835,7 @@ fn transcribe(studio: &Studio, samples: Vec<f32>) {
 /// Drop the composer "Hearing…" notice after the mic stops, a cancel, or a
 /// finished/failed transcript. Other notices (errors, prompts) stay put.
 pub(crate) fn clear_hearing(studio: &Studio) {
-    if studio.depth.notice.get() == "Hearing…" {
+    if studio.depth.notice.get() == crate::tr("depth-hearing", &[]) {
         studio.depth.notice.set(String::new());
     }
 }
@@ -2862,7 +2862,7 @@ pub fn speak_reply(studio: &Studio, text: &str) {
         studio
             .depth
             .notice
-            .set("Voice needs the local mind to speak.".into());
+            .set(crate::tr("depth-voice-needs-mind-speak", &[]));
         return;
     };
     let Ok(wake) = waker() else {
@@ -2883,7 +2883,7 @@ pub fn speak_reply(studio: &Studio, text: &str) {
                         studio_cb
                             .depth
                             .notice
-                            .set("Could not speak that reply.".into());
+                            .set(crate::tr("depth-speak-failed", &[]));
                     }
                 };
                 let Ok(bytes) = out else {
@@ -2891,12 +2891,12 @@ pub fn speak_reply(studio: &Studio, text: &str) {
                     return;
                 };
                 if bytes.len() < 16 || &bytes[..4] != b"RIFF" {
-                    finish(false, Some("The voice service returned silence."));
+                    finish(false, Some(crate::tr("depth-speak-silence", &[]).as_str()));
                     return;
                 }
                 let path = std::env::temp_dir().join(format!("remedy-speak-{}.wav", now_ms()));
                 if std::fs::write(&path, &bytes).is_err() {
-                    finish(false, Some("Could not write the spoken reply."));
+                    finish(false, Some(crate::tr("depth-speak-write-failed", &[]).as_str()));
                     return;
                 }
                 let mut played = false;
@@ -2913,7 +2913,7 @@ pub fn speak_reply(studio: &Studio, text: &str) {
                 if played {
                     finish(true, None);
                 } else {
-                    finish(false, Some("Could not play the spoken reply."));
+                    finish(false, Some(crate::tr("depth-speak-play-failed", &[]).as_str()));
                 }
             });
         },
@@ -2933,7 +2933,7 @@ fn fetch_memory(studio: &Studio, append: bool) {
     studio.depth.memory_loading.set(true);
     if !append {
         studio.depth.memory_error.set(String::new());
-        studio.depth.memory_body.set("Loading memory…".into());
+        studio.depth.memory_body.set(crate::tr("memory-loading", &[]));
         studio.depth.memory_ready.set(false);
     }
     let Some(client) = studio.runtime() else {
@@ -2943,11 +2943,11 @@ fn fetch_memory(studio: &Studio, append: bool) {
         studio
             .depth
             .memory_error
-            .set("The mind is not connected.".into());
+            .set(crate::tr("depth-mind-offline", &[]));
         studio
             .depth
             .memory_body
-            .set("The mind is not connected.".into());
+            .set(crate::tr("depth-mind-offline", &[]));
         return;
     };
     let q = studio.depth.memory_query.get();
@@ -3032,13 +3032,10 @@ fn apply_memory_page(studio: &Studio, out: Result<Value, String>, append: bool) 
 
 fn memory_status_line(rows: &[super::MemoryRow], has_more: bool) -> String {
     if rows.is_empty() {
-        return "No memories yet.".into();
+        return crate::tr("memory-empty", &[]);
     }
-    if has_more {
-        format!("{} memories (more available)", rows.len())
-    } else {
-        format!("{} memories", rows.len())
-    }
+    let id = if has_more { "depth-memory-count-more" } else { "depth-memory-count" };
+    crate::tr(id, &[("count", rows.len().into())])
 }
 
 /// Parse facts or search JSON into display rows. Never pretty-prints the payload.
@@ -3237,7 +3234,7 @@ pub fn save_skill(studio: &Studio, body: &str) {
         Request::put(&path).json(&json!({ "body": body })),
         move |out| {
             let _ = wake.post(move || match out {
-                Ok(_) => studio.depth.notice.set("Skill saved.".into()),
+                Ok(_) => studio.depth.notice.set(crate::tr("depth-skill-saved", &[])),
                 Err(e) => studio.depth.notice.set(e),
             });
         },
@@ -3326,7 +3323,7 @@ pub fn install_named(studio: &Studio, skill_id: &str) {
                     studio
                         .depth
                         .notice
-                        .set("Installed. Trust it before it runs.".into());
+                        .set(crate::tr("depth-installed-trust-first", &[]));
                     load_skills(&studio);
                 }
                 Err(e) => studio.depth.notice.set(e),
@@ -3355,7 +3352,7 @@ pub fn export_skills_pack(studio: &Studio) {
         studio
             .depth
             .notice
-            .set("Connect Remedy to export skills.".into());
+            .set(crate::tr("depth-connect-export-skills", &[]));
         return;
     };
     let studio = studio.clone();
@@ -3386,7 +3383,7 @@ pub fn import_skills_pack(studio: &Studio) {
     let dialog_studio = studio.clone();
     let ok = with_host(move |app, window| {
         let mut dialog = FileDialog::default();
-        dialog.title = "Import skills pack".into();
+        dialog.title = crate::tr("depth-import-skills-title", &[]);
         dialog.filters = vec![("ZIP".into(), vec!["zip".into()])];
         let studio = dialog_studio.clone();
         app.file_dialog(Some(window), dialog, move |paths| {
@@ -3397,14 +3394,14 @@ pub fn import_skills_pack(studio: &Studio) {
                 studio
                     .depth
                     .notice
-                    .set("Could not read that file.".into());
+                    .set(crate::tr("depth-file-unreadable", &[]));
                 return;
             };
             let Some(client) = studio.runtime() else {
                 studio
                     .depth
                     .notice
-                    .set("Connect Remedy to import skills.".into());
+                    .set(crate::tr("depth-connect-import-skills", &[]));
                 return;
             };
             let Ok(wake) = waker() else {
@@ -3448,7 +3445,7 @@ pub fn import_skills_pack(studio: &Studio) {
 }
 
 fn save_bytes(studio: &Studio, name: &str, bytes: Vec<u8>) {
-    save_bytes_as(studio, "Export skills pack", name, bytes);
+    save_bytes_as(studio, &crate::tr("depth-export-skills-title", &[]), name, bytes);
 }
 
 pub(crate) fn save_bytes_as(studio: &Studio, title: &str, name: &str, bytes: Vec<u8>) {
@@ -3468,7 +3465,7 @@ pub(crate) fn save_bytes_as(studio: &Studio, title: &str, name: &str, bytes: Vec
                     Ok(()) => studio
                         .depth
                         .notice
-                        .set(format!("Exported {}", path.display())),
+                        .set(crate::tr("depth-exported", &[("path", path.display().to_string().into())])),
                     Err(e) => studio.depth.notice.set(e.to_string()),
                 }
             }
@@ -3478,7 +3475,7 @@ pub(crate) fn save_bytes_as(studio: &Studio, title: &str, name: &str, bytes: Vec
         studio
             .depth
             .notice
-            .set("File picking needs a window.".into());
+            .set(crate::tr("depth-picker-needs-window", &[]));
     }
 }
 
@@ -3488,7 +3485,7 @@ pub fn archive_unused_skills(studio: &Studio) {
         studio
             .depth
             .notice
-            .set("Connect Remedy to archive unused skills.".into());
+            .set(crate::tr("depth-connect-archive-skills", &[]));
         return;
     };
     let studio = studio.clone();

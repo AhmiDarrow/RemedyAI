@@ -10,6 +10,7 @@ use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui};
 
 use crate::chrome::Chrome;
+use crate::help::catalog::{article_summary, article_title, category_name};
 use crate::help_data::{self, Article};
 use crate::messages;
 
@@ -83,6 +84,7 @@ pub fn heading_anchor(text: &str) -> String {
 
 /// The wiki body (search, contents, article). The caller supplies the dialog chrome.
 pub fn body(ui: &Ui, chrome: Chrome) -> El {
+    crate::settings::bits::bind_ui(ui);
     let unit = ui.theme().spacing.unit;
     let mut field = w::text_input(ui, messages().text(ui, "help-search"));
     field = field.placeholder(messages().text(ui, "help-placeholder"));
@@ -107,11 +109,11 @@ pub fn body(ui: &Ui, chrome: Chrome) -> El {
         for a in rows {
             if q.trim().is_empty() && a.category != cat {
                 cat = a.category.to_string();
-                let _ = host.clone().child(w::text(&u, a.category).variant("muted"));
+                let _ = host.clone().child(w::text(&u, category_name(a.category)).variant("muted"));
             }
             let id = a.id;
             let cc = c;
-            let title = a.title;
+            let title = article_title(a.id);
             let colors = u.theme().colors.clone();
             let fg = if current.as_str() == id { colors.accent } else { colors.text };
             let _ = host.clone().child(
@@ -134,8 +136,8 @@ pub fn body(ui: &Ui, chrome: Chrome) -> El {
         let Some(a) = article(&id).or_else(|| article(default_id())) else {
             return;
         };
-        let _ = bhost.clone().child(w::heading(&u, 2, a.title));
-        let _ = bhost.clone().child(w::text(&u, a.summary).variant("muted"));
+        let _ = bhost.clone().child(w::heading(&u, 2, article_title(a.id)));
+        let _ = bhost.clone().child(w::text(&u, article_summary(a.id)).variant("muted"));
         for block in blocks(&u, a.body) {
             let _ = bhost.clone().child(block);
         }

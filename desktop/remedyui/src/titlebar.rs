@@ -286,7 +286,7 @@ pub fn menu(ui: &Ui, studio: &Studio, chrome: Chrome) -> El {
                 }
             },
         ))
-        .child(item(ui, chrome, "Clean view".to_string(), "Ctrl+3", Kind::Normal, {
+        .child(item(ui, chrome, crate::tr("titlebar-clean-view", &[]).to_string(), "Ctrl+3", Kind::Normal, {
             let c = chrome;
             move || {
                 c.menu_open.set(false);
@@ -561,7 +561,7 @@ fn surface_switch_row(ui: &Ui, chrome: Chrome) -> El {
             l.shrink = 0.0;
             l.height = Length::Percent(1.0);
         })
-        .semantics(Semantics::new(Role::Group).label("Grove or Studio"))
+        .semantics(Semantics::new(Role::Group).label(crate::tr("titlebar-surface-group", &[])))
         .child(surface_chip(ui, chrome, false))
         .child(surface_chip(ui, chrome, true))
 }
@@ -613,15 +613,15 @@ fn surface_chip(ui: &Ui, chrome: Chrome, studio: bool) -> El {
 /// The Clean view switch. Lit while Clean is on.
 fn clean_switch(ui: &Ui) -> El {
     let colors = ui.theme().colors.clone();
-    let btn = w::button(ui, "Clean", crate::clean::toggle).variant("quiet");
+    let btn = w::button(ui, || crate::tr("titlebar-clean", &[]), crate::clean::toggle).variant("quiet");
     let paint = btn.clone();
     let btn = btn.bind(move || {
         let _ = paint.clone().style(switch_style(&colors, crate::clean::on()));
     });
-    w::tooltip(&btn, "Clean view: hide the status bar and fold the side rails. Click again to bring them back.");
+    w::tooltip(&btn, || crate::tr("titlebar-clean-tip", &[]));
     btn.layout(|l| l.shrink = 0.0).semantics(move || {
         Semantics::new(Role::Button)
-            .label("Clean view")
+            .label(crate::tr("titlebar-clean-view", &[]))
             .selected(crate::clean::on())
             .action(Action::Click)
     })
@@ -637,8 +637,8 @@ fn attention(ui: &Ui, studio: Studio) -> El {
         }
         match studio.conn.get() {
             Conn::Ready => String::new(),
-            Conn::Connecting => "Connecting…".into(),
-            Conn::Error(_) | Conn::Disconnected => "Offline".into(),
+            Conn::Connecting => crate::tr("titlebar-connecting", &[]).into(),
+            Conn::Error(_) | Conn::Disconnected => crate::tr("titlebar-offline", &[]).into(),
         }
     })
     .variant("muted")

@@ -661,9 +661,9 @@ fn toggle_speak(studio: &Studio) {
     if !on {
         crate::depth::stop_player();
         studio.depth.speaking.set(false);
-        studio.depth.notice.set("I'll stay quiet.".into());
+        studio.depth.notice.set(crate::tr("status-speak-off", &[]));
     } else {
-        studio.depth.notice.set("I'll speak replies.".into());
+        studio.depth.notice.set(crate::tr("status-speak-on", &[]));
     }
 }
 
@@ -761,7 +761,7 @@ fn update_note(ui: &Ui) -> El {
                 let note = crate::update::note_signal()
                     .try_get()
                     .unwrap_or_default();
-                !note.is_empty() && !note.starts_with("Downloading")
+                !note.is_empty() && !crate::update::is_download_note(&note)
             }
         },
         move || {

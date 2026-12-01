@@ -65,22 +65,26 @@ pub fn main_window() -> Option<remedy_ui::Window> {
 }
 
 /// What is drawing the main window now, in words.
-pub fn drawing_now() -> &'static str {
-    match MAIN.with(|m| m.borrow().as_ref().and_then(|w| w.renderer())) {
-        Some(remedy_ui::RendererKind::Gpu) => "the graphics card",
-        Some(remedy_ui::RendererKind::Cpu) => "the processor",
-        _ => "not known yet",
-    }
+pub fn drawing_now() -> String {
+    crate::tr(
+        match MAIN.with(|m| m.borrow().as_ref().and_then(|w| w.renderer())) {
+            Some(remedy_ui::RendererKind::Gpu) => "prefs-drawing-gpu",
+            Some(remedy_ui::RendererKind::Cpu) => "prefs-drawing-cpu",
+            _ => "prefs-drawing-unknown",
+        },
+        &[],
+    )
 }
 
 /// What is drawing the main window, and why not the graphics card when it is not (the
 /// engine's reason: the error, and any backend this machine's record passes over).
 pub fn drawing_report() -> String {
     let now = drawing_now();
+    let on_gpu = MAIN.with(|m| m.borrow().as_ref().and_then(|w| w.renderer())) == Some(remedy_ui::RendererKind::Gpu);
     let why = crate::settings::host().and_then(|a| a.graphics_problem());
     match why {
-        Some(why) if now != "the graphics card" => format!("{now}. The graphics card is not used: {why}"),
-        _ => now.to_string(),
+        Some(why) if !on_gpu => crate::tr("prefs-drawing-gpu-unused", &[("now", now.as_str().into()), ("why", why.to_string().into())]),
+        _ => now,
     }
 }
 

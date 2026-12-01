@@ -6,11 +6,12 @@
 
 use remedy_ui::themes::{PALETTES, Palette};
 use serde_json::{Map, Value, json};
+use crate::settings::bits::{tx, txf};
 
 pub const CUSTOM_PROVIDER: &str = "custom";
 pub const DEFAULT_BROWSER_HOME: &str = "https://github.com/AhmiDarrow/RemedyAI";
 pub const CONNECT_LOOPBACK_WARNING: &str =
-    "127.0.0.1 is only reachable on this computer. Pick a LAN address so the phone can connect.";
+    "settings-127-0-0-1-is-only";
 
 pub const PANE_KEYS: &[&str] = &[
     "live_ui",
@@ -75,12 +76,12 @@ pub fn section(id: &str) -> Option<&'static Section> {
     SECTIONS.iter().find(|s| s.id == id)
 }
 
-pub fn shown_title(sec: &Section) -> &'static str {
-    sec.display_title.unwrap_or(sec.title)
+pub fn shown_title(sec: &Section) -> String {
+    tx(&format!("settings-sec-{}-title", sec.id))
 }
 
-pub fn shown_summary(sec: &Section) -> &'static str {
-    sec.display_summary.unwrap_or(sec.summary)
+pub fn shown_summary(sec: &Section) -> String {
+    tx(&format!("settings-sec-{}-summary", sec.id))
 }
 
 /// Empty query matches every section. Otherwise every whitespace token must
@@ -95,13 +96,15 @@ pub fn section_matches(sec: &Section, query: &str) -> bool {
         return true;
     }
     let hay = format!(
-        "{} {} {} {} {} {}",
+        "{} {} {} {} {} {} {} {}",
         sec.title,
         sec.summary,
         sec.keywords,
         sec.display_title.unwrap_or(""),
         sec.display_summary.unwrap_or(""),
-        sec.id
+        sec.id,
+        shown_title(sec),
+        shown_summary(sec)
     )
     .to_lowercase();
     tokens.iter().all(|t| hay.contains(t))
@@ -122,12 +125,20 @@ pub fn section_visible(sec: &Section, category: &str, mode: &str, query: &str) -
     }
 }
 
-pub fn category_label(id: &str) -> &str {
-    CATEGORIES.iter().find(|(k, _, _)| *k == id).map(|(_, n, _)| *n).unwrap_or(id)
+pub fn category_label(id: &str) -> String {
+    if CATEGORIES.iter().any(|(k, _, _)| *k == id) {
+        tx(&format!("settings-cat-{id}"))
+    } else {
+        id.to_string()
+    }
 }
 
-pub fn category_hint(id: &str) -> &'static str {
-    CATEGORIES.iter().find(|(k, _, _)| *k == id).map(|(_, _, h)| *h).unwrap_or("")
+pub fn category_hint(id: &str) -> String {
+    if CATEGORIES.iter().any(|(k, _, _)| *k == id) {
+        tx(&format!("settings-cat-{id}-hint"))
+    } else {
+        String::new()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,9 +153,9 @@ pub struct ThemeItem {
 
 pub fn palette_menu_name(id: &str, engine_name: &str) -> String {
     match id {
-        "deutan" => "Deutan".into(),
-        "protan" => "Protan".into(),
-        "tritan" => "Tritan".into(),
+        "deutan" => tx("settings-deutan").into(),
+        "protan" => tx("settings-protan").into(),
+        "tritan" => tx("settings-tritan").into(),
         _ => engine_name.to_string(),
     }
 }
@@ -165,7 +176,7 @@ pub fn theme_menu() -> Vec<ThemeItem> {
     let mut out = Vec::new();
     out.push(ThemeItem {
         id: "system".into(),
-        name: "System".into(),
+        name: tx("settings-system").into(),
         bg: dark_p.map(|p| p.bg.to_string()).unwrap_or_else(|| "#0c0c14".into()),
         accent: dark_p.map(|p| p.accent.to_string()).unwrap_or_else(|| "#8b5cf6".into()),
         split_bg: light_p.map(|p| p.bg.to_string()),
@@ -226,7 +237,7 @@ pub fn token_error(key: &str, raw: &str) -> Option<String> {
     }
     match s.parse::<i64>() {
         Ok(n) if n >= lo && n <= hi => None,
-        _ => Some(format!("Use a whole number from {lo} to {hi}, or leave empty.")),
+        _ => Some(txf("settings-use-a-whole-number-from-to", &[("lo", lo.to_string().into()), ("hi", hi.to_string().into())])),
     }
 }
 
@@ -404,28 +415,28 @@ pub fn merge_connect_panes(raw: &Value) -> Map<String, Value> {
 
 pub fn pane_label(key: &str) -> &str {
     match key {
-        "live_ui" => "Live host UI",
-        "chat" => "Chat/stream",
-        "approvals" => "Approvals/Stop",
-        "sessions" => "Sessions",
-        "rails" => "Files/Terminal/Browser rails",
-        "computer_preview" => "Computer preview",
-        "settings_write" => "Settings write",
+        "live_ui" => "settings-live-host-ui",
+        "chat" => "settings-chat-stream",
+        "approvals" => "settings-approvals-stop",
+        "sessions" => "slide-sessions",
+        "rails" => "settings-files-terminal-browser-rails",
+        "computer_preview" => "settings-computer-preview",
+        "settings_write" => "settings-settings-write",
         _ => key,
     }
 }
 
 pub fn messenger_badge(origin: &str) -> String {
     match origin {
-        "telegram" => "Telegram".into(),
-        "discord" => "Discord".into(),
-        "slack" => "Slack".into(),
-        "mattermost" => "Mattermost".into(),
-        "whatsapp" => "WhatsApp".into(),
-        "teams" => "Teams".into(),
-        "matrix" => "Matrix".into(),
-        "google_chat" => "GChat".into(),
-        "signal" => "Signal".into(),
+        "telegram" => tx("settings-telegram").into(),
+        "discord" => tx("settings-discord").into(),
+        "slack" => tx("settings-slack").into(),
+        "mattermost" => tx("settings-mattermost").into(),
+        "whatsapp" => tx("settings-whatsapp").into(),
+        "teams" => tx("settings-teams").into(),
+        "matrix" => tx("settings-matrix").into(),
+        "google_chat" => tx("settings-gchat").into(),
+        "signal" => tx("settings-signal").into(),
         other => other.to_string(),
     }
 }
@@ -558,11 +569,11 @@ const COMMON_FACES: &[(&str, bool)] = &[
 ];
 
 pub const FONT_ROLES: &[(&str, &str, &str, &str)] = &[
-    ("ui", "Text", "Chat, menus and settings — the primary font.", "remedy-sans-ui"),
-    ("heading", "Display", "Titles and section labels — the display font.", "ahmi-pixel"),
-    ("reading", "Reading", "Long-form pages such as Help articles.", "ahmi-print"),
-    ("accent", "Accent", "Small touches: the signature and shortcut keys.", "ahmi-pixel"),
-    ("code", "Code", "Code blocks, diffs and logs.", "ahmi-print"),
+    ("ui", "lightbox-text", "settings-chat-menus-and-settings-the-primary", "remedy-sans-ui"),
+    ("heading", "settings-display", "settings-titles-and-section-labels-the-display", "ahmi-pixel"),
+    ("reading", "settings-reading", "settings-long-form-pages-such-as-help", "ahmi-print"),
+    ("accent", "settings-accent", "settings-small-touches-the-signature-and-shortcut", "ahmi-pixel"),
+    ("code", "settings-code-2", "settings-code-blocks-diffs-and-logs", "ahmi-print"),
 ];
 
 pub fn family_for_face(id: &str) -> String {
@@ -579,9 +590,9 @@ pub fn face_for_family(family: &str) -> String {
 
 pub fn face_label(id: &str) -> String {
     match id {
-        "system" => return "System sans-serif".into(),
-        "system-serif" => return "System serif".into(),
-        "system-mono" => return "System monospace".into(),
+        "system" => return tx("settings-system-sans-serif").into(),
+        "system-serif" => return tx("settings-system-serif").into(),
+        "system-mono" => return tx("settings-system-monospace").into(),
         _ => {}
     }
     FACES.iter().find(|(k, _, _)| *k == id).map(|(_, fam, _)| (*fam).to_string()).unwrap_or_else(|| id.to_string())
@@ -652,25 +663,25 @@ pub fn step_font_scale(current: &str, dir: i32) -> &'static str {
 }
 
 pub const HOTKEYS: &[(&str, &str, &str)] = &[
-    ("Enter", "composer", "Send message"),
-    ("Shift+Enter", "composer", "Insert a new line"),
-    ("↑", "composer", "Previous prompt (empty / start of single line)"),
-    ("↓", "composer", "Next prompt (while browsing history)"),
-    ("Ctrl+N", "global", "New chat session"),
-    ("Ctrl+P", "global", "Open command palette"),
-    ("Ctrl+K", "global", "Open command palette"),
-    ("Ctrl+B", "global", "Studio: cycle Chat / Plan / Build"),
-    ("Shift+Tab", "global", "Studio: cycle Chat / Plan / Build"),
-    ("Ctrl+1", "global", "Go to Grove"),
-    ("Ctrl+2", "global", "Go to Studio"),
-    ("Ctrl+,", "global", "Open settings"),
-    ("Ctrl+=", "global", "Larger text"),
-    ("Ctrl++", "global", "Larger text"),
-    ("Ctrl+-", "global", "Smaller text"),
-    ("Ctrl+0", "global", "Reset text size"),
-    ("Ctrl+/", "global", "Open Help wiki (owner's manual)"),
-    ("F1", "global", "Open Help wiki (owner's manual)"),
-    ("Escape", "global", "Close panels and command palette"),
+    ("Enter", "composer", "settings-send-message"),
+    ("Shift+Enter", "composer", "settings-insert-a-new-line"),
+    ("↑", "composer", "settings-previous-prompt-empty-start-of-single"),
+    ("↓", "composer", "settings-next-prompt-while-browsing-history"),
+    ("Ctrl+N", "global", "settings-new-chat-session"),
+    ("Ctrl+P", "global", "settings-open-command-palette"),
+    ("Ctrl+K", "global", "settings-open-command-palette"),
+    ("Ctrl+B", "global", "settings-studio-cycle-chat-plan-build"),
+    ("Shift+Tab", "global", "settings-studio-cycle-chat-plan-build"),
+    ("Ctrl+1", "global", "settings-go-to-grove"),
+    ("Ctrl+2", "global", "settings-go-to-studio"),
+    ("Ctrl+,", "global", "settings-open-settings"),
+    ("Ctrl+=", "global", "settings-larger-text"),
+    ("Ctrl++", "global", "settings-larger-text"),
+    ("Ctrl+-", "global", "settings-smaller-text"),
+    ("Ctrl+0", "global", "settings-reset-text-size"),
+    ("Ctrl+/", "global", "settings-open-help-wiki-owner-s-manual"),
+    ("F1", "global", "settings-open-help-wiki-owner-s-manual"),
+    ("Escape", "global", "settings-close-panels-and-command-palette"),
 ];
 
 pub fn first_lines(text: &str, n: usize) -> String {
@@ -860,17 +871,17 @@ pub fn is_legacy_access_scope(raw: &str) -> bool {
 
 pub fn legacy_access_note(raw: &str) -> String {
     match normalize_access_scope(raw).as_str() {
-        "home" => "Current scope is Home (legacy). Pick one of the options above to change it.".into(),
-        "untrusted" => "Current scope is Untrusted (legacy). Pick one of the options above to change it.".into(),
+        "home" => tx("settings-current-scope-is-home-legacy-pick").into(),
+        "untrusted" => tx("settings-current-scope-is-untrusted-legacy-pick").into(),
         _ => String::new(),
     }
 }
 
-pub fn access_scope_choices() -> &'static [(&'static str, &'static str)] {
-    &[
-        ("project", "Project only"),
-        ("workspace", "Default workspace"),
-        ("full", "Full machine access"),
+pub fn access_scope_choices() -> Vec<(&'static str, String)> {
+    vec![
+        ("project", tx("settings-project-only")),
+        ("workspace", tx("settings-default-workspace")),
+        ("full", tx("settings-full-machine-access")),
     ]
 }
 
@@ -880,7 +891,7 @@ pub fn advanced_category_titles() -> &'static [&'static str] {
 
 pub fn save_body(d: &SaveDraft) -> Result<Value, String> {
     if sleev_remote_blocked(&d.sleev_url, d.sleev_allow_remote) {
-        return Err("Sleev gateway is not on this computer. Turn on “Allow a remote gateway” or use a loopback address.".into());
+        return Err(tx("settings-sleev-gateway-is-not-on-this").into());
     }
     let mut body = Map::new();
     let persisted_url = crate::setup::model::persist_base_url(&d.provider, &d.base_url);
@@ -991,7 +1002,7 @@ pub fn upsert_keys(text: &str, table: &str, updates: &[(&str, String)]) -> Strin
     let flush_missing = |out: &mut Vec<String>, seen: &[bool]| {
         for (i, (k, v)) in updates.iter().enumerate() {
             if !seen[i] {
-                out.push(format!("{k} = {v}"));
+                out.push(txf("settings-text-3", &[("k", k.to_string().into()), ("v", v.to_string().into())]));
             }
         }
     };
@@ -1030,7 +1041,7 @@ pub fn upsert_keys(text: &str, table: &str, updates: &[(&str, String)]) -> Strin
         }
         out.push(format!("[{table}]"));
         for (k, v) in updates {
-            out.push(format!("{k} = {v}"));
+            out.push(txf("settings-text-3", &[("k", k.to_string().into()), ("v", v.to_string().into())]));
         }
     }
     let mut s = out.join("\n");
@@ -1091,54 +1102,54 @@ pub struct Knob {
 }
 
 pub const RMB_KNOBS: &[Knob] = &[
-    Knob { key: "enable_mtp", label: "MTP speculative", kind: "bool", min: 0.0, max: 1.0, step: 1.0 },
-    Knob { key: "n_cpu_moe", label: "MoE experts on CPU (0 = auto, −1 = all on GPU)", kind: "int", min: -1.0, max: 256.0, step: 1.0 },
-    Knob { key: "reasoning_budget", label: "Reasoning budget (−1 = no cap)", kind: "int", min: -1.0, max: 100_000.0, step: 1.0 },
-    Knob { key: "spec_draft_n_max", label: "MTP draft tokens (0 = auto)", kind: "int", min: 0.0, max: 8.0, step: 1.0 },
-    Knob { key: "n_gpu_layers_draft", label: "Draft GPU layers (0 = auto)", kind: "int", min: 0.0, max: 99.0, step: 1.0 },
-    Knob { key: "cache_reuse", label: "Prefix cache reuse (0 = off)", kind: "int", min: 0.0, max: 1_000_000.0, step: 16.0 },
-    Knob { key: "threads", label: "Threads (0 = auto)", kind: "int", min: 0.0, max: 256.0, step: 1.0 },
-    Knob { key: "parallel", label: "Parallel slots", kind: "int", min: 1.0, max: 64.0, step: 1.0 },
-    Knob { key: "batch_size", label: "Batch size (0 = auto)", kind: "int", min: 0.0, max: 8192.0, step: 1.0 },
-    Knob { key: "ubatch_size", label: "Ubatch size (0 = auto)", kind: "int", min: 0.0, max: 8192.0, step: 1.0 },
-    Knob { key: "temperature", label: "Temperature", kind: "float", min: 0.0, max: 2.0, step: 0.05 },
-    Knob { key: "top_p", label: "Top-P", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
-    Knob { key: "top_k", label: "Top-K (0 = off)", kind: "int", min: 0.0, max: 1000.0, step: 1.0 },
-    Knob { key: "min_p", label: "Min-P", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
-    Knob { key: "repeat_penalty", label: "Repeat penalty", kind: "float", min: 0.0, max: 2.0, step: 0.05 },
-    Knob { key: "repeat_last_n", label: "Repeat last N (0 = off)", kind: "int", min: 0.0, max: 4096.0, step: 1.0 },
-    Knob { key: "seed", label: "Seed (−1 = random)", kind: "int", min: -1.0, max: 1_000_000_000.0, step: 1.0 },
-    Knob { key: "rope_freq_scale", label: "RoPE freq scale (0 = off)", kind: "float", min: 0.0, max: 4.0, step: 0.05 },
-    Knob { key: "rope_freq_base", label: "RoPE freq base (0 = off)", kind: "float", min: 0.0, max: 1_000_000.0, step: 1.0 },
-    Knob { key: "typical_p", label: "Typical-P (0 = off)", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
-    Knob { key: "tfs_z", label: "TFS-Z (0 = off)", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
-    Knob { key: "mirostat", label: "Mirostat (0/1/2)", kind: "int", min: 0.0, max: 2.0, step: 1.0 },
-    Knob { key: "mirostat_tau", label: "Mirostat tau", kind: "float", min: 0.0, max: 10.0, step: 0.05 },
-    Knob { key: "mirostat_eta", label: "Mirostat eta", kind: "float", min: 0.0, max: 1.0, step: 0.01 },
-    Knob { key: "presence_penalty", label: "Presence penalty", kind: "float", min: -2.0, max: 2.0, step: 0.05 },
-    Knob { key: "frequency_penalty", label: "Frequency penalty", kind: "float", min: -2.0, max: 2.0, step: 0.05 },
-    Knob { key: "main_gpu", label: "Main GPU (0 = first)", kind: "int", min: 0.0, max: 16.0, step: 1.0 },
-    Knob { key: "threads_batch", label: "Threads batch (0 = auto)", kind: "int", min: 0.0, max: 256.0, step: 1.0 },
-    Knob { key: "dry_multiplier", label: "Dry multiplier (0 = off)", kind: "float", min: 0.0, max: 10.0, step: 0.05 },
-    Knob { key: "dry_base", label: "Dry base", kind: "float", min: 0.0, max: 10.0, step: 0.05 },
-    Knob { key: "dry_allowed_length", label: "Dry allowed length", kind: "int", min: 0.0, max: 100.0, step: 1.0 },
-    Knob { key: "dry_penalty_last_n", label: "Dry penalty last N (−1 = all)", kind: "int", min: -1.0, max: 4096.0, step: 1.0 },
-    Knob { key: "xtc_probability", label: "XTC probability (0 = off)", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
-    Knob { key: "xtc_threshold", label: "XTC threshold", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
-    Knob { key: "flash_attn", label: "Flash attention", kind: "bool", min: 0.0, max: 1.0, step: 1.0 },
-    Knob { key: "use_jinja", label: "Jinja chat template", kind: "bool", min: 0.0, max: 1.0, step: 1.0 },
+    Knob { key: "enable_mtp", label: "settings-mtp-speculative", kind: "bool", min: 0.0, max: 1.0, step: 1.0 },
+    Knob { key: "n_cpu_moe", label: "settings-moe-experts-on-cpu-0-auto", kind: "int", min: -1.0, max: 256.0, step: 1.0 },
+    Knob { key: "reasoning_budget", label: "settings-reasoning-budget-1-no-cap", kind: "int", min: -1.0, max: 100_000.0, step: 1.0 },
+    Knob { key: "spec_draft_n_max", label: "settings-mtp-draft-tokens-0-auto", kind: "int", min: 0.0, max: 8.0, step: 1.0 },
+    Knob { key: "n_gpu_layers_draft", label: "settings-draft-gpu-layers-0-auto", kind: "int", min: 0.0, max: 99.0, step: 1.0 },
+    Knob { key: "cache_reuse", label: "settings-prefix-cache-reuse-0-off", kind: "int", min: 0.0, max: 1_000_000.0, step: 16.0 },
+    Knob { key: "threads", label: "settings-threads-0-auto", kind: "int", min: 0.0, max: 256.0, step: 1.0 },
+    Knob { key: "parallel", label: "settings-parallel-slots", kind: "int", min: 1.0, max: 64.0, step: 1.0 },
+    Knob { key: "batch_size", label: "settings-batch-size-0-auto", kind: "int", min: 0.0, max: 8192.0, step: 1.0 },
+    Knob { key: "ubatch_size", label: "settings-ubatch-size-0-auto", kind: "int", min: 0.0, max: 8192.0, step: 1.0 },
+    Knob { key: "temperature", label: "settings-temperature", kind: "float", min: 0.0, max: 2.0, step: 0.05 },
+    Knob { key: "top_p", label: "settings-top-p", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
+    Knob { key: "top_k", label: "settings-top-k-0-off", kind: "int", min: 0.0, max: 1000.0, step: 1.0 },
+    Knob { key: "min_p", label: "settings-min-p", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
+    Knob { key: "repeat_penalty", label: "settings-repeat-penalty", kind: "float", min: 0.0, max: 2.0, step: 0.05 },
+    Knob { key: "repeat_last_n", label: "settings-repeat-last-n-0-off", kind: "int", min: 0.0, max: 4096.0, step: 1.0 },
+    Knob { key: "seed", label: "settings-seed-1-random", kind: "int", min: -1.0, max: 1_000_000_000.0, step: 1.0 },
+    Knob { key: "rope_freq_scale", label: "settings-rope-freq-scale-0-off", kind: "float", min: 0.0, max: 4.0, step: 0.05 },
+    Knob { key: "rope_freq_base", label: "settings-rope-freq-base-0-off", kind: "float", min: 0.0, max: 1_000_000.0, step: 1.0 },
+    Knob { key: "typical_p", label: "settings-typical-p-0-off", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
+    Knob { key: "tfs_z", label: "settings-tfs-z-0-off", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
+    Knob { key: "mirostat", label: "settings-mirostat-0-1-2", kind: "int", min: 0.0, max: 2.0, step: 1.0 },
+    Knob { key: "mirostat_tau", label: "settings-mirostat-tau", kind: "float", min: 0.0, max: 10.0, step: 0.05 },
+    Knob { key: "mirostat_eta", label: "settings-mirostat-eta", kind: "float", min: 0.0, max: 1.0, step: 0.01 },
+    Knob { key: "presence_penalty", label: "settings-presence-penalty", kind: "float", min: -2.0, max: 2.0, step: 0.05 },
+    Knob { key: "frequency_penalty", label: "settings-frequency-penalty", kind: "float", min: -2.0, max: 2.0, step: 0.05 },
+    Knob { key: "main_gpu", label: "settings-main-gpu-0-first", kind: "int", min: 0.0, max: 16.0, step: 1.0 },
+    Knob { key: "threads_batch", label: "settings-threads-batch-0-auto", kind: "int", min: 0.0, max: 256.0, step: 1.0 },
+    Knob { key: "dry_multiplier", label: "settings-dry-multiplier-0-off", kind: "float", min: 0.0, max: 10.0, step: 0.05 },
+    Knob { key: "dry_base", label: "settings-dry-base", kind: "float", min: 0.0, max: 10.0, step: 0.05 },
+    Knob { key: "dry_allowed_length", label: "settings-dry-allowed-length", kind: "int", min: 0.0, max: 100.0, step: 1.0 },
+    Knob { key: "dry_penalty_last_n", label: "settings-dry-penalty-last-n-1-all", kind: "int", min: -1.0, max: 4096.0, step: 1.0 },
+    Knob { key: "xtc_probability", label: "settings-xtc-probability-0-off", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
+    Knob { key: "xtc_threshold", label: "settings-xtc-threshold", kind: "float", min: 0.0, max: 1.0, step: 0.05 },
+    Knob { key: "flash_attn", label: "settings-flash-attention", kind: "bool", min: 0.0, max: 1.0, step: 1.0 },
+    Knob { key: "use_jinja", label: "settings-jinja-chat-template", kind: "bool", min: 0.0, max: 1.0, step: 1.0 },
     Knob { key: "mlock", label: "mlock", kind: "bool", min: 0.0, max: 1.0, step: 1.0 },
     Knob { key: "no_mmap", label: "no-mmap", kind: "bool", min: 0.0, max: 1.0, step: 1.0 },
     Knob { key: "no_kv_offload", label: "no-kv-offload", kind: "bool", min: 0.0, max: 1.0, step: 1.0 },
-    Knob { key: "yarn_orig_ctx", label: "YaRN orig ctx", kind: "int", min: 0.0, max: 1_000_000.0, step: 1.0 },
-    Knob { key: "yarn_factor", label: "YaRN factor", kind: "float", min: 0.0, max: 128.0, step: 0.1 },
-    Knob { key: "yarn_beta_fast", label: "YaRN beta fast", kind: "float", min: 0.0, max: 128.0, step: 0.1 },
-    Knob { key: "yarn_beta_slow", label: "YaRN beta slow", kind: "float", min: 0.0, max: 128.0, step: 0.1 },
-    Knob { key: "samplers", label: "Sampler order (--samplers)", kind: "text", min: 0.0, max: 0.0, step: 0.0 },
-    Knob { key: "rope_scaling", label: "RoPE scaling", kind: "text", min: 0.0, max: 0.0, step: 0.0 },
-    Knob { key: "tensor_split", label: "Tensor split", kind: "text", min: 0.0, max: 0.0, step: 0.0 },
-    Knob { key: "mmproj", label: "MMProj path", kind: "text", min: 0.0, max: 0.0, step: 0.0 },
-    Knob { key: "chat_template", label: "Chat template", kind: "text", min: 0.0, max: 0.0, step: 0.0 },
+    Knob { key: "yarn_orig_ctx", label: "settings-yarn-orig-ctx", kind: "int", min: 0.0, max: 1_000_000.0, step: 1.0 },
+    Knob { key: "yarn_factor", label: "settings-yarn-factor", kind: "float", min: 0.0, max: 128.0, step: 0.1 },
+    Knob { key: "yarn_beta_fast", label: "settings-yarn-beta-fast", kind: "float", min: 0.0, max: 128.0, step: 0.1 },
+    Knob { key: "yarn_beta_slow", label: "settings-yarn-beta-slow", kind: "float", min: 0.0, max: 128.0, step: 0.1 },
+    Knob { key: "samplers", label: "settings-sampler-order-samplers", kind: "text", min: 0.0, max: 0.0, step: 0.0 },
+    Knob { key: "rope_scaling", label: "settings-rope-scaling", kind: "text", min: 0.0, max: 0.0, step: 0.0 },
+    Knob { key: "tensor_split", label: "settings-tensor-split", kind: "text", min: 0.0, max: 0.0, step: 0.0 },
+    Knob { key: "mmproj", label: "settings-mmproj-path", kind: "text", min: 0.0, max: 0.0, step: 0.0 },
+    Knob { key: "chat_template", label: "settings-chat-template", kind: "text", min: 0.0, max: 0.0, step: 0.0 },
 ];
 
 
@@ -1154,7 +1165,7 @@ pub fn gguf_label(name: &str, size_gb: Option<f64>, in_use: bool) -> String {
         out.push_str(&format!(" · {gb:.2} GB"));
     }
     if in_use {
-        out.push_str(" · in use");
+        out.push_str(&format!(" · {}", tx("settings-in-use-flag")));
     }
     out
 }
@@ -1162,22 +1173,17 @@ pub fn gguf_label(name: &str, size_gb: Option<f64>, in_use: bool) -> String {
 /// One line for `rmb/hf/progress`; empty when nothing has run.
 pub fn hf_progress_line(p: &Value) -> String {
     let phase = p.get("phase").and_then(Value::as_str).unwrap_or("");
-    let file = p.get("filename").and_then(Value::as_str).unwrap_or("the model");
+    let file = p.get("filename").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| tx("settings-the-model"));
     let done = p.get("bytes_done").and_then(Value::as_f64).unwrap_or(0.0);
     let total = p.get("bytes_total").and_then(Value::as_f64).unwrap_or(0.0);
     let gb = |b: f64| b / (1024.0 * 1024.0 * 1024.0);
     let err = p.get("error").and_then(Value::as_str).unwrap_or("");
     match phase {
-        "downloading" | "loading" if total > 0.0 => format!(
-            "Downloading {file}: {:.0}% ({:.2} of {:.2} GB)",
-            (done / total * 100.0).min(100.0),
-            gb(done),
-            gb(total)
-        ),
-        "downloading" | "loading" => format!("Downloading {file}: {:.2} GB", gb(done)),
-        "done" => format!("Downloaded {file}. Pick it under Model file."),
-        "cancelled" => "Download cancelled.".into(),
-        "error" => format!("Download failed: {}", if err.is_empty() { "unknown error" } else { err }),
+        "downloading" | "loading" if total > 0.0 => txf("settings-downloading-of-gb", &[("file", file.to_string().into()), ("v1", format!("{:.0}", (done / total * 100.0).min(100.0)).into()), ("v2", format!("{:.2}", gb(done)).into()), ("v3", format!("{:.2}", gb(total)).into())]),
+        "downloading" | "loading" => txf("settings-downloading-gb", &[("file", file.to_string().into()), ("v1", format!("{:.2}", gb(done)).into())]),
+        "done" => txf("settings-downloaded-pick-it-under-model-file", &[("file", file.to_string().into())]),
+        "cancelled" => tx("settings-download-cancelled").into(),
+        "error" => txf("settings-download-failed", &[("v0", if err.is_empty() { tx("settings-unknown-error") } else { err.to_string() }.into())]),
         _ => String::new(),
     }
 }
@@ -1215,7 +1221,7 @@ pub fn rmb_catalog_label(model: &Value) -> String {
     let id = field_str(model, "id");
     let label = if name.is_empty() { id } else { name };
     match model.get("approx_gb") {
-        Some(gb) if !gb.is_null() => format!("{label} (~{gb} GB)"),
+        Some(gb) if !gb.is_null() => txf("settings-gb", &[("label", label.to_string().into()), ("gb", gb.to_string().into())]),
         _ => label,
     }
 }
@@ -1235,13 +1241,13 @@ pub fn hf_repo_label(row: &Value) -> String {
         return id;
     }
     let suffix = if n >= 1_000_000.0 {
-        format!("{:.1}M dl", n / 1_000_000.0)
+        txf("settings-m-dl", &[("v0", format!("{:.1}", n / 1_000_000.0).into())])
     } else if n >= 1_000.0 {
-        format!("{:.1}k dl", n / 1_000.0)
+        txf("settings-k-dl", &[("v0", format!("{:.1}", n / 1_000.0).into())])
     } else {
-        format!("{n:.0} dl")
+        txf("settings-dl", &[("n", format!("{:.0}", n).into())])
     };
-    format!("{id} · {suffix}")
+    txf("settings-text-4", &[("id", id.to_string().into()), ("suffix", suffix.to_string().into())])
 }
 
 pub fn hf_file_path(row: &Value) -> String {

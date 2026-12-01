@@ -10,6 +10,7 @@ use super::chrome;
 use super::model::{self, Question, TopicStatus};
 use crate::runtime::Client;
 use crate::studio::WorkMode;
+use crate::settings::bits::{tx, txf};
 
 #[derive(Clone, Debug)]
 struct Bubble {
@@ -45,7 +46,7 @@ impl Conversation {
             bubbles: Signal::new(vec![Bubble {
                 id: "kickoff".into(),
                 role: "assistant".into(),
-                text: model::KICKOFF.into(),
+                text: tx(model::KICKOFF),
             }]),
             input: Signal::new(String::new()),
             busy: Signal::new(false),
@@ -147,7 +148,7 @@ impl Conversation {
             });
         });
         let Some(client) = self.client.get() else {
-            self.error.set(model::MIND_ANSWER_FAILED.into());
+            self.error.set(tx(model::MIND_ANSWER_FAILED));
             return;
         };
         self.busy.set(true);
@@ -162,7 +163,7 @@ impl Conversation {
         let sid = self.session_id.get();
         if sid.is_empty() {
             self.busy.set(false);
-            self.error.set(model::MIND_ANSWER_FAILED.into());
+            self.error.set(tx(model::MIND_ANSWER_FAILED));
             return;
         }
         let Ok(waker) = remedy_ui::reactive::waker() else {
@@ -205,7 +206,7 @@ impl Conversation {
                 let _ = waker.post(move || {
                     if kind == "error" {
                         busy.set(false);
-                        error.set(model::MIND_ANSWER_FAILED.into());
+                        error.set(tx(model::MIND_ANSWER_FAILED));
                         return;
                     }
                     let bit = crate::sse::token_text(&data);
@@ -260,7 +261,7 @@ impl Conversation {
 
     pub fn confirm(&self) {
         let Some(client) = self.client.get() else {
-            self.error.set(model::SERVER_UNREACHABLE.into());
+            self.error.set(tx(model::SERVER_UNREACHABLE));
             return;
         };
         let done = self.done.clone();
@@ -313,6 +314,7 @@ fn apply_session(
 }
 
 pub fn conversation_view(ui: &Ui, talk: Conversation) -> El {
+    crate::settings::bits::bind_ui(ui);
     talk.ensure_started();
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
@@ -328,21 +330,21 @@ pub fn conversation_view(ui: &Ui, talk: Conversation) -> El {
                     l.grow = 1.0;
                     l.shrink = 1.0;
                 })
-                .child(w::text(ui, "House rules with Remedy").variant("heading"))
+                .child(w::text(ui, tx("setup-house-rules-with-remedy")).variant("heading"))
                 .child(chrome::sub(
                     ui,
-                    "A short, skippable conversation. Traditional setup is always right here.",
+                    &tx("setup-a-short-skippable-conversation-traditional-setup"),
                 )),
         )
         .child(
             w::row(ui).gap(unit).align(Align::Center).child(chrome::quiet(
                 ui,
-                "Traditional setup",
+                tx("setup-traditional-setup"),
                 {
                     let talk = talk.clone();
                     move || talk.traditional.set(true)
                 },
-            )).child(chrome::quiet(ui, "Skip all, use defaults", {
+            )).child(chrome::quiet(ui, tx("setup-skip-all-use-defaults"), {
                 let talk = talk.clone();
                 move || talk.skip_all()
             })),
@@ -360,10 +362,7 @@ pub fn conversation_view(ui: &Ui, talk: Conversation) -> El {
                 w::text(&ui_fail, "")
                     .variant("muted")
                     .text(move || {
-                        format!(
-                            "The mind couldn’t start. {} You can keep going in Traditional setup, and retry the mind anytime.",
-                            f.get()
-                        )
+                        txf("setup-the-mind-couldn-t-start-you", &[("v0", f.get().to_string().into())])
                     })
             }
         },
@@ -397,7 +396,7 @@ pub fn conversation_view(ui: &Ui, talk: Conversation) -> El {
 fn topic_rail(ui: &Ui, talk: Conversation) -> El {
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
-    let head = w::text(ui, "Topics").variant("strong");
+    let head = w::text(ui, tx("setup-topics")).variant("strong");
     let list = w::column(ui).gap(unit * 0.6);
     let ui_rows = ui.clone();
     w::for_each(
@@ -464,8 +463,8 @@ fn chat_column(ui: &Ui, talk: Conversation) -> El {
             l.min_height = Length::Px(160.0);
         })
         .child(log_parent);
-    let field = w::text_input(ui, "Reply to Remedy")
-        .placeholder("Type a reply, or “skip” / “skip all”");
+    let field = w::text_input(ui, tx("setup-reply-to-remedy"))
+        .placeholder(tx("setup-type-a-reply-or-skip-skip"));
     let f2 = field.clone();
     let input = talk.input.clone();
     let field = field.on_change({
@@ -479,7 +478,7 @@ fn chat_column(ui: &Ui, talk: Conversation) -> El {
         f3.set_value("");
         talk_submit.send_text(text);
     });
-    let send = chrome::primary(ui, "Send", {
+    let send = chrome::primary(ui, tx("composer-send"), {
         let talk = talk.clone();
         let field = field.clone();
         move || {
@@ -515,11 +514,11 @@ fn chat_column(ui: &Ui, talk: Conversation) -> El {
         .child(chrome::actions(
             ui,
             vec![
-                chrome::quiet(ui, "Skip this one", {
+                chrome::quiet(ui, tx("setup-skip-this-one"), {
                     let talk = talk.clone();
                     move || talk.send_text("skip".into())
                 }),
-                chrome::primary(ui, "Looks good — use these", {
+                chrome::primary(ui, tx("setup-looks-good-use-these"), {
                     let talk = talk.clone();
                     move || talk.confirm()
                 }),

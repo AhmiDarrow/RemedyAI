@@ -12,6 +12,7 @@ use remedy_ui::{El, Ui, show};
 
 use super::logic;
 use super::state::Grove;
+use super::tr;
 use super::store::Bookmark;
 
 pub(super) fn stage(ui: &Ui, grove: Grove) -> El {
@@ -25,7 +26,7 @@ pub(super) fn stage(ui: &Ui, grove: Grove) -> El {
             l.basis = Length::Px(0.0);
         })
         .style(crate::tokens::panel_surface(&colors))
-        .semantics(Semantics::new(Role::Region).label("Alongside browser"))
+        .semantics(Semantics::new(Role::Region).label(tr(ui, "grove-stage-region")))
         .child(toolbar(ui, grove.clone()))
         .child(page(ui, grove))
 }
@@ -34,8 +35,8 @@ fn toolbar(ui: &Ui, grove: Grove) -> El {
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
     let line = colors.line.unwrap_or(colors.muted);
-    let field = w::text_input(ui, "Browser address — URL or search")
-        .placeholder("Search or enter URL");
+    let field = w::text_input(ui, tr(ui, "browser-address"))
+        .placeholder(tr(ui, "browser-address-placeholder"));
     let submit = field.clone();
     let g = grove.clone();
     let field = field.on_submit(move || g.go(&submit.value()));
@@ -56,40 +57,33 @@ fn toolbar(ui: &Ui, grove: Grove) -> El {
     });
     let g = grove.clone();
     let f = field.clone();
-    let go = w::button(ui, "Go", move || g.go(&f.value()));
+    let go = w::button(ui, tr(ui, "browser-go"), move || g.go(&f.value()));
     let g = grove.clone();
-    let back = w::button(ui, "Back", move || {
+    let back = w::button(ui, tr(ui, "browser-back"), move || {
         if let Some(model) = crate::browser::live() {
             model.go_back();
-            g.stage_status.set("Back".into());
+            g.stage_status.set(g.say("browser-back", &[]));
         } else {
-            g.stage_status
-                .set("Back is the browser host’s. This rail does not move the page.".into());
+            g.stage_status.set(g.say("grove-stage-back-host", &[]));
         }
     });
     let g = grove.clone();
-    let forward = w::button(ui, "Forward", move || {
+    let forward = w::button(ui, tr(ui, "browser-forward"), move || {
         if let Some(model) = crate::browser::live() {
             model.go_forward();
-            g.stage_status.set("Forward".into());
+            g.stage_status.set(g.say("browser-forward", &[]));
         } else {
-            g.stage_status
-                .set("Forward is the browser host’s. This rail does not move the page.".into());
+            g.stage_status.set(g.say("grove-stage-forward-host", &[]));
         }
     });
     let g = grove.clone();
-    let home = w::button(ui, "Home", move || g.go(logic::BROWSER_HOME))
-        .semantics(Semantics::new(Role::Button).label("Home").action(Action::Click));
+    let home = w::button(ui, tr(ui, "browser-home"), move || g.go(logic::BROWSER_HOME))
+        .semantics(Semantics::new(Role::Button).label(tr(ui, "browser-home")).action(Action::Click));
     let g = grove.clone();
+    let u = ui.clone();
     let shield = w::button(
         ui,
-        move || {
-            if g.shield.get() {
-                "Shield on".to_string()
-            } else {
-                "Shield off".to_string()
-            }
-        },
+        move || tr(&u, if g.shield.get() { "grove-stage-shield-on" } else { "grove-stage-shield-off" }),
         {
             let g = grove.clone();
             move || {
@@ -98,36 +92,33 @@ fn toolbar(ui: &Ui, grove: Grove) -> El {
                 if let Some(model) = crate::browser::live() {
                     model.set_shield(next);
                 }
-                g.stage_status.set(
-                    if next {
-                        "Privacy Shield on — the browser host applies it.".into()
-                    } else {
-                        "Privacy Shield off — the browser host applies it.".into()
-                    },
-                );
+                g.stage_status.set(g.say(
+                    if next { "grove-stage-shield-set-on" } else { "grove-stage-shield-set-off" },
+                    &[],
+                ));
                 g.save();
             }
         },
     );
     let g = grove.clone();
-    let reload = w::button(ui, "Reload", move || {
+    let reload = w::button(ui, tr(ui, "browser-reload"), move || {
         if let Some(model) = crate::browser::live() {
             model.reload();
-            g.stage_status.set("Reload".into());
+            g.stage_status.set(g.say("browser-reload", &[]));
         } else {
-            g.stage_status
-                .set("Reload is the browser host’s. The address stays put.".into());
+            g.stage_status.set(g.say("grove-stage-reload-host", &[]));
         }
     });
     let g = grove.clone();
+    let u = ui.clone();
     let star = w::button(
         ui,
         move || {
             let url = g.stage_url.get();
             if g.bookmarks.get().iter().any(|b| b.url == url) {
-                "Unstar".to_string()
+                tr(&u, "grove-stage-unstar")
             } else {
-                "Star".to_string()
+                tr(&u, "grove-stage-star")
             }
         },
         {
@@ -136,19 +127,14 @@ fn toolbar(ui: &Ui, grove: Grove) -> El {
         },
     );
     let g = grove.clone();
-    let list = w::button(ui, "Bookmarks", move || {
+    let list = w::button(ui, tr(ui, "browser-bookmarks"), move || {
         g.bookmarks_open.update(|v| *v = !*v);
     });
     let g = grove.clone();
+    let u = ui.clone();
     let site = w::button(
         ui,
-        move || {
-            if g.desktop_site.get() {
-                "Desktop site".to_string()
-            } else {
-                "Mobile view".to_string()
-            }
-        },
+        move || tr(&u, if g.desktop_site.get() { "grove-stage-desktop" } else { "grove-stage-mobile" }),
         {
             let g = grove.clone();
             move || {
@@ -157,13 +143,10 @@ fn toolbar(ui: &Ui, grove: Grove) -> El {
                 if let Some(model) = crate::browser::live() {
                     model.set_desktop_site(next);
                 }
-                g.stage_status.set(
-                    if next {
-                        "Desktop site — the browser host applies it.".into()
-                    } else {
-                        "Mobile view — the browser host applies it.".into()
-                    },
-                );
+                g.stage_status.set(g.say(
+                    if next { "grove-stage-desktop-set" } else { "grove-stage-mobile-set" },
+                    &[],
+                ));
                 g.save();
             }
         },
@@ -214,7 +197,7 @@ fn bookmarks(ui: &Ui, grove: Grove) -> El {
             let g = grove.clone();
             let empty = show(&ui, move || g.bookmarks.get().is_empty(), {
                 let ui = ui.clone();
-                move || w::text(&ui, "No bookmarks yet. Star a page to save it here.").variant("muted")
+                move || w::text(&ui, tr(&ui, "browser-bookmarks-empty")).variant("muted")
             })
             .el();
             w::for_each(&col, grove.bookmarks, |b: &Bookmark| b.url.clone(), {
@@ -231,7 +214,7 @@ fn bookmarks(ui: &Ui, grove: Grove) -> El {
                         .align(Align::Center)
                         .gap(crate::tokens::space() * 2.0)
                         .child(w::button(&ui, title, move || g_open.open_bookmark(&url_open)))
-                        .child(w::button(&ui, "Remove", move || g_drop.remove_bookmark(&url_drop)))
+                        .child(w::button(&ui, tr(&ui, "grove-remove"), move || g_drop.remove_bookmark(&url_drop)))
                 }
             });
             col.child(empty)
@@ -269,17 +252,13 @@ fn page(ui: &Ui, grove: Grove) -> El {
             l.min_height = Length::Px(0.0);
             l.width = Length::Percent(1.0);
         })
-        .child(w::text(ui, "Alongside").variant("strong"))
+        .child(w::text(ui, tr(ui, "grove-alongside")).variant("strong"))
         .child(w::text(ui, "").text({
             let g = grove.clone();
             move || g.stage_url.get()
         }))
         .child(
-            w::text(
-                ui,
-                "The page itself is the computer-use browser. This rail drives that host: address, home, shield, bookmarks, and desktop or mobile.",
-            )
-            .variant("muted"),
+            w::text(ui, tr(ui, "grove-stage-note")).variant("muted"),
         )
         .child(w::text(ui, "").variant("muted").text(move || g.stage_status.get()))
 }

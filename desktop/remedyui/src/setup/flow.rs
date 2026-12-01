@@ -33,6 +33,7 @@ use crate::fonts::{self, Fonts};
 use crate::grove::Grove;
 use crate::runtime::{self, Client};
 use crate::studio::Studio;
+use crate::settings::bits::{tx};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Surface {
@@ -117,7 +118,7 @@ impl Gate {
 
     fn start_boot(&self) {
         let Ok(waker) = remedy_ui::reactive::waker() else {
-            self.error.set(model::SPLASH_TIMEOUT.into());
+            self.error.set(tx(model::SPLASH_TIMEOUT));
             self.surface.set(Surface::Error);
             return;
         };
@@ -148,7 +149,7 @@ impl Gate {
                             return;
                         }
                         splash.set("error".into());
-                        error.set(model::SPLASH_FAILED.into());
+                        error.set(tx(model::SPLASH_FAILED));
                         surface.set(Surface::Error);
                     });
                     return;
@@ -196,7 +197,7 @@ impl Gate {
                             return;
                         }
                         splash.set("error".into());
-                        error.set(model::SPLASH_TIMEOUT.into());
+                        error.set(tx(model::SPLASH_TIMEOUT));
                         surface.set(Surface::Error);
                     });
                     return;
@@ -221,7 +222,7 @@ impl Gate {
                     splash.set("ready".into());
                     match settings {
                         Err(_) => {
-                            error.set(model::SETTINGS_UNREACHABLE.into());
+                            error.set(tx(model::SETTINGS_UNREACHABLE));
                             surface.set(Surface::Error);
                         }
                         Ok(v) => {
@@ -240,7 +241,7 @@ impl Gate {
                 });
             });
         if spawned.is_err() {
-            self.error.set(model::SPLASH_TIMEOUT.into());
+            self.error.set(tx(model::SPLASH_TIMEOUT));
             self.surface.set(Surface::Error);
         }
     }
@@ -587,6 +588,7 @@ fn open_path(path: &Path) {
 
 /// Live window. Tests call [`crate::app`] with spawn disabled and land on Grove.
 pub fn host(ui: &Ui, studio: Studio, grove: Grove, app: App, client: Client) -> El {
+    crate::settings::bits::bind_ui(ui);
     fonts::prepare_theme(ui, &Fonts::load());
     if runtime::spawn_disabled() {
         return crate::grove::root(ui, grove, Some(app), None);
@@ -695,7 +697,7 @@ fn setup_screen(ui: &Ui, gate: Gate) -> El {
                 move || {
                     chrome::center(
                         &ui_load,
-                        w::text(&ui_load, "Loading setup…").variant("muted"),
+                        w::text(&ui_load, tx("setup-loading-setup")).variant("muted"),
                         420.0,
                     )
                 },
@@ -806,16 +808,16 @@ fn error_view(ui: &Ui, gate: Gate) -> El {
     let colors = ui.theme().colors.clone();
     let unit = ui.theme().spacing.unit;
     let message = gate.error.clone();
-    let retry = chrome::primary(ui, "Retry", {
+    let retry = chrome::primary(ui, tx("setup-retry"), {
         let gate = gate.clone();
         move || gate.retry()
     });
-    let setup = chrome::quiet(ui, "Open setup", {
+    let setup = chrome::quiet(ui, tx("setup-open-setup"), {
         let gate = gate.clone();
         move || gate.open_setup()
     });
-    let folder = chrome::quiet(ui, "Open data folder", move || open_data_folder());
-    let help = chrome::quiet(ui, "Troubleshooting help", {
+    let folder = chrome::quiet(ui, tx("setup-open-data-folder"), move || open_data_folder());
+    let help = chrome::quiet(ui, tx("setup-troubleshooting-help"), {
         let error = gate.error.clone();
         move || open_troubleshooting(error.clone())
     });
@@ -835,7 +837,7 @@ fn error_view(ui: &Ui, gate: Gate) -> El {
                 .text(move || {
                     let msg = message.get();
                     if msg.trim().is_empty() {
-                        "Server connection failed".into()
+                        tx("setup-server-connection-failed").into()
                     } else {
                         msg
                     }
@@ -846,7 +848,7 @@ fn error_view(ui: &Ui, gate: Gate) -> El {
         .child(
             w::text(
                 ui,
-                "The Remedy server could not start or respond. On a fresh install, try Retry (starts the local API), then complete setup.",
+                tx("setup-the-remedy-server-could-not-start"),
             )
             .variant("muted")
             .layout(|l| l.max_width = Length::Px(440.0)),

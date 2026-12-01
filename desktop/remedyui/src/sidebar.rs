@@ -370,7 +370,7 @@ fn selection_bar(ui: &Ui, studio: Studio) -> El {
                 w::text(&u, "")
                     .text({
                         let st = st.clone();
-                        move || format!("{} selected", st.selected_ids.get().len())
+                        move || crate::tr("sidebar-selected-count", &[("count", st.selected_ids.get().len().into())])
                     })
                     .nowrap()
                     .style(tokens::typo(tokens::META).weight(600.0)),
@@ -845,7 +845,7 @@ fn project_base(ui: &Ui, studio: &Studio, path: &Option<String>) -> String {
             let label = crate::studio::project_label(path.as_deref());
             // The runtime checked the folder when it listed the sessions.
             let gone = studio.sessions.get().iter().any(|s| s.project_missing && s.project_path.as_deref() == Some(p));
-            if gone { format!("{label} (folder missing)") } else { label }
+            if gone { crate::tr("sidebar-folder-missing", &[("label", label.into())]) } else { label }
         }
     }
 }
@@ -1181,7 +1181,7 @@ fn session_row(ui: &Ui, studio: &Studio, session: &Session) -> El {
 
 fn select_checkbox(ui: &Ui, studio: &Studio, id: &str, title: &str) -> El {
     let colors = ui.theme().colors.clone();
-    let label = format!("Select {title}");
+    let label = crate::tr("sidebar-select-session", &[("title", title.into())]);
     let skip = std::rc::Rc::new(std::cell::Cell::new(false));
     ui.el("button")
         .layout(|l| {
@@ -1303,11 +1303,8 @@ fn rename_field(ui: &Ui, studio: &Studio, id: &str, seed: &str) -> El {
 
 fn session_sub(ui: &Ui, studio: &Studio, id: &str, count: u32, age: Option<String>) -> El {
     let line = match age {
-        Some(a) => format!(
-            "{a}  ·  {count} {}",
-            if count == 1 { "msg" } else { "msgs" }
-        ),
-        None => format!("{count} {}", if count == 1 { "msg" } else { "msgs" }),
+        Some(a) => format!("{a}  ·  {}", crate::tr("chat-msg-count", &[("count", count.into())])),
+        None => crate::tr("chat-msg-count", &[("count", count.into())]),
     };
     let st = studio.clone();
     let sid = id.to_string();

@@ -9,6 +9,7 @@ use super::bits;
 use super::form;
 use super::logic::{self, Knob};
 use super::state::{self, Settings};
+use crate::settings::bits::{tx, txf, tx_or};
 
 pub fn sections(ui: &Ui, s: Settings) -> El {
     form::stack(ui)
@@ -89,28 +90,28 @@ fn provider(ui: &Ui, s: Settings) -> El {
             },
             move |ui| model_select(ui, s),
         );
-        let custom = bits::field(ui, "Custom endpoint name", s.custom_name, "LM Studio");
+        let custom = bits::field(ui, tx("settings-custom-endpoint-name"), s.custom_name, "LM Studio");
         let custom = bits::visible_when(custom, move || s.provider.get() == logic::CUSTOM_PROVIDER);
         let xai = xai_block(ui, s);
         let xai = bits::visible_when(xai, move || form_has_oauth(s));
-        let base = bits::field(ui, "Base URL", s.base_url, "https://api.example/v1");
+        let base = bits::field(ui, tx("settings-base-url"), s.base_url, "https://api.example/v1");
         let base = bits::visible_when(base, move || form_shows_base_url(s));
         let base_hint = form::hint(
             ui,
-            "The catalog fills this with this provider's default when you switch, unless you've typed your own.",
+            tx("settings-the-catalog-fills-this-with-this"),
         );
         let base_hint = bits::visible_when(base_hint, move || form_shows_base_url(s));
-        let check_ollama = form::action(ui, "Check Ollama", "quiet", move || {
-            bits::ask(s, "GET", "providers/ollama/detect", None, "Ollama check finished.");
+        let check_ollama = form::action(ui, tx("settings-check-ollama"), "quiet", move || {
+            bits::ask(s, "GET", "providers/ollama/detect", None, tx("settings-ollama-check-finished"));
         });
         let check_ollama = bits::visible_when(check_ollama, move || s.provider.get() == "ollama");
-        let save_custom = form::action(ui, "Save custom endpoint", "quiet", move || {
+        let save_custom = form::action(ui, tx("settings-save-custom-endpoint"), "quiet", move || {
             bits::ask(
                 s,
                 "POST",
                 "providers/custom",
                 Some(json!({ "name": s.custom_name.get(), "base_url": s.base_url.get() })),
-                "Custom endpoint saved. The API key still goes with Save.",
+                tx("settings-custom-endpoint-saved-the-api-key"),
             );
         });
         let save_custom = bits::visible_when(save_custom, move || {
@@ -119,7 +120,7 @@ fn provider(ui: &Ui, s: Settings) -> El {
         let sleev_warn = form::notice(
             ui,
             "warn",
-            "Gateway host is not on this computer. Save stays blocked until you allow a remote gateway or use a loopback address.",
+            tx("settings-gateway-host-is-not-on-this"),
         );
         let sleev_warn = bits::visible_when(sleev_warn, move || logic::sleev_remote_blocked(&s.sleev_url.get(), s.sleev_allow_remote.get()));
         form::stack(ui)
@@ -128,52 +129,52 @@ fn provider(ui: &Ui, s: Settings) -> El {
             .child(base)
             .child(base_hint)
             .child(models)
-            .child(bits::field(ui, "Model", s.model, "Model id"))
+            .child(bits::field(ui, tx("status-model"), s.model, tx("settings-model-id")))
             .child(w::text(ui, move || s.discovery.get()).variant("small"))
-            .child(form::label(ui, "API key"))
-            .child(form::secret_line(ui, "API key"))
+            .child(form::label(ui, tx("settings-api-key")))
+            .child(form::secret_line(ui, tx("settings-api-key")))
             .child(form::hint(ui, move || -> String {
                 if form_has_oauth(s) {
                     if s.api_key_set.get() {
-                        "A key is saved. Leave the field blank to keep it, or sign in with xAI.".into()
+                        tx("settings-a-key-is-saved-leave-the").into()
                     } else {
-                        "Sign in with xAI, or enter an API key.".into()
+                        tx("settings-sign-in-with-xai-or-enter").into()
                     }
                 } else if s.api_key_set.get() {
-                    "A key is saved. Leave the field blank to keep it.".into()
+                    tx("settings-a-key-is-saved-leave-the-2").into()
                 } else {
-                    "No key saved yet.".into()
+                    tx("settings-no-key-saved-yet").into()
                 }
             }))
             .child(xai)
-            .child(form::action(ui, "Test connection", "quiet", move || {
+            .child(form::action(ui, tx("settings-test-connection"), "quiet", move || {
                 bits::ask(
                     s,
                     "POST",
                     "providers/probe",
                     Some(json!({ "provider": s.provider.get(), "base_url": s.base_url.get() })),
-                    "Connection looks good.",
+                    tx("settings-connection-looks-good"),
                 );
             }))
             .child(check_ollama)
             .child(save_custom)
             .child(form::flow(
                 ui,
-                "Token savings",
-                "Optional local compression gateway",
+                tx("settings-token-savings"),
+                tx("settings-optional-local-compression-gateway"),
                 false,
                 move |ui| {
                     form::stack(ui)
-                        .child(form::toggle(ui, "Use Sleev", "Route chat through a local Sleev gateway.", s.sleev_enabled))
-                        .child(bits::field(ui, "Sleev gateway URL", s.sleev_url, "http://127.0.0.1:17321"))
+                        .child(form::toggle(ui, tx("settings-use-sleev"), tx("settings-route-chat-through-a-local-sleev"), s.sleev_enabled))
+                        .child(bits::field(ui, tx("settings-sleev-gateway-url"), s.sleev_url, "http://127.0.0.1:17321"))
                         .child(form::toggle(
                             ui,
-                            "Allow a remote gateway",
-                            "Required when the URL is not loopback. Save is refused until this is on.",
+                            tx("settings-allow-a-remote-gateway"),
+                            tx("settings-required-when-the-url-is-not"),
                             s.sleev_allow_remote,
                         ))
                         .child(sleev_warn.clone())
-                        .child(form::action(ui, "Sleev docs", "quiet", || bits::open_http("https://sleev.ai/docs/quickstart")))
+                        .child(form::action(ui, tx("settings-sleev-docs"), "quiet", || bits::open_http("https://sleev.ai/docs/quickstart")))
                 },
             ))
     })
@@ -182,19 +183,19 @@ fn provider(ui: &Ui, s: Settings) -> El {
 fn provider_select(ui: &Ui, s: Settings) -> El {
     let catalog = s.catalog.get();
     if catalog.is_empty() {
-        return form::hint(ui, "Loading providers…");
+        return form::hint(ui, tx("settings-loading-providers"));
     }
     let pairs: Vec<(String, String)> = catalog.into_iter().map(|p| (p.id, p.name)).collect();
-    bits::picker(ui, "Provider", &pairs, s.provider)
+    bits::picker(ui, tx("usage-col-provider"), &pairs, s.provider)
 }
 
 fn model_select(ui: &Ui, s: Settings) -> El {
     let models = s.models.get();
     if models.is_empty() {
-        return form::hint(ui, "No discovered models yet. Type an id below.");
+        return form::hint(ui, tx("settings-no-discovered-models-yet-type-an"));
     }
     let pairs: Vec<(String, String)> = models.into_iter().map(|m| (m.clone(), m)).collect();
-    bits::picker(ui, "Discovered models", &pairs, s.model)
+    bits::picker(ui, tx("settings-discovered-models"), &pairs, s.model)
 }
 
 fn xai_block(ui: &Ui, s: Settings) -> El {
@@ -206,26 +207,26 @@ fn xai_block(ui: &Ui, s: Settings) -> El {
         let connected = x.get("connected").and_then(|v| v.as_bool()).unwrap_or(false);
         let method = bits::str_of(&x, "auth_method");
         if connected {
-            format!("xAI connected ({method}).")
+            txf("settings-xai-connected", &[("method", method.to_string().into())])
         } else if method.is_empty() {
-            "xAI is not connected.".into()
+            tx("settings-xai-is-not-connected").into()
         } else {
-            format!("xAI status: {method}.")
+            txf("settings-xai-status", &[("method", method.to_string().into())])
         }
     })
     .variant("small");
     let shown = w::text(ui, move || {
         let c = code.get();
-        if c.is_empty() { String::new() } else { format!("Code {c}") }
+        if c.is_empty() { String::new() } else { txf("settings-code", &[("c", c.to_string().into())]) }
     })
     .variant("strong");
     form::stack(ui)
-        .child(form::label(ui, "xAI sign-in"))
+        .child(form::label(ui, tx("settings-xai-sign-in")))
         .child(line)
         .child(shown)
-        .child(form::action(ui, "Sign in with xAI", "primary", move || {
+        .child(form::action(ui, tx("settings-sign-in-with-xai"), "primary", move || {
             if s.preview {
-                s.banner.set("Not available in this preview.".into());
+                s.banner.set(tx("settings-not-available-in-this-preview").into());
                 return;
             }
             super::http::request(s, "POST", "auth/xai/login".into(), Some(json!({})), move |out| match out {
@@ -239,20 +240,20 @@ fn xai_block(ui: &Ui, s: Settings) -> El {
                     if !link.is_empty() {
                         bits::open_in_browser_rail(&link);
                     }
-                    s.banner.set("Enter the code in the browser, then check status.".into());
+                    s.banner.set(tx("settings-enter-the-code-in-the-browser").into());
                 }
                 Err(e) => s.banner.set(e),
             });
         }))
-        .child(form::action(ui, "Check sign-in", "quiet", move || {
+        .child(form::action(ui, tx("settings-check-sign-in"), "quiet", move || {
             let id = session.get();
             if id.is_empty() {
-                bits::ask(s, "GET", "auth/xai", None, "xAI status refreshed.");
+                bits::ask(s, "GET", "auth/xai", None, tx("settings-xai-status-refreshed"));
                 return;
             }
             let path = format!("auth/xai/login/status?session_id={id}");
             if s.preview {
-                s.banner.set("Not available in this preview.".into());
+                s.banner.set(tx("settings-not-available-in-this-preview").into());
                 return;
             }
             super::http::request(s, "GET", path, None, move |out| match out {
@@ -261,29 +262,29 @@ fn xai_block(ui: &Ui, s: Settings) -> El {
                         s.xai.set(c.clone());
                     }
                     let status = v.get("session").map(|sess| bits::str_of(sess, "status")).unwrap_or_default();
-                    s.banner.set(if status.is_empty() { "Sign-in status updated.".into() } else { format!("Sign-in {status}.") });
+                    s.banner.set(if status.is_empty() { tx("settings-sign-in-status-updated").into() } else { txf("settings-sign-in", &[("status", status.to_string().into())]) });
                 }
                 Err(e) => s.banner.set(e),
             });
         }))
-        .child(form::action(ui, "Open verification page", "quiet", move || {
+        .child(form::action(ui, tx("settings-open-verification-page"), "quiet", move || {
             let link = url.get();
             if link.is_empty() {
-                s.banner.set("Start sign-in first.".into());
+                s.banner.set(tx("settings-start-sign-in-first").into());
             } else {
                 bits::open_in_browser_rail(&link);
             }
         }))
-        .child(form::action(ui, "Save API key to xAI", "quiet", move || {
+        .child(form::action(ui, tx("settings-save-api-key-to-xai"), "quiet", move || {
             let key = super::state::take_api_key();
             if key.is_empty() {
-                s.banner.set("Enter an API key first. If this failed after a previous try, type it again.".into());
+                s.banner.set(tx("settings-enter-an-api-key-first-if").into());
                 return;
             }
-            bits::ask(s, "POST", "auth/xai/apikey", Some(json!({ "api_key": key })), "xAI API key saved.");
+            bits::ask(s, "POST", "auth/xai/apikey", Some(json!({ "api_key": key })), tx("settings-xai-api-key-saved"));
         }))
-        .child(form::action(ui, "Sign out of xAI", "danger", move || {
-            bits::ask(s, "DELETE", "auth/xai", None, "Signed out of xAI.");
+        .child(form::action(ui, tx("settings-sign-out-of-xai"), "danger", move || {
+            bits::ask(s, "DELETE", "auth/xai", None, tx("settings-signed-out-of-xai"));
         }))
 }
 
@@ -292,8 +293,8 @@ fn catalog(ui: &Ui, s: Settings) -> El {
     form::block(ui, s, "provider-catalog", move |ui, s| {
         form::flow(
                 ui,
-                "Provider visibility",
-                "Choose which providers and models appear in the picker.",
+                tx("settings-provider-visibility"),
+                tx("settings-choose-which-providers-and-models-appear"),
                 false,
                 move |ui| {
                     let list = bits::rebuild_on(ui, move || {
@@ -301,8 +302,8 @@ fn catalog(ui: &Ui, s: Settings) -> El {
                         let _ = query.get();
                     }, move |ui| catalog_rows(ui, s, &query.get()));
                     form::stack(ui)
-                        .child(form::hint(ui, "Demo stays visible. Disabled providers keep their saved keys. Leave a model list blank to allow every model."))
-                        .child(form::bound_line(ui, "Search providers", query, "Search providers"))
+                        .child(form::hint(ui, tx("settings-demo-stays-visible-disabled-providers-keep")))
+                        .child(form::bound_line(ui, tx("settings-search-providers"), query, tx("settings-search-providers")))
                         .child(list)
                 },
             )
@@ -350,8 +351,8 @@ fn catalog_rows(ui: &Ui, s: Settings, query: &str) -> El {
             set_model_allow(s, &id_allow, &text);
         });
         let row = form::stack(ui)
-            .child(form::toggle(ui, &p.name, if id == "demo" { "Demo is always available." } else { "Blank model list allows every model." }, on))
-            .child(form::bound_line(ui, format!("Models for {id}"), allow, "Blank = all models"));
+            .child(form::toggle(ui, &p.name, if id == "demo" { tx("settings-demo-is-always-available") } else { tx("settings-blank-model-list-allows-every-model") }, on))
+            .child(form::bound_line(ui, txf("settings-models-for", &[("id", id.to_string().into())]), allow, tx("settings-blank-all-models")));
         col = col.child(row);
     }
     col
@@ -428,14 +429,14 @@ fn rmb(ui: &Ui, s: Settings) -> El {
         );
         let pick = w::wrap(ui)
             .gap(form::gap(ui))
-            .child(form::action(ui, "Browse for a GGUF…", "primary", move || browse_gguf(s)))
-            .child(form::action(ui, "Open models folder", "quiet", move || open_models_folder(s)));
+            .child(form::action(ui, tx("settings-browse-for-a-gguf"), "primary", move || browse_gguf(s)))
+            .child(form::action(ui, tx("settings-open-models-folder"), "quiet", move || open_models_folder(s)));
         let path_row = form::stack(ui)
-            .child(bits::field(ui, "Or paste a GGUF path", s.rmb_path, "C:\\models\\remedy.gguf"))
-            .child(form::action(ui, "Use this path", "quiet", move || {
+            .child(bits::field(ui, tx("settings-or-paste-a-gguf-path"), s.rmb_path, "C:\\models\\remedy.gguf"))
+            .child(form::action(ui, tx("settings-use-this-path"), "quiet", move || {
                 let path = s.rmb_path.get();
                 if path.trim().is_empty() {
-                    s.banner.set("Paste the full path to a .gguf file first.".into());
+                    s.banner.set(tx("settings-paste-the-full-path-to-a").into());
                     return;
                 }
                 patch_rmb(s, json!({ "model_path": path }));
@@ -453,19 +454,19 @@ fn rmb(ui: &Ui, s: Settings) -> El {
         let host_actions = host_actions
             .child({
                 let u = ui.clone();
-                form::action(ui, "Start host", "quiet", move || {
-                    rmb_call(s, "rmb/start", json!({}), "Local host started.");
+                form::action(ui, tx("settings-start-host"), "quiet", move || {
+                    rmb_call(s, "rmb/start", json!({}), tx("settings-local-host-started"));
                     // Start answers when the model is loaded; show the loading meanwhile.
                     let _ = u.after(std::time::Duration::from_millis(800), move || refresh_rmb_status(s));
                 })
             })
-            .child(form::action(ui, "Stop host", "danger", move || rmb_call(s, "rmb/stop", json!({}), "Local host stopping.")))
-            .child(form::action(ui, "Use for chat", "primary", move || {
-                rmb_call(s, "rmb/use", json!({}), "Chat now uses the local model.");
+            .child(form::action(ui, tx("settings-stop-host"), "danger", move || rmb_call(s, "rmb/stop", json!({}), tx("settings-local-host-stopping"))))
+            .child(form::action(ui, tx("settings-use-for-chat"), "primary", move || {
+                rmb_call(s, "rmb/use", json!({}), tx("settings-chat-now-uses-the-local-model"));
             }))
-            .child(form::action(ui, "Refresh list", "quiet", move || {
+            .child(form::action(ui, tx("settings-refresh-list"), "quiet", move || {
                 if s.preview {
-                    s.banner.set("Not available in this preview.".into());
+                    s.banner.set(tx("settings-not-available-in-this-preview").into());
                     return;
                 }
                 s.refresh_rmb();
@@ -478,11 +479,11 @@ fn rmb(ui: &Ui, s: Settings) -> El {
             .child(catalog)
             .child(host_actions)
             .child(form::flow(
-                ui, "Install or download a model", "Install llama.cpp, choose a GGUF, or find one on Hugging Face.",
+                ui, tx("settings-install-or-download-a-model"), tx("settings-install-llama-cpp-choose-a-gguf"),
                 true, move |ui| rmb_downloads(ui, s),
             ))
             .child(form::flow(
-                ui, "Engine tuning", "Adjust the profile, thinking, context, and GPU layers.",
+                ui, tx("settings-engine-tuning"), tx("settings-adjust-the-profile-thinking-context-and"),
                 true, move |ui| rmb_engine(ui, s),
             ))
     })
@@ -506,33 +507,33 @@ fn rmb_downloads(ui: &Ui, s: Settings) -> El {
     let feedback = form::hint(ui, move || s.banner.get());
     form::stack(ui)
         .child(bits::visible_when(feedback, move || !s.banner.get().trim().is_empty()))
-        .child(form::label(ui, "Runtime"))
-        .child(form::action(ui, "Install llama.cpp (CPU)", "quiet", move || {
-            bits::ask(s, "POST", "vision/reinstall-runtime", Some(json!({ "prefer_cuda": false })), "llama.cpp download started.");
+        .child(form::label(ui, tx("settings-runtime")))
+        .child(form::action(ui, tx("settings-install-llama-cpp-cpu"), "quiet", move || {
+            bits::ask(s, "POST", "vision/reinstall-runtime", Some(json!({ "prefer_cuda": false })), tx("settings-llama-cpp-download-started"));
         }))
-        .child(form::action(ui, "Install llama.cpp (GPU)", "quiet", move || {
-            bits::ask(s, "POST", "vision/reinstall-runtime", Some(json!({ "prefer_cuda": true })), "llama.cpp download started.");
+        .child(form::action(ui, tx("settings-install-llama-cpp-gpu"), "quiet", move || {
+            bits::ask(s, "POST", "vision/reinstall-runtime", Some(json!({ "prefer_cuda": true })), tx("settings-llama-cpp-download-started"));
         }))
-        .child(form::label(ui, "Hugging Face"))
-        .child(form::action(ui, "Browse Hugging Face GGUFs", "quiet", || {
+        .child(form::label(ui, tx("settings-hugging-face")))
+        .child(form::action(ui, tx("settings-browse-hugging-face-ggufs"), "quiet", || {
             bits::open_http("https://huggingface.co/models?library=gguf");
         }))
-        .child(form::action(ui, "Open Qwen3.5 2B model page", "quiet", || {
+        .child(form::action(ui, tx("settings-open-qwen3-5-2b-model-page"), "quiet", || {
             bits::open_http("https://huggingface.co/unsloth/Qwen3.5-2B-GGUF");
         }))
         .child({
             let u = ui.clone();
-            form::action(ui, "Download Qwen3.5 2B (Q6_K)", "quiet", move || {
+            form::action(ui, tx("settings-download-qwen3-5-2b-q6-k"), "quiet", move || {
                 start_pull(&u, s, json!({
                     "repo": "unsloth/Qwen3.5-2B-GGUF", "filename": "Qwen3.5-2B-Q6_K.gguf",
                 }));
             })
         })
-        .child(bits::field(ui, "Hugging Face search", s.hf_query, "repo, model name, or file link"))
-        .child(form::action(ui, "Search", "quiet", move || {
+        .child(bits::field(ui, tx("settings-hugging-face-search"), s.hf_query, tx("settings-repo-model-name-or-file-link")))
+        .child(form::action(ui, tx("settings-search"), "quiet", move || {
             let query = s.hf_query.get();
             if s.preview {
-                s.banner.set("Not available in this preview.".into());
+                s.banner.set(tx("settings-not-available-in-this-preview").into());
                 return;
             }
             super::http::request(s, "POST", "rmb/hf/search".into(), Some(json!({ "query": query })), move |out| match out {
@@ -544,15 +545,15 @@ fn rmb_downloads(ui: &Ui, s: Settings) -> El {
         .child(hf_files)
         .child({
             let u = ui.clone();
-            form::action(ui, "Download selected GGUF", "primary", move || pull_selected_hf(&u, s))
+            form::action(ui, tx("settings-download-selected-gguf"), "primary", move || pull_selected_hf(&u, s))
         })
         .child(bits::visible_when(
             w::text(ui, move || s.hf_progress.get()).variant("small"),
             move || !s.hf_progress.get().is_empty(),
         ))
         .child(bits::visible_when(
-            form::action(ui, "Cancel download", "danger", move || {
-                bits::ask(s, "POST", "rmb/hf/cancel", Some(json!({})), "Download cancelled.");
+            form::action(ui, tx("settings-cancel-download"), "danger", move || {
+                bits::ask(s, "POST", "rmb/hf/cancel", Some(json!({})), tx("settings-download-cancelled"));
             }),
             move || s.hf_polling.get(),
         ))
@@ -561,15 +562,15 @@ fn rmb_downloads(ui: &Ui, s: Settings) -> El {
 /// Starts a Hugging Face pull and follows it until it ends.
 fn start_pull(ui: &Ui, s: Settings, body: Value) {
     if s.preview {
-        s.banner.set("Not available in this preview.".into());
+        s.banner.set(tx("settings-not-available-in-this-preview").into());
         return;
     }
     let u = ui.clone();
     super::http::request(s, "POST", "rmb/hf/pull".into(), Some(body), move |out| {
         let ok = out.is_ok();
-        s.report(out, "Download started.");
+        s.report(out, tx("settings-download-started"));
         if ok {
-            s.hf_progress.set("Starting download…".into());
+            s.hf_progress.set(tx("settings-starting-download").into());
         }
     });
     // The poll starts at once instead of after the POST answers; a refused pull
@@ -600,7 +601,7 @@ fn hf_tick(ui: Ui, s: Settings, chain: u64) {
                 Ok(v) => v.get("progress").cloned().unwrap_or(Value::Null),
                 Err(e) => {
                     s.hf_polling.set(false);
-                    s.hf_progress.set(format!("Download status unavailable: {e}"));
+                    s.hf_progress.set(txf("settings-download-status-unavailable", &[("e", e.to_string().into())]));
                     return;
                 }
             };
@@ -619,12 +620,12 @@ fn hf_tick(ui: Ui, s: Settings, chain: u64) {
 
 fn browse_gguf(s: Settings) {
     let Some(app) = super::prefs::host() else {
-        s.banner.set("File picker is not available in this preview.".into());
+        s.banner.set(tx("settings-file-picker-is-not-available-in").into());
         return;
     };
     let mut dialog = remedy_ui::host::FileDialog::default();
-    dialog.title = "Choose a GGUF model".into();
-    dialog.filters = vec![("GGUF model".into(), vec!["gguf".into()])];
+    dialog.title = tx("settings-choose-a-gguf-model").into();
+    dialog.filters = vec![(tx("settings-gguf-model").into(), vec!["gguf".into()])];
     let current = bits::str_of(&s.rmb.get(), "model_path");
     dialog.directory = std::path::Path::new(&current).parent().filter(|p| p.is_dir()).map(|p| p.to_path_buf());
     app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| {
@@ -640,7 +641,7 @@ fn open_models_folder(s: Settings) {
     let dir = crate::runtime::remedy_home().join("rmb").join("models");
     let _ = std::fs::create_dir_all(&dir);
     if !crate::prefs::reveal(&dir) {
-        s.banner.set(format!("Models folder: {}", dir.display()));
+        s.banner.set(txf("settings-models-folder", &[("v0", dir.display().to_string().into())]));
     }
 }
 
@@ -675,12 +676,12 @@ fn refresh_rmb_status(s: Settings) {
 }
 
 /// Posts to the local host, then reloads its status so the section shows the result.
-fn rmb_call(s: Settings, path: &str, body: Value, ok: &str) {
+fn rmb_call(s: Settings, path: &str, body: Value, ok: impl AsRef<str>) {
     if s.preview {
-        s.banner.set("Not available in this preview.".into());
+        s.banner.set(tx("settings-not-available-in-this-preview").into());
         return;
     }
-    let ok = ok.to_string();
+    let ok = ok.as_ref().to_string();
     super::http::request(s, "POST", path.to_string(), Some(body), move |out| {
         s.report(out, &ok);
         s.refresh_rmb();
@@ -705,15 +706,15 @@ fn rmb_engine(ui: &Ui, s: Settings) -> El {
         last_server = now;
     });
     let mut col = form::stack(ui)
-        .child(form::hint(ui, "Change what you need, then Apply once. Only changed settings are sent; the host restarts if it must."))
+        .child(form::hint(ui, tx("settings-change-what-you-need-then-apply")))
         .child(bits::choice(
             ui,
-            "Profile",
-            &[("autofit", "Autofit"), ("agent", "Agent"), ("turbo", "Turbo"), ("quality", "Quality")],
+            tx("settings-profile"),
+            &[("autofit", tx("settings-autofit")), ("agent", tx("settings-agent")), ("turbo", tx("settings-turbo")), ("quality", tx("settings-quality"))],
             profile,
         ))
-        .child(bits::choice(ui, "Thinking", &[("on", "On"), ("off", "Off")], thinking))
-        .child(form::label(ui, "Engine"));
+        .child(bits::choice(ui, tx("work-thinking"), &[("on", tx("settings-on")), ("off", tx("settings-off"))], thinking))
+        .child(form::label(ui, tx("settings-engine")));
     let mut reads: Vec<KnobRead> = Vec::new();
     for knob in logic::RMB_KNOBS {
         let (el, read) = knob_row(ui, s, *knob);
@@ -737,12 +738,12 @@ fn rmb_engine(ui: &Ui, s: Settings) -> El {
             }
         }
         if patch.as_object().map_or(true, |m| m.is_empty()) {
-            s.banner.set("Nothing changed.".into());
+            s.banner.set(tx("settings-nothing-changed").into());
             return;
         }
         patch_rmb(s, patch);
     };
-    col.child(form::action(ui, "Apply engine settings", "primary", apply))
+    col.child(form::action(ui, tx("settings-apply-engine-settings"), "primary", apply))
 }
 
 fn catalog_select(ui: &Ui, s: Settings) -> El {
@@ -772,11 +773,11 @@ fn catalog_select(ui: &Ui, s: Settings) -> El {
         return form::stack(ui);
     }
     form::stack(ui)
-        .child(bits::picker(ui, "Catalog shortcut", &pairs, selected))
-        .child(form::action(ui, "Use catalog model", "primary", move || {
+        .child(bits::picker(ui, tx("settings-catalog-shortcut"), &pairs, selected))
+        .child(form::action(ui, tx("settings-use-catalog-model"), "primary", move || {
             let id = selected.get();
             if id.trim().is_empty() {
-                s.banner.set("Pick a catalog model first.".into());
+                s.banner.set(tx("settings-pick-a-catalog-model-first").into());
                 return;
             }
             patch_rmb(s, logic::rmb_catalog_patch(&id));
@@ -797,11 +798,11 @@ fn hf_repo_select(ui: &Ui, s: Settings) -> El {
         .filter(|(id, _)| !id.is_empty())
         .collect();
     if pairs.is_empty() {
-        return w::text(ui, "No matching repos.").variant("small");
+        return w::text(ui, tx("settings-no-matching-repos")).variant("small");
     }
     form::stack(ui)
-        .child(bits::picker(ui, "Hugging Face repo", &pairs, s.hf_repo))
-        .child(form::action(ui, "List files", "quiet", move || list_hf_files(s, s.hf_repo.get())))
+        .child(bits::picker(ui, tx("settings-hugging-face-repo"), &pairs, s.hf_repo))
+        .child(form::action(ui, tx("settings-list-files"), "quiet", move || list_hf_files(s, s.hf_repo.get())))
 }
 
 fn hf_file_select(ui: &Ui, s: Settings) -> El {
@@ -820,7 +821,7 @@ fn hf_file_select(ui: &Ui, s: Settings) -> El {
     if pairs.is_empty() {
         return form::stack(ui);
     }
-    form::stack(ui).child(bits::picker(ui, "GGUF file", &pairs, s.hf_file))
+    form::stack(ui).child(bits::picker(ui, tx("settings-gguf-file"), &pairs, s.hf_file))
 }
 
 fn apply_hf_search(s: Settings, v: Value) {
@@ -841,7 +842,7 @@ fn apply_hf_search(s: Settings, v: Value) {
         if let Some(f) = logic::recommended_hf_file(&files) {
             s.hf_file.set(logic::hf_file_path(&f));
         }
-        s.report(Ok(v), "Search finished.");
+        s.report(Ok(v), tx("settings-search-finished"));
         return;
     }
     if repo_rows.len() == 1 {
@@ -851,20 +852,20 @@ fn apply_hf_search(s: Settings, v: Value) {
         return;
     }
     if repo_rows.is_empty() {
-        let msg = v.get("error").and_then(|e| e.as_str()).unwrap_or("No GGUF repos matched").to_string();
+        let msg = v.get("error").and_then(|e| e.as_str()).map(str::to_string).unwrap_or_else(|| tx("settings-no-gguf-repos-matched"));
         s.report(Ok(v), &msg);
         return;
     }
-    s.report(Ok(v), "Search finished.");
+    s.report(Ok(v), tx("settings-search-finished"));
 }
 
 fn list_hf_files(s: Settings, repo: String) {
     if s.preview {
-        s.banner.set("Not available in this preview.".into());
+        s.banner.set(tx("settings-not-available-in-this-preview").into());
         return;
     }
     if repo.trim().is_empty() {
-        s.banner.set("Pick a Hugging Face repo first.".into());
+        s.banner.set(tx("settings-pick-a-hugging-face-repo-first").into());
         return;
     }
     s.hf_repo.set(repo.clone());
@@ -881,10 +882,10 @@ fn list_hf_files(s: Settings, repo: String) {
             let ok = if n == 0 {
                 v.get("error")
                     .and_then(|e| e.as_str())
-                    .unwrap_or("No GGUF files in this repo.")
-                    .to_string()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| tx("settings-no-gguf-files-in-this-repo"))
             } else {
-                format!("{n} GGUF file{} in {repo}", if n == 1 { "" } else { "s" })
+                txf("settings-gguf-files-in-repo", &[("count", n.into()), ("repo", repo.to_string().into())])
             };
             s.report(Ok(v), &ok);
         }
@@ -896,7 +897,7 @@ fn pull_selected_hf(ui: &Ui, s: Settings) {
     let repo = s.hf_repo.get();
     let filename = s.hf_file.get();
     if repo.trim().is_empty() || filename.trim().is_empty() {
-        s.banner.set("Pick a Hugging Face repo and GGUF first.".into());
+        s.banner.set(tx("settings-pick-a-hugging-face-repo-and").into());
         return;
     }
     let mut body = json!({ "repo": repo, "filename": filename });
@@ -915,37 +916,33 @@ fn pull_selected_hf(ui: &Ui, s: Settings) {
 
 fn rmb_status(v: &Value) -> String {
     if v.is_null() {
-        return "Local model status loads when this section is open.".into();
+        return tx("settings-local-model-status-loads-when-this").into();
     }
     if v.get("runtime_present").and_then(Value::as_bool) == Some(false) {
-        return "Install llama.cpp to start a local model.".into();
+        return tx("settings-install-llama-cpp-to-start-a").into();
     }
     if v.get("model_present").and_then(Value::as_bool) == Some(false) {
-        return "llama.cpp installed · Choose a GGUF".into();
+        return tx("settings-llama-cpp-installed-choose-a-gguf").into();
     }
     let flag = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
     let state = if flag("ready") {
-        "Ready"
+        tx("browser-ready")
     } else if flag("loading") {
-        "Loading model…"
+        tx("settings-loading-model")
     } else if flag("starting") {
-        "Starting…"
+        tx("settings-starting")
     } else if flag("running") {
-        "Host running"
+        tx("settings-host-running")
     } else if flag("user_stopped") {
-        "Stopped"
+        tx("life-task-blocked")
     } else {
-        "Host stopped"
+        tx("settings-host-stopped")
     };
     let path = bits::str_of(v, "model_path");
     let model = if path.is_empty() { bits::str_of(v, "model_id") } else { file_name(&path).to_string() };
     let profile = bits::str_of(v, "profile");
     let ctx = v.get("ctx_size").and_then(|n| n.as_i64()).unwrap_or(0);
-    let mut line = format!(
-        "{state} · {} · {ctx} tok · {}",
-        if model.is_empty() { "no model" } else { model.as_str() },
-        if profile.is_empty() { "autofit" } else { profile.as_str() }
-    );
+    let mut line = txf("settings-tok", &[("state", state.to_string().into()), ("model", if model.is_empty() { tx("settings-no-model") } else { model.clone() }.into()), ("ctx", ctx.to_string().into()), ("profile", if profile.is_empty() { "autofit".to_string() } else { profile.clone() }.into())]);
     let hint = bits::str_of(v, "not_ready_hint");
     if !flag("ready") && !hint.is_empty() {
         line.push_str("\n");
@@ -967,12 +964,12 @@ fn rmb_thinking(v: &Value) -> String {
 fn gguf_select(ui: &Ui, s: Settings) -> El {
     let rows = s.rmb.get().get("discovered_ggufs").and_then(|v| v.as_array()).cloned().unwrap_or_default();
     let current = bits::str_of(&s.rmb.get(), "model_path");
-    let mut col = form::stack(ui).child(form::label(ui, "Model file"));
+    let mut col = form::stack(ui).child(form::label(ui, tx("settings-model-file")));
     if !current.is_empty() {
-        col = col.child(form::hint(ui, format!("In use: {current}")));
+        col = col.child(form::hint(ui, txf("settings-in-use", &[("current", current.to_string().into())])));
     }
     if rows.is_empty() {
-        return col.child(form::hint(ui, "No GGUF files in the Remedy models folder or Downloads yet. Browse for one or download below."));
+        return col.child(form::hint(ui, tx("settings-no-gguf-files-in-the-remedy")));
     }
     for row in rows {
         let path = if let Some(text) = row.as_str() {
@@ -989,7 +986,7 @@ fn gguf_select(ui: &Ui, s: Settings) -> El {
         });
         let mut label = logic::gguf_label(&name, row.get("size_gb").and_then(Value::as_f64), same_path(&path, &current));
         if bits::str_of(&row, "folder") == "downloads" {
-            label.push_str(" · Downloads");
+            label.push_str(&format!(" · {}", tx("settings-downloads")));
         }
         let in_use = same_path(&path, &current);
         let path_btn = path.clone();
@@ -1016,7 +1013,7 @@ fn patch_rmb(s: Settings, extra: Value) {
             dst.insert(k.clone(), v.clone());
         }
     }
-    rmb_call(s, "rmb/settings", body, "Local model settings applied.");
+    rmb_call(s, "rmb/settings", body, tx("settings-local-model-settings-applied"));
 }
 
 type KnobRead = Box<dyn Fn() -> Option<(&'static str, Value)>>;
@@ -1029,7 +1026,7 @@ fn knob_row(ui: &Ui, s: Settings, knob: Knob) -> (El, KnobRead) {
     if knob.kind == "bool" {
         let on = Signal::new(engine_bool(&s.rmb.get(), key));
         let read: KnobRead = Box::new(move || (on.get() != engine_bool(&s.rmb.get(), key)).then(|| (key, json!(on.get()))));
-        return (form::toggle(ui, knob.label, "", on), read);
+        return (form::toggle(ui, tx_or(knob.label), "", on), read);
     }
     if knob.kind == "text" || logic::knob_wants_field(&knob) {
         let text = Signal::new(engine_text(&s.rmb.get(), key));
@@ -1044,7 +1041,7 @@ fn knob_row(ui: &Ui, s: Settings, knob: Knob) -> (El, KnobRead) {
             let n = logic::clamp_knob(&knob, now.trim().parse::<f64>().ok()?);
             Some((key, if knob.kind == "int" { json!(n as i64) } else { json!(n) }))
         });
-        return (bits::field(ui, knob.label, text, ""), read);
+        return (bits::field(ui, tx_or(knob.label), text, ""), read);
     }
     let value = Signal::new(engine_num(&s.rmb.get(), key, knob.min));
     let read: KnobRead = Box::new(move || {
@@ -1055,9 +1052,9 @@ fn knob_row(ui: &Ui, s: Settings, knob: Knob) -> (El, KnobRead) {
     let el = form::stack(ui)
         .child(w::text(ui, move || {
             let n = logic::clamp_knob(&knob, value.get());
-            if knob.kind == "int" { format!("{} · {}", knob.label, n as i64) } else { format!("{} · {n:.2}", knob.label) }
+            if knob.kind == "int" { format!("{} · {}", tx_or(knob.label), n as i64) } else { format!("{} · {n:.2}", tx_or(knob.label)) }
         }))
-        .child(w::slider(ui, knob.label, value, knob.min, knob.max, knob.step));
+        .child(w::slider(ui, tx_or(knob.label), value, knob.min, knob.max, knob.step));
     (el, read)
 }
 
@@ -1075,10 +1072,10 @@ fn engine_num(v: &Value, key: &str, default: f64) -> f64 {
 
 fn hf_line(v: &Value) -> String {
     let Some(rows) = v.as_array() else {
-        return "No Hugging Face results yet.".into();
+        return tx("settings-no-hugging-face-results-yet").into();
     };
     if rows.is_empty() {
-        return "No matching repos.".into();
+        return tx("settings-no-matching-repos").into();
     }
     rows.iter().take(5).map(|row| bits::str_of(row, "id")).filter(|id| !id.is_empty()).collect::<Vec<_>>().join("\n")
 }
@@ -1101,14 +1098,14 @@ fn vision(ui: &Ui, s: Settings) -> El {
         let status = w::text(ui, move || {
             let info = s.vision.get();
             match info.pointer("/model/name").and_then(Value::as_str) {
-                Some(name) => format!("{name} · RMB image descriptions available"),
-                None => "Connect an RMB model with an image projector to enable local image descriptions.".into(),
+                Some(name) => txf("settings-rmb-image-descriptions-available", &[("name", name.to_string().into())]),
+                None => tx("settings-connect-an-rmb-model-with-an").into(),
             }
         }).variant("small");
         form::stack(ui)
-            .child(form::hint(ui, "Remedy reads text from the source document, browser, or app when available. Images can be described by a compatible model."))
+            .child(form::hint(ui, tx("settings-remedy-reads-text-from-the-source")))
             .child(status)
-            .child(form::toggle(ui, "Enable RMB image descriptions", "Uses the image projector of the running RMB model.", s.vision_enabled))
+            .child(form::toggle(ui, tx("settings-enable-rmb-image-descriptions"), tx("settings-uses-the-image-projector-of-the"), s.vision_enabled))
     })
 }
 
@@ -1129,14 +1126,14 @@ fn harness(ui: &Ui, s: Settings) -> El {
     });
     form::block(ui, s, "memory-harness", move |ui, s| {
         form::stack(ui)
-            .child(bits::choice(ui, "Mode", &[("auto", "Auto"), ("off", "Off")], s.harness_mode))
-            .child(form::hint(ui, "Auto keeps a long conversation inside the model's window. Off leaves it whole until it no longer fits."))
-            .child(form::label(ui, "Trim old tool output from"))
-            .child(w::slider(ui, "Harness minimum", s.harness_min, 0.05, 0.90, 0.01))
-            .child(w::text(ui, move || format!("{:.0}% of the window", s.harness_min.get() * 100.0)).variant("small"))
-            .child(form::label(ui, "Compact before"))
-            .child(w::slider(ui, "Harness maximum", s.harness_max, 0.10, 0.99, 0.01))
-            .child(w::text(ui, move || format!("{:.0}% of the window", s.harness_max.get() * 100.0)).variant("small"))
-            .child(form::hint(ui, "If the floor meets the ceiling, the other side moves so a gap remains."))
+            .child(bits::choice(ui, tx("settings-mode"), &[("auto", tx("bar-approval-auto")), ("off", tx("settings-off"))], s.harness_mode))
+            .child(form::hint(ui, tx("settings-auto-keeps-a-long-conversation-inside")))
+            .child(form::label(ui, tx("settings-trim-old-tool-output-from")))
+            .child(w::slider(ui, tx("settings-harness-minimum"), s.harness_min, 0.05, 0.90, 0.01))
+            .child(w::text(ui, move || txf("settings-of-the-window", &[("v0", format!("{:.0}", s.harness_min.get() * 100.0).into())])).variant("small"))
+            .child(form::label(ui, tx("settings-compact-before")))
+            .child(w::slider(ui, tx("settings-harness-maximum"), s.harness_max, 0.10, 0.99, 0.01))
+            .child(w::text(ui, move || txf("settings-of-the-window", &[("v0", format!("{:.0}", s.harness_max.get() * 100.0).into())])).variant("small"))
+            .child(form::hint(ui, tx("settings-if-the-floor-meets-the-ceiling")))
     })
 }

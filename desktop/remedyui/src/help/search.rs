@@ -1,6 +1,6 @@
 //! Search over the offline manual. Same weights as `desktop/src/help/catalog.ts`.
 
-use super::catalog::{articles, HelpArticle};
+use super::catalog::{article_summary, article_title, articles, HelpArticle};
 
 /// Chapters that mention `query`, best match first.
 ///
@@ -18,8 +18,9 @@ pub(crate) fn search_articles(query: &str) -> Vec<&'static HelpArticle> {
         .iter()
         .filter_map(|article| {
             let mut score = 0;
-            let title = article.title.to_lowercase();
-            let summary = article.summary.to_lowercase();
+            // The window language's wording counts too, next to the English the tags use.
+            let title = format!("{} {}", article.title, article_title(article.id)).to_lowercase();
+            let summary = format!("{} {}", article.summary, article_summary(article.id)).to_lowercase();
             // JS `slice(0, 4000)` is 4 000 code units. These chapters are BMP.
             let body_cut: String = article.body.chars().take(4000).collect();
             let mut hay = String::new();

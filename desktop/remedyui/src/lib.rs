@@ -184,6 +184,7 @@ pub fn app(app: &App) {
         settings::install(ui, studio.clone());
         theme_custom::attach(ui, &a);
         let tag = tray_copy::fluent_tag(&chrome.locale.get());
+        set_tag(&tag);
         ui.set_locale(&tag);
         a.set_locale(Some(tag));
         let body_grove = grove.clone();
@@ -1383,6 +1384,21 @@ mod tray_icon_tests {
     }
 
     #[test]
+    fn every_locale_file_parses() {
+        let m = crate::messages();
+        assert_eq!(m.locales().len(), 11, "{:?}", m.locales());
+        for locale in m.locales() {
+            m.format_in(&locale, "app-title", None, &[]);
+        }
+        let syntax: Vec<_> = m
+            .problems()
+            .into_iter()
+            .filter(|p| matches!(p, remedy_ui::i18n::Problem::Syntax { .. } | remedy_ui::i18n::Problem::Io { .. }))
+            .collect();
+        assert!(syntax.is_empty(), "{syntax:?}");
+    }
+
+    #[test]
     fn window_icon_is_the_remedy_mark_at_taskbar_sizes() {
         let icon = window_icon();
         let sizes = icon.drawn_sizes();
@@ -1436,6 +1452,56 @@ pub fn messages() -> Messages {
         m
     });
     MESSAGES.with(Clone::clone)
+}
+
+/// Fluent wraps every placeable in bidi isolates (U+2068/U+2069). All eleven locales read left to
+/// right, and the marks only show up as stray glyphs and in string comparisons, so they come out.
+fn plain(s: String) -> String {
+    if s.contains(['\u{2068}', '\u{2069}']) {
+        s.replace(['\u{2068}', '\u{2069}'], "")
+    } else {
+        s
+    }
+}
+
+/// [`Messages::format`] without the bidi isolates; tracked like it.
+pub(crate) fn fmt_ui(ui: &Ui, id: &str, args: &[(&str, remedy_ui::i18n::Arg)]) -> String {
+    let m = messages();
+    plain(m.format(ui, id, args))
+}
+
+/// [`Messages::format_in`] without the bidi isolates.
+pub(crate) fn fmt_in(
+    locale: &str,
+    id: &str,
+    attribute: Option<&str>,
+    args: &[(&str, remedy_ui::i18n::Arg)],
+) -> String {
+    let m = messages();
+    plain(m.format_in(locale, id, attribute, args))
+}
+
+static LOCALE_TAG: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Remember the window's Fluent tag for text built where no `Ui` is at hand.
+pub(crate) fn set_tag(tag: &str) {
+    if let Ok(mut t) = LOCALE_TAG.lock() {
+        *t = tag.to_string();
+    }
+}
+
+/// A message in the window's current locale, for notices and status lines built without a `Ui`.
+///
+/// On the UI thread this is the tracked lookup, so a closure that calls it re-runs on a language switch.
+pub(crate) fn tr(id: &str, args: &[(&str, remedy_ui::i18n::Arg)]) -> String {
+    let mut found = None;
+    depth::with_ui(|ui| found = Some(crate::fmt_ui(ui, id, args)));
+    if let Some(s) = found {
+        return s;
+    }
+    let tag = LOCALE_TAG.lock().map(|t| t.clone()).unwrap_or_default();
+    let tag = if tag.is_empty() { "en-US".to_string() } else { tag };
+    crate::fmt_in(&tag, id, None, args)
 }
 
 /// Card surface used by menus and dialogs.

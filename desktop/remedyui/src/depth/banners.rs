@@ -291,9 +291,9 @@ fn plan_card(ui: &Ui, studio: Studio) -> El {
         });
         for (i, (title, reason)) in card.steps.iter().enumerate() {
             let line = if reason.is_empty() {
-                format!("{}. {title}", i + 1)
+                crate::tr("depth-step-line", &[("n", (i + 1).into()), ("title", title.as_str().into())])
             } else {
-                format!("{}. {title} — {reason}", i + 1)
+                crate::tr("depth-step-line-reason", &[("n", (i + 1).into()), ("title", title.as_str().into()), ("reason", reason.as_str().into())])
             };
             steps = steps.child(w::text(ui, line).variant("muted").layout(|l| {
                 l.width = Length::Percent(1.0);
@@ -542,7 +542,7 @@ fn ticker_row(ui: &Ui, studio: Studio) -> El {
 /// Tokens in and out. There is no price beside them: Remedy has no price
 /// list, and a figure of her own would be a guess.
 fn usage_line(label: &str, input: u64, output: u64) -> String {
-    format!("{label}  {} in · {} out", compact(input), compact(output))
+    crate::tr("depth-usage-line", &[("label", label.into()), ("input", compact(input).into()), ("output", compact(output).into())])
 }
 
 fn compact(n: u64) -> String {
