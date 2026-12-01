@@ -311,6 +311,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/nanoswarm/token/status", s.handleNanoswarmTokenStatus)
 	s.mux.HandleFunc("POST /api/projects/scan", s.handleProjectsScan)
 	s.mux.HandleFunc("GET /api/projects", s.handleGetProjects)
+	s.mux.HandleFunc("GET /api/git/status", s.handleGitStatus)
+	s.mux.HandleFunc("GET /api/git/diff", s.handleGitDiff)
 	s.mux.HandleFunc("PUT /api/projects", s.handlePutProjects)
 	s.mux.HandleFunc("GET /api/sessions", s.handleListSessions)
 	s.mux.HandleFunc("POST /api/sessions", s.handleCreateSession)

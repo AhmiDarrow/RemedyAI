@@ -19,7 +19,7 @@ pub(crate) use actions::{
     add_paths, after_finish, apply_frame, approve_plan, ask_delete_skill, ask_remove_project,
     assign_project, background_title, boot, bulk_assign_project, continue_pending, delete_skill, dismiss_library, edit_user_message,
     export_active, focus_session, import_session, install_library, install_named,
-    load_memory, load_more_memory, load_skills, move_project_order, move_session_order, on_session_created, open_skill, pick_attachments,
+    load_commands, load_memory, load_more_memory, load_skills, move_project_order, move_session_order, on_session_created, open_skill, pick_attachments,
     apply_picked_project_path, pick_folder, place_session, project_confirm_body, react, regenerate, refresh_banners, remove_project,
     ask_archive_unused, export_skills_pack, import_skills_pack, archive_unused_skills,
     rename_session, request_plan_changes, resolve_approval, more_library, save_skill, search_library,

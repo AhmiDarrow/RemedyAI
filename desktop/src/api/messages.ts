@@ -431,8 +431,9 @@ export async function listModels(): Promise<{
 }
 
 
-export async function listCommands(): Promise<{ commands: CommandDefinition[] }> {
-  return apiFetch('/commands')
+/** Built-in commands plus the owner's own, and the project's for `sessionId`. */
+export async function listCommands(sessionId?: string | null): Promise<{ commands: CommandDefinition[] }> {
+  return apiFetch(sessionId ? `/commands?session_id=${encodeURIComponent(sessionId)}` : '/commands')
 }
 
 export async function searchFiles(query: string): Promise<{

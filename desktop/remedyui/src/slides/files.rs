@@ -701,7 +701,14 @@ pub fn body(ui: &Ui, model: &FilesModel) -> El {
         }
     });
 
-    root.child(header(ui, model, unit, &colors, line))
+    let files_view = w::column(ui)
+        .gap(0.0)
+        .layout(|l| {
+            l.width = Length::Percent(1.0);
+            l.grow = 1.0;
+            l.min_height = Length::Px(0.0);
+        })
+        .child(header(ui, model, unit, &colors, line))
         .child(w::divider(ui, false))
         .child(path_row(ui, model, unit, &colors, line))
         .child(w::divider(ui, false))
@@ -709,7 +716,37 @@ pub fn body(ui: &Ui, model: &FilesModel) -> El {
         .child(status_line(ui, model, unit))
         .child(list_area(ui, model, &colors, visible))
         .child(w::divider(ui, false))
-        .child(footer(ui, model, unit, &colors))
+        .child(footer(ui, model, unit, &colors));
+    // Files, or what git sees as changed in this project.
+    let changes_on = Signal::new(false);
+    let mode = w::row(ui)
+        .gap(unit)
+        .padding(remedy_ui::core::Insets::all(unit))
+        .child(mode_chip(ui, "Files", changes_on, false))
+        .child(mode_chip(ui, "Changes", changes_on, true));
+    let changes = {
+        let (u, sid, client) = (ui.clone(), model.session_id, model.client);
+        remedy_ui::show(ui, move || changes_on.get(), move || super::changes::panel(&u, sid, client))
+            .el()
+            .layout(|l| {
+                l.width = Length::Percent(1.0);
+                l.grow = 1.0;
+                l.min_height = Length::Px(0.0);
+            })
+    };
+    root.child(mode)
+        .child(w::divider(ui, false))
+        .child(crate::settings::visible_when(files_view, move || !changes_on.get()))
+        .child(changes)
+}
+
+fn mode_chip(ui: &Ui, label: &'static str, on: Signal<bool>, want: bool) -> El {
+    let colors = ui.theme().colors.clone();
+    let btn = w::button(ui, label, move || on.set(want)).variant("quiet");
+    let paint = btn.clone();
+    btn.bind(move || {
+        let _ = paint.clone().style(crate::tokens::navigation_style(&colors, on.get() == want));
+    })
 }
 
 fn header(

@@ -125,7 +125,7 @@ See [RemedyConnect](29-remedy-connect.md).
 
 | Action | Server | Notes |
 |--------|--------|--------|
-| **✕ / Alt+F4** | **Stays up** | **0.20.0+** always hides to tray (not a Settings toggle). Continuity stays warm. |
+| **✕ / Alt+F4** | **Stays up** | Hides to tray by default, so continuity stays warm. Turn off **Settings → Always ready → Close window (✕) hides to tray** to make ✕ quit. |
 | **Switch to WebUI** | **Stays up** | Opens `http://127.0.0.1:7400/` and hides desktop. |
 | **Tray → Quit** | **Stops** | Full exit. Warning dialog unless you disabled it in Settings. |
 

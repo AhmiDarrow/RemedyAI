@@ -305,11 +305,18 @@ export function useChatSendFlow(opts: {
         is_text?: boolean
       }[],
       opts?: { mode?: 'after' | 'interrupt' | 'steer'; sessionId?: string },
+      // A custom command's prompt: always a message, never run as a command
+      // again, so a command can never loop on itself.
+      asMessage = false,
     ) => {
       // Clear edit prefill once the user sends (revised prompt is on its way).
       setEditDraft(null)
-      if (text.startsWith('/') && !attachments?.length) {
-        await handleCommand(text)
+      if (text.startsWith('/') && !attachments?.length && !asMessage) {
+        const result = await handleCommand(text)
+        const prompt = typeof result?.prompt === 'string' ? result.prompt : ''
+        if (result?.action === 'send_prompt' && prompt.trim()) {
+          await handleSend(prompt, undefined, opts, true)
+        }
       } else {
         // Prefer an explicit session (Grove ensureGoal/Home) over the render
         // closure — setActiveId after await has not re-rendered yet.

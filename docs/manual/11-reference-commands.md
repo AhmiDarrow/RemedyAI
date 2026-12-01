@@ -62,6 +62,56 @@ Type `/` in the composer for autocomplete. Commands also work via
 | `/version` | | The version that is running |
 | `/update` | alias `/updates` | Check whether a newer version is out |
 
+## Your own commands
+
+A markdown file is a command. Its file name is the name you type, its text is
+the prompt, and what you type after the name fills `$ARGUMENTS` (or `$1`, `$2`
+… word by word). A file in a subfolder is `/folder:name`. A `description:` line
+in a `---` block at the top shows in autocomplete.
+
+| Folder | Applies to |
+|--------|------------|
+| `~/.remedy/commands/` | Every project |
+| `<project>/.remedy/commands/` | That project |
+| `<project>/.claude/commands/`, `<project>/.opencode/command/` | That project (the same files Claude Code and OpenCode use, so an existing library works as it is) |
+
+A project's command wins over yours of the same name. Built-in commands keep
+their names; `/help` lists any file a built-in hides so you can rename it.
+
+## Your rules
+
+Remedy follows rule files in full, in every mode:
+`~/.remedy/AGENTS.md` for all projects, then the project's `REMEDY.md`,
+`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`,
+`.cursorrules` and `.cursor/rules/*.mdc`. The project's rules come first when
+they disagree with yours.
+
+## Your hooks
+
+Commands of yours that run around Remedy's tool calls, set in
+`~/.remedy/config.toml`:
+
+```toml
+[[hooks]]
+event = "after_tool"            # or "before_tool"
+match = "workspace.write*"      # tool name pattern; "*" or left out = every tool
+run = "gofmt -w %REMEDY_TOOL_PATH%"   # $REMEDY_TOOL_PATH on Linux/macOS
+timeout_s = 60
+```
+
+A hook runs in the project folder and sees `REMEDY_HOOK_EVENT`, `REMEDY_TOOL`,
+`REMEDY_TOOL_PATH` (when the call names a file), `REMEDY_PROJECT`,
+`REMEDY_SESSION`, and the files `REMEDY_TOOL_INPUT_FILE` /
+`REMEDY_TOOL_OUTPUT_FILE` (the call's JSON input and its result).
+
+- `before_tool` exiting **2** stops the call; what it printed is the reason
+  Remedy reads.
+- `after_tool` output is added to the result Remedy reads; exit **2** marks the
+  call failed.
+- Any other exit code is reported to Remedy and stops nothing.
+
+See [Security & data](04-security-and-data.md) for what hooks may do.
+
 ## Tips
 
 - Prefer **F1** for the full owner’s manual; `/help` is the quick card.  

@@ -273,6 +273,19 @@ The left sidebar groups chats:
 - **New-in-project sets default** — optional checkbox to also write Settings → project path
 
 Default **New Session** still uses Settings → default project folder when set.
+A new chat started while you are in a project's chat lands in that project.
+
+The project list, which groups are collapsed, and the order you set are kept
+by Remedy herself, so the desktop and the web page show the same sidebar. A
+project whose folder was moved or deleted says **(folder missing)** instead of
+quietly getting a new empty folder.
+
+## Changes (git)
+
+In the **Files** rail, switch to **Changes** to see what git sees as changed in
+the open chat's project: each file with what happened to it (modified, new
+file, deleted, renamed). Pick one to read its diff, added lines in green and
+removed in red. **Refresh** looks again after Remedy or you changed something.
 
 ## Editing & regenerate
 

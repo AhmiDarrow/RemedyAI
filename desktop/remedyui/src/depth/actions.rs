@@ -46,6 +46,22 @@ pub fn submit(
         run_slash(studio, &text);
         return;
     }
+    submit_message(studio, text, attachments, kind, check_confirm);
+}
+
+/// Send `text` as a message, even when it starts with "/". A custom command's
+/// prompt comes through here, so a command can never run itself in a loop.
+pub(crate) fn submit_message(
+    studio: &Studio,
+    text: String,
+    attachments: Vec<Attachment>,
+    kind: SubmitKind,
+    check_confirm: bool,
+) {
+    let text = text.trim().to_string();
+    if text.is_empty() && attachments.is_empty() {
+        return;
+    }
     let sid = ensure_session(studio);
     let Some(sid) = sid else {
         hold_and_create(studio, text, attachments, kind);
@@ -466,6 +482,14 @@ fn run_slash(studio: &Studio, text: &str) {
                     push_system(&studio, &reply);
                 }
                 let action = api::str_field(&v, "action");
+                if action == "send_prompt" {
+                    // The owner's own command: its prompt goes out as their message.
+                    let prompt = api::str_field(&v, "prompt");
+                    if !prompt.trim().is_empty() {
+                        submit_message(&studio, prompt, Vec::new(), SubmitKind::Send, false);
+                    }
+                    return;
+                }
                 if action == "new_session" || command.trim() == "/new" {
                     studio.add();
                 }
@@ -1122,22 +1146,30 @@ pub fn boot(studio: &Studio) {
     start_tick(studio);
 }
 
-fn refresh_lists(client: &Client, studio: &Studio) {
-    let studio_c = studio.clone();
-    let Ok(wake) = waker() else {
-        return;
+/// The slash commands for the open chat: built-ins, the owner's own, and the
+/// chat's project's (its .remedy/.claude/.opencode command files).
+pub(crate) fn load_commands(studio: &Studio) {
+    let Some(client) = studio.runtime() else { return };
+    let Ok(wake) = waker() else { return };
+    let path = match studio.active.get() {
+        Some(sid) => format!("commands?session_id={}", api::query(&sid)),
+        None => "commands".to_string(),
     };
-    let wake2 = wake.clone();
-    api::spawn_json(client, Request::get("commands"), move |out| {
+    let st = studio.clone();
+    api::spawn_json(&client, Request::get(&path), move |out| {
         let _ = wake.post(move || {
             if let Ok(v) = out {
                 let cmds = parse_commands(&v);
                 if !cmds.is_empty() {
-                    studio_c.depth.commands.set(cmds);
+                    st.depth.commands.set(cmds);
                 }
             }
         });
     });
+}
+
+fn refresh_lists(client: &Client, studio: &Studio) {
+    load_commands(studio);
     let studio_v = studio.clone();
     let Ok(wake) = waker() else {
         return;

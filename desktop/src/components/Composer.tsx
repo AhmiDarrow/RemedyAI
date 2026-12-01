@@ -224,7 +224,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       return
     }
     let cancelled = false
-    listCommands()
+    // Per chat: its project may bring its own commands.
+    listCommands(sessionId)
       .then((r) => {
         if (cancelled) return
         const cmds = r?.commands
@@ -236,7 +237,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     return () => {
       cancelled = true
     }
-  }, [slashCommandsProp])
+  }, [slashCommandsProp, sessionId])
   /** When set, Enter/send updates this queue item instead of enqueueing a new one. */
   const [editingQueueId, setEditingQueueId] = useState<string | null>(null)
 

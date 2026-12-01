@@ -905,6 +905,12 @@ func (r *CognitionTurnRunner) boundTools(req TurnRequest) cognition.ToolExecutor
 	if r.HomeDir != "" && cfgBool(LoadConfig(r.HomeDir), "privacy_mode", false) {
 		inner = &redactingTools{inner: inner}
 	}
+	// The owner's hooks see each call after it is bound to the project.
+	if r.HomeDir != "" && r.Registry != nil {
+		if hooks := loadHooks(LoadConfig(r.HomeDir)); len(hooks) > 0 {
+			inner = &hookedTools{inner: inner, registry: r.Registry, hooks: hooks, home: r.HomeDir, project: root, session: req.SessionID}
+		}
+	}
 	return &workspaceBoundTools{inner: inner, binding: toolBinding{
 		Root:        root,
 		Scope:       scope,

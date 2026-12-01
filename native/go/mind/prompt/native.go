@@ -127,6 +127,8 @@ func AssembleNative(env Env, input map[string]any) (Native, error) {
 		}
 	}
 	add(&ctx, "workspace", workspaceBlock(t.proj))
+	// The owner's rules apply in every mode, chat included.
+	add(&ctx, "rules", instructionsBlock(t.proj.Active, env.Home))
 	if !chat {
 		add(&ctx, "work_roots", workRootsBlock(t.proj.Active))
 	}

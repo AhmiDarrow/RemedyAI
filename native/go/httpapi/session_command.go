@@ -60,7 +60,7 @@ func (s *Server) executeSlashCommandFrom(sessionID, command string, phone bool) 
 			"  · Type @ to reference project files.\n" +
 			"  · Your data stays in ~/.remedy on this machine.\n"
 		return map[string]any{
-			"text": "**Slash commands**\n" + strings.Join(lines, "\n") + "\n\n" + keys + tips,
+			"text": "**Slash commands**\n" + strings.Join(lines, "\n") + "\n\n" + s.customCommandsHelp(sessionID) + keys + tips,
 		}
 	}
 
@@ -218,6 +218,16 @@ func (s *Server) executeSlashCommandFrom(sessionID, command string, phone bool) 
 				"**Security status**\n  approval_mode: %s\n  access_scope: %s\n  home: %s",
 				mode, scope, ResolveHomeDir(s.homeDir),
 			),
+		}
+	}
+
+	// The owner's own commands: the prompt goes out as their next message.
+	if c, args, ok := s.customCommandFor(sessionID, raw); ok {
+		return map[string]any{
+			"text":    "",
+			"action":  "send_prompt",
+			"prompt":  expandCustomCommand(c.Body, args),
+			"command": c.Name,
 		}
 	}
 

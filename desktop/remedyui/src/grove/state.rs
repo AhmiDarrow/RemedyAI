@@ -2188,15 +2188,6 @@ impl Grove {
                     self.focus_composer();
                 }
             }
-            "open_session" => {
-                if let Some(id) = params.get("session_id").and_then(|v| v.as_str()) {
-                    self.show_grove();
-                    self.place.set(Place::Home);
-                    self.home_tab.set(HomeTab::Plots);
-                    self.session_id.set(id.into());
-                    self.load_messages(id);
-                }
-            }
             _ => {}
         }
     }

@@ -97,6 +97,12 @@ Both only matter once you turn on rendezvous (`connect_rdv_enabled`) or hole pun
 
 Neither can be changed from the phone or by Remedy's own tools: like opening the PC to the internet, it is decided at the PC.
 
+### Your hooks: `[[hooks]]` in config.toml
+
+Hooks are commands you write that run before or after Remedy's tool calls, with no approval prompt: that is their point (a formatter after every file edit, a check that can stop a risky command). They run through the same authorized process path as Remedy's own shell commands, in the project folder.
+
+Only you set them. Remedy's settings tools cannot change `hooks`, and the phone cannot either. Her file tools are confined to the project folder in the default scope, so writing `~/.remedy/config.toml` takes the access you would have to grant for any other lasting change (full scope, or a shell command you approve). Read a hook before you add it, as you would a script.
+
 ## Protections with no off switch
 
 - **Remedy's own secrets** (`.remedy/auth`): file tools never open them and searches never walk into them, including when your project folder is your home folder, in full access scope, and through Windows short names and alternate spellings.

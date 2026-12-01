@@ -4,6 +4,7 @@
 
 mod api;
 mod automations;
+mod changes;
 mod chrome;
 mod files;
 pub(crate) mod hostcmd;

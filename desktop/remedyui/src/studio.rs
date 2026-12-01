@@ -593,6 +593,8 @@ impl Studio {
         self.active.set(Some(id.to_string()));
         self.messages.set(Vec::new());
         crate::depth::drafts::restore(self, id);
+        // This chat's project may bring its own slash commands.
+        crate::depth::load_commands(self);
         crate::depth::focus_session(self, id);
         self.load_messages(id);
     }

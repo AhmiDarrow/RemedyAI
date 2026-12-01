@@ -63,10 +63,12 @@ var fullSlashCommands = []map[string]any{
 	{"name": "/commands", "description": "Every command, grouped", "aliases": []string{}, "arguments": nil, "group": "Help"},
 }
 
-func (s *Server) handleListCommands(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleListCommands(w http.ResponseWriter, r *http.Request) {
 	// Only commands the runtime carries out: a palette must not offer one that
-	// answers "unknown command".
-	writeJSON(w, http.StatusOK, map[string]any{"commands": allSlashCommands()})
+	// answers "unknown command". The owner's own commands come with them,
+	// including the project's when session_id names a chat in one.
+	all := append(allSlashCommands(), s.customCommandList(r.URL.Query().Get("session_id"))...)
+	writeJSON(w, http.StatusOK, map[string]any{"commands": all})
 }
 
 // allSlashCommands is every command the runtime carries out, in help order.
