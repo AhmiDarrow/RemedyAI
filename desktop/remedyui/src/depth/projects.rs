@@ -27,6 +27,11 @@ pub(crate) fn bind(studio: &Studio) {
     LIVE.with(|l| *l.borrow_mut() = Some(studio.clone()));
 }
 
+/// The open chat in the main window, for places (Settings) that work per project.
+pub(crate) fn live_session_id() -> Option<String> {
+    LIVE.with(|l| l.borrow().as_ref().and_then(|st| st.active.get()))
+}
+
 /// Push the bound studio's layout (called after any local change).
 pub(crate) fn push_live() {
     if let Some(st) = LIVE.with(|l| l.borrow().clone()) {

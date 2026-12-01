@@ -65,6 +65,10 @@ Type `/` in the composer for autocomplete. Commands also work via
 
 ## Your own commands
 
+**Settings → Make it yours** lists your rules, commands, agents and hooks
+(yours and the open chat's project's), opens each in your editor, and starts
+new ones from a template.
+
 A markdown file is a command. Its file name is the name you type, its text is
 the prompt, and what you type after the name fills `$ARGUMENTS` (or `$1`, `$2`
 … word by word). A file in a subfolder is `/folder:name`. A `description:` line

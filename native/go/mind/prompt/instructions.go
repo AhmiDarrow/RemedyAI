@@ -30,22 +30,41 @@ type ruleFile struct {
 	path  string
 }
 
-// instructionsBlock is the "## Your rules" context block, or "".
-func instructionsBlock(projectDir, remedyHome string) string {
+// RuleFile is one place Remedy reads the owner's rules from.
+type RuleFile struct {
+	Label string
+	Path  string
+	Scope string // "you" or "project"
+}
+
+// RuleFiles lists every rule file Remedy reads, in order, whether or not it
+// exists yet: the Settings list and the prompt use this one list.
+func RuleFiles(projectDir, remedyHome string) []RuleFile {
 	home, _ := os.UserHomeDir()
-	var files []ruleFile
+	var out []RuleFile
 	if remedyHome = pyStrip(remedyHome); remedyHome != "" {
 		global := filepath.Join(remedyHome, "AGENTS.md")
-		files = append(files, ruleFile{"Your rules for every project (" + global + ")", global})
+		out = append(out, RuleFile{"Your rules for every project (" + global + ")", global, "you"})
 	}
 	if root := pyStrip(projectDir); root != "" {
 		root = resolvePath(root, home)
 		if fi, err := os.Stat(root); err == nil && fi.IsDir() {
 			for _, name := range projectRuleFiles {
-				files = append(files, ruleFile{name, filepath.Join(root, name)})
+				out = append(out, RuleFile{name, filepath.Join(root, name), "project"})
 			}
-			files = append(files, cursorRuleFiles(root)...)
+			for _, f := range cursorRuleFiles(root) {
+				out = append(out, RuleFile{f.label, f.path, "project"})
+			}
 		}
+	}
+	return out
+}
+
+// instructionsBlock is the "## Your rules" context block, or "".
+func instructionsBlock(projectDir, remedyHome string) string {
+	var files []ruleFile
+	for _, f := range RuleFiles(projectDir, remedyHome) {
+		files = append(files, ruleFile{f.Label, f.Path})
 	}
 	var parts []string
 	used := 0
