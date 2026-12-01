@@ -47,6 +47,14 @@ func partnerHouseToolDefs() []partnerToolDef {
 			run:    toolLocalModelUse,
 		},
 		{
+			id:   "agents.list",
+			risk: tools.RiskReadOnly,
+			desc: "The owner's own agents (specialists set up as markdown files, theirs and the project's): name, what " +
+				"each is for, and its model. Give one a job with sessions.start or children.spawn and agent=<name>.",
+			schema: `{"type":"object","properties":{"project_path":{"type":"string"},` + partnerBoundProps + `},"additionalProperties":false}`,
+			run:    toolAgentsList,
+		},
+		{
 			id:   "projects.list",
 			risk: tools.RiskReadOnly,
 			desc: "The owner's project folders as the sidebar shows them, in their order: how many chats each holds, and whether " +

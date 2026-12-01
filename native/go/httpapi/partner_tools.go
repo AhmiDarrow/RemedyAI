@@ -16,7 +16,7 @@ import (
 // are bound by the runtime (bindToolInput) — the model never supplies them.
 
 // partnerToolPrefixes name the tools that get the caller binding.
-var partnerToolPrefixes = []string{"children.", "routines.", "goals.", "owner.", "grove.", "face.", "sessions.", "local_model.", "projects."}
+var partnerToolPrefixes = []string{"children.", "routines.", "goals.", "owner.", "grove.", "face.", "sessions.", "local_model.", "projects.", "agents."}
 
 func isPartnerTool(name string) bool {
 	n := toolNameDotted(strings.TrimSpace(name))
@@ -80,6 +80,7 @@ type partnerToolInput struct {
 	Surface          string           `json:"surface"`
 	Phone            bool             `json:"phone"`
 	ProjectPath      string           `json:"project_path"`
+	Agent            string           `json:"agent"`
 }
 
 func partnerToolDefs() []partnerToolDef {
@@ -106,6 +107,7 @@ func partnerToolDefs() []partnerToolDef {
 				"label":{"type":"string","maxLength":60,"description":"Short name the owner sees, e.g. 'Price check'."},
 				"task":{"type":"string","minLength":1,"description":"Self-contained job with its files or scope and the check it should run. Give parallel editors disjoint files."},
 				"goal_id":{"type":"string","description":"Optional goal this job serves."},
+				"agent":{"type":"string","description":"Optional: one of the owner's agents (agents.list) to do the job its way."},
 				` + partnerBoundProps + `},"additionalProperties":false}`,
 			run: toolChildrenSpawn,
 		},
@@ -348,18 +350,23 @@ func toolChildrenSpawn(s *Server, in partnerToolInput) (any, error) {
 	parent := in.SessionID
 	// A routine or autopilot run asking for a child still reports to the
 	// head, not to the goal / routine conversation it happened to run in.
-	child, err := s.partnerSpawnChild(childSpec{
+	spec := childSpec{
 		Label:           in.Label,
 		Task:            in.Task,
 		GoalID:          in.GoalID,
 		ParentSessionID: parent,
 		Origin:          in.CallerOrigin,
-	})
+	}
+	agentNote, err := s.applyAgentToSpec(&spec, in.Agent, s.sessionProjectPath(parent))
+	if err != nil {
+		return nil, err
+	}
+	child, err := s.partnerSpawnChild(spec)
 	if err != nil {
 		return nil, err
 	}
 	capa := s.partnerCapacity()
-	note := "Queued. It will report back into this conversation when it finishes."
+	note := "Queued. It will report back into this conversation when it finishes." + agentNote
 	if child.State == partnerStateBlocked {
 		note = "Blocked — " + child.LastUpdate
 	} else if capa.Free() == 0 {

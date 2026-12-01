@@ -27,6 +27,9 @@ type childSpec struct {
 	InStudio bool
 	// Mode is build (default), plan or chat, as the owner's own switch.
 	Mode string
+	// Provider and Model, when an agent names one, are the session's model.
+	Provider string
+	Model    string
 }
 
 // partnerEnsureHeadSession returns Remedy's own conversation, creating it
@@ -135,6 +138,10 @@ func (s *Server) partnerSpawnChild(spec childSpec) (partnerChild, error) {
 	} else if ps, ok, _ := s.sessions.Get(parent); ok && ps.ProjectPath != nil {
 		// A child works in its parent's folder unless told otherwise.
 		req.ProjectPath = ps.ProjectPath
+	}
+	if spec.Provider != "" && spec.Model != "" {
+		p, m := spec.Provider, spec.Model
+		req.LLMProvider, req.Model = &p, &m
 	}
 	sess, err := s.sessions.Create(req)
 	if err != nil {

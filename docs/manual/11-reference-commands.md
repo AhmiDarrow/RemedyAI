@@ -18,6 +18,7 @@ Type `/` in the composer for autocomplete. Commands also work via
 | `/whoami` | | Show what Remedy knows about you |
 | `/goals` | | List open goals |
 | `/plans` | | List structured task plans |
+| `/agents` | | Your agents: specialists Remedy can hand a job to |
 | `/security-status` | aliases `/security`, `/secstatus` | Show partner control settings |
 | `/stop` | alias `/abort` | Stop the reply being written |
 | `/status` | | What this conversation is on and whether Remedy is working |
@@ -77,6 +78,24 @@ in a `---` block at the top shows in autocomplete.
 
 A project's command wins over yours of the same name. Built-in commands keep
 their names; `/help` lists any file a built-in hides so you can rename it.
+
+## Your agents
+
+An agent is a specialist Remedy can hand a job to: a reviewer, a test
+writer, a docs writer. It is a markdown file; its text is how that agent
+works, and a `---` block at the top can give `name:`, `description:` and
+`model:` (as `provider/model`, e.g. `anthropic/claude-sonnet-5-5`; a bare
+name like `sonnet` runs on the usual model and Remedy says so).
+
+| Folder | Applies to |
+|--------|------------|
+| `~/.remedy/agents/` | Every project |
+| `<project>/.remedy/agents/` | That project |
+| `<project>/.claude/agents/`, `<project>/.opencode/agent/` | That project (Claude Code and OpenCode agents work as they are) |
+
+`/agents` lists them. Ask Remedy to give a job to one by name ("have the
+reviewer look at my last change"); it runs as a session you can open in
+Studio and reports back when done.
 
 ## Your rules
 

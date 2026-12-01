@@ -18,6 +18,7 @@ var builtinSlashCommands = []map[string]any{
 	{"name": "/whoami", "description": "Show what Remedy knows about you", "aliases": []string{}, "arguments": nil},
 	{"name": "/goals", "description": "List open goals", "aliases": []string{}, "arguments": nil},
 	{"name": "/plans", "description": "List structured task plans", "aliases": []string{}, "arguments": nil},
+	{"name": "/agents", "description": "Your agents: specialists Remedy can hand a job to", "aliases": []string{}, "arguments": nil},
 	{"name": "/security-status", "description": "Show partner control settings", "aliases": []string{"/security", "/secstatus"}, "arguments": nil},
 }
 
@@ -62,6 +63,10 @@ func (s *Server) executeSlashCommandFrom(sessionID, command string, phone bool) 
 		return map[string]any{
 			"text": "**Slash commands**\n" + strings.Join(lines, "\n") + "\n\n" + s.customCommandsHelp(sessionID) + keys + tips,
 		}
+	}
+
+	if stripped == "/agents" {
+		return map[string]any{"text": s.agentsHelp(sessionID)}
 	}
 
 	if out := s.executeMoreSlash(sessionID, raw, phone); out != nil {

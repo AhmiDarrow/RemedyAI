@@ -52,6 +52,7 @@ func partnerSessionToolDefs() []partnerToolDef {
 			schema: `{"type":"object","required":["task"],"properties":{
 				"title":{"type":"string","maxLength":60,"description":"Short name the owner sees in Studio."},
 				"task":{"type":"string","minLength":1,"description":"The whole job, self-contained: the session does not see this conversation."},
+				"agent":{"type":"string","description":"Optional: one of the owner's agents (agents.list) to do the job its way."},
 				"project_path":{"type":"string","description":"Absolute path of the folder the job belongs to."},
 				"mode":{"type":"string","enum":["build","plan","chat"]},
 				"goal_id":{"type":"string","description":"Optional goal this job serves."},
@@ -191,7 +192,7 @@ func toolSessionsStart(s *Server, in partnerToolInput) (any, error) {
 	if label == "" {
 		label = in.Label
 	}
-	child, err := s.partnerSpawnChild(childSpec{
+	spec := childSpec{
 		Label:           label,
 		Task:            in.Task,
 		GoalID:          in.GoalID,
@@ -200,12 +201,21 @@ func toolSessionsStart(s *Server, in partnerToolInput) (any, error) {
 		Origin:          in.CallerOrigin,
 		InStudio:        true,
 		Mode:            in.Mode,
-	})
+	}
+	project := strings.TrimSpace(in.ProjectPath)
+	if project == "" {
+		project = s.sessionProjectPath(in.SessionID)
+	}
+	agentNote, err := s.applyAgentToSpec(&spec, in.Agent, project)
+	if err != nil {
+		return nil, err
+	}
+	child, err := s.partnerSpawnChild(spec)
 	if err != nil {
 		return nil, err
 	}
 	capa := s.partnerCapacity()
-	note := "Started in Studio. It will report back into this conversation when it finishes."
+	note := "Started in Studio. It will report back into this conversation when it finishes." + agentNote
 	if capa.Free() == 0 {
 		note = "Queued — " + capa.Sentence()
 	}
