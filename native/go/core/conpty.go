@@ -192,6 +192,20 @@ func ConptyKill(handle uint64) error {
 	return lib.check("conpty_kill", int32(status))
 }
 
+// ConptyResize tells the pseudo console its new size. A core built before this
+// export answers with an error, never a silent success.
+func ConptyResize(handle uint64, cols, rows uint16) error {
+	lib, err := Open()
+	if err != nil {
+		return err
+	}
+	status, err := lib.call("remedy_core_conpty_resize", uintptr(handle), uintptr(cols), uintptr(rows))
+	if err != nil {
+		return err
+	}
+	return lib.check("conpty_resize", int32(status))
+}
+
 // ConptyClosePipe closes stdin (0) or stdout (1).
 func ConptyClosePipe(handle uint64, which uint32) error {
 	lib, err := Open()

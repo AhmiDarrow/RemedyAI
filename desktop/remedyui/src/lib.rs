@@ -6,6 +6,7 @@
 
 mod browser;
 mod chat;
+mod clean;
 mod chat_history;
 mod chat_split;
 mod chrome;
@@ -132,9 +133,13 @@ pub fn app(app: &App) {
         // was once saved and restored) can then never come back.
         .min_size(MAIN_MIN_W, MAIN_MIN_H)
         .frameless()
-        .hide_on_close()
         .persist_geometry("main")
         .icon(window_icon());
+    // Close-to-tray is the owner's choice (Settings, Always ready). Off, Alt+F4 and
+    // the close button go through the same quit confirmation as tray Quit.
+    if prefs::DesktopPrefs::load().close_to_tray {
+        spec = spec.hide_on_close();
+    }
     if start_hidden {
         spec = spec.hidden();
     }
@@ -151,6 +156,13 @@ pub fn app(app: &App) {
         });
         chrome.attach(&a, window, ui);
         prefs::bind_main_window(window);
+        window.on_close_request(move |why| {
+            if why == remedy_ui::CloseReason::Window {
+                chrome.request_quit();
+                return false;
+            }
+            true
+        });
         // A renderer that failed falls back silently: say in the log what draws the window.
         let _ = ui.after(std::time::Duration::from_secs(5), || {
             runtime::log_desktop(&format!("drawing with {}", prefs::drawing_report()));

@@ -923,7 +923,8 @@ pub fn save_body(d: &SaveDraft) -> Result<Value, String> {
     body.insert("access_scope".into(), json!(normalize_access_scope(&d.access_scope)));
     body.insert("launch_at_login".into(), json!(d.launch_at_login));
     body.insert("start_in_tray".into(), json!(d.start_in_tray));
-    body.insert("close_to_tray".into(), json!(true));
+    // The desktop's own choice; the runtime keeps a copy for Remedy's tools.
+    body.insert("close_to_tray".into(), json!(crate::prefs::DesktopPrefs::load().close_to_tray));
     body.insert("harness_mode".into(), json!(d.harness_mode));
     body.insert("harness_min_context_pct".into(), json!(d.harness_min));
     let max = d.harness_max.max(d.harness_min + 0.01);
@@ -1140,6 +1141,46 @@ pub const RMB_KNOBS: &[Knob] = &[
 ];
 
 
+/// A slider cannot hit one value in a range this wide (seed, cache reuse), so type it.
+pub fn knob_wants_field(knob: &Knob) -> bool {
+    knob.kind != "bool" && (knob.max - knob.min) / knob.step.max(f64::EPSILON) > 512.0
+}
+
+/// Model file button text: name, size, and whether the host uses it.
+pub fn gguf_label(name: &str, size_gb: Option<f64>, in_use: bool) -> String {
+    let mut out = name.to_string();
+    if let Some(gb) = size_gb.filter(|g| *g > 0.0) {
+        out.push_str(&format!(" · {gb:.2} GB"));
+    }
+    if in_use {
+        out.push_str(" · in use");
+    }
+    out
+}
+
+/// One line for `rmb/hf/progress`; empty when nothing has run.
+pub fn hf_progress_line(p: &Value) -> String {
+    let phase = p.get("phase").and_then(Value::as_str).unwrap_or("");
+    let file = p.get("filename").and_then(Value::as_str).unwrap_or("the model");
+    let done = p.get("bytes_done").and_then(Value::as_f64).unwrap_or(0.0);
+    let total = p.get("bytes_total").and_then(Value::as_f64).unwrap_or(0.0);
+    let gb = |b: f64| b / (1024.0 * 1024.0 * 1024.0);
+    let err = p.get("error").and_then(Value::as_str).unwrap_or("");
+    match phase {
+        "downloading" | "loading" if total > 0.0 => format!(
+            "Downloading {file}: {:.0}% ({:.2} of {:.2} GB)",
+            (done / total * 100.0).min(100.0),
+            gb(done),
+            gb(total)
+        ),
+        "downloading" | "loading" => format!("Downloading {file}: {:.2} GB", gb(done)),
+        "done" => format!("Downloaded {file}. Pick it under Model file."),
+        "cancelled" => "Download cancelled.".into(),
+        "error" => format!("Download failed: {}", if err.is_empty() { "unknown error" } else { err }),
+        _ => String::new(),
+    }
+}
+
 pub fn clamp_knob(knob: &Knob, n: f64) -> f64 {
     if knob.kind == "text" || knob.kind == "bool" {
         return n;
@@ -1237,6 +1278,21 @@ pub fn recommended_hf_file(files: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_model_helpers() {
+        let seed = RMB_KNOBS.iter().find(|k| k.key == "seed").unwrap();
+        let temp = RMB_KNOBS.iter().find(|k| k.key == "temperature").unwrap();
+        assert!(knob_wants_field(seed));
+        assert!(!knob_wants_field(temp));
+        assert_eq!(gguf_label("a.gguf", Some(4.2), true), "a.gguf · 4.20 GB · in use");
+        assert_eq!(gguf_label("a.gguf", Some(0.0), false), "a.gguf");
+        let gb = 1024.0 * 1024.0 * 1024.0;
+        let p = json!({"phase": "downloading", "filename": "m.gguf", "bytes_done": gb, "bytes_total": 4.0 * gb});
+        assert_eq!(hf_progress_line(&p), "Downloading m.gguf: 25% (1.00 of 4.00 GB)");
+        assert_eq!(hf_progress_line(&json!({"phase": "idle"})), "");
+        assert!(hf_progress_line(&json!({"phase": "error", "error": "boom"})).ends_with("boom"));
+    }
 
     #[test]
     fn search_is_and_of_tokens_and_includes_display_titles() {

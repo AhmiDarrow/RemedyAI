@@ -2281,7 +2281,7 @@ mod tests {
         let model = std::env::var("REMEDY_TRACE_RMB_MODEL").expect("local model id");
         let client = crate::runtime::Client::new(&origin, Some(&token));
         let (session_tx, session_rx) = mpsc::channel();
-        crate::runtime::create_session(&client, move |session| { let _ = session_tx.send(session); });
+        crate::runtime::create_session(&client, None, move |session| { let _ = session_tx.send(session); });
         let sid = session_rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap().id;
         let mut cpu = CpuCompositor::new();
         let mut gpu = if std::env::var("REMEDY_TRACE_RENDERER").as_deref() == Ok("gpu") {

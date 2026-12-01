@@ -363,14 +363,11 @@ func (s *sessionStore) ListMessages(sessionID string, limit, offset int) ([]Chat
 	return out, rows.Err()
 }
 
-// ListMessagesExport returns up to limit non-reverted messages in chrono order
-// (export / timeline; higher cap than the list UI).
+// ListMessagesExport returns the newest `limit` non-reverted messages in
+// chrono order; limit <= 0 returns every one (a full export loses nothing).
 func (s *sessionStore) ListMessagesExport(sessionID string, limit int) ([]ChatMessage, error) {
 	if limit <= 0 {
-		limit = 2000
-	}
-	if limit > 2000 {
-		limit = 2000
+		limit = -1 // SQLite: no limit
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -488,7 +485,13 @@ func (s *sessionStore) RevertFrom(sessionID, msgID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	res, err := s.db.Exec(
+	// The revert and the new count land together or not at all.
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.Exec(
 		`UPDATE chat_messages SET reverted = 1
 		 WHERE session_id = ? AND reverted = 0 AND (
 		   created_at > ? OR (created_at = ? AND rowid >= ?)
@@ -501,14 +504,21 @@ func (s *sessionStore) RevertFrom(sessionID, msgID string) (int, error) {
 	n, _ := res.RowsAffected()
 	if n > 0 {
 		var live int
-		_ = s.db.QueryRow(
+		if err := tx.QueryRow(
 			`SELECT COUNT(*) FROM chat_messages WHERE session_id = ? AND reverted = 0`,
 			sessionID,
-		).Scan(&live)
-		_, _ = s.db.Exec(
+		).Scan(&live); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(
 			`UPDATE chat_sessions SET message_count = ?, updated_at = ? WHERE id = ?`,
 			live, nowISO(), sessionID,
-		)
+		); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
 	}
 	return int(n), nil
 }

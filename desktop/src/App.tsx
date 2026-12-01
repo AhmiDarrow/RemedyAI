@@ -841,6 +841,10 @@ export default function App() {
       if (cancelled) return
       unsub = subscribeSessionEvents({
         onEvent: (ev) => {
+          if (ev.type === 'projects_updated') {
+            void import('./sidebar/layoutSync').then(({ pullLayout }) => pullLayout())
+            return
+          }
           if (ev.type === 'settings_updated') {
             void getSettings()
               .then((s) => {

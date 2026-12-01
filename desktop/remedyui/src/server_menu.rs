@@ -213,33 +213,64 @@ pub fn now_ms() -> i64 {
 
 pub fn info_from(studio: &Studio, chrome: &Chrome) -> ServerInfo {
     let conn = studio.conn.get();
-    let (running, healthy, mode) = match &conn {
-        Conn::Ready => (true, true, "attached"),
-        Conn::Connecting => (true, false, "starting"),
-        Conn::Error(_) => (false, false, "error"),
-        Conn::Disconnected => (false, false, "down"),
+    let side = runtime::sidecar_snapshot();
+    let (running, healthy) = match &conn {
+        Conn::Ready => (true, true),
+        Conn::Connecting => (true, false),
+        Conn::Error(_) | Conn::Disconnected => (false, false),
+    };
+    let mode = match (&conn, side.pid.is_some(), side.attached_existing) {
+        (Conn::Error(_), ..) => "error",
+        (Conn::Disconnected, ..) => "down",
+        (Conn::Connecting, ..) => "starting",
+        (_, true, _) => "managed",
+        (_, _, true) => "attached",
+        _ => "external",
     };
     ServerInfo {
         mode: mode.into(),
         running,
         healthy,
-        pid: None,
-        started_at_ms: None,
+        pid: side.pid,
+        started_at_ms: side.started_at_ms,
         api_origin: origin(),
         desktop_version: crate::updates::VERSION.into(),
-        launch_cmd: String::new(),
-        unexpected_exits: 0,
-        last_exit_status: String::new(),
-        last_exit_at_ms: None,
+        launch_cmd: side.cmd,
+        unexpected_exits: side.unexpected_exits,
+        last_exit_status: side.last_exit_status,
+        last_exit_at_ms: side.last_exit_at_ms,
         last_error: match conn {
             Conn::Error(e) => e,
             _ => String::new(),
         },
         logs_dir: prefs::logs_dir().display().to_string(),
         output: chrome.server_output.get(),
-        recovery_attempts: 0,
-        recovered_at_ms: None,
+        recovery_attempts: side.recovery_attempts,
+        recovered_at_ms: side.recovered_at_ms,
     }
+}
+
+/// One line per fact a person checks first: state, process, uptime, last crash.
+pub fn summary_lines(info: &ServerInfo, status: &str, now_ms: i64) -> Vec<String> {
+    let mut lines = vec![format!("{status} · {}", info.api_origin)];
+    let since = format_uptime(info.started_at_ms, now_ms);
+    lines.push(match (info.mode.as_str(), info.pid) {
+        ("managed", Some(pid)) => format!("Started by this app · pid {pid} · up {since}"),
+        ("attached", _) => format!("Started outside this app · attached {since} ago"),
+        (mode, _) => format!("Server {mode}"),
+    });
+    if !info.last_exit_status.is_empty() {
+        let recovered = if info.recovered_at_ms.is_some() { "recovered" } else { "not recovered" };
+        lines.push(format!(
+            "Last exit {}: {} · {recovered}",
+            format_ago(info.last_exit_at_ms, now_ms),
+            describe_exit(&info.last_exit_status),
+        ));
+    }
+    if !info.last_error.is_empty() {
+        lines.push(info.last_error.clone());
+    }
+    lines
 }
 
 pub fn indicator(studio: &Studio) -> &'static str {
@@ -258,12 +289,9 @@ fn menu_button(ui: &Ui, id: &'static str, on: impl Fn() + 'static) -> El {
 
 pub fn panel(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
     let unit = ui.theme().spacing.unit;
-    let info = info_from(&studio, &chrome);
-    let status = indicator(&studio);
-    let text = build_diagnostics(&info, status, crate::updates::VERSION, now_ms());
     let c = chrome;
     let u = ui.clone();
-    let copied = text.clone();
+    let s_c = studio.clone();
     let c_r = chrome;
     let s_r = studio.clone();
     let u_r = ui.clone();
@@ -271,8 +299,8 @@ pub fn panel(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
     let u_l = ui.clone();
     let c_d = chrome;
     let u_d = ui.clone();
+    let s_g = studio.clone();
     let show_out = chrome.server_output_open;
-    let u_o = ui.clone();
     let out_ui = ui.clone();
     let out_host = ui.el("server-output");
     let out_h = out_host.clone();
@@ -293,29 +321,39 @@ pub fn panel(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
                 }),
         );
     });
+    // Re-reads on connection changes, so a restart shows up without reopening.
+    let s_sum = studio.clone();
+    let summary = w::text(ui, move || {
+        let info = info_from(&s_sum, &chrome);
+        summary_lines(&info, indicator(&s_sum), now_ms()).join("\n")
+    })
+    .variant("muted")
+    .layout(|l| {
+        l.width = Length::Percent(1.0);
+        l.min_width = Length::Px(0.0);
+    });
     w::column(ui)
         .gap(unit * 2.0)
         .padding(Insets::all(unit * 3.0))
         .style(crate::surface_of(ui))
         .layout(|l| {
-            l.width = Length::Px(300.0);
-            l.max_height = Length::Px(360.0);
+            l.width = Length::Px(320.0);
+            l.max_height = Length::Px(420.0);
         })
-        .child(w::text(ui, format!("{status} · {}", origin())).variant("muted"))
-        .child(w::text(ui, format!("uptime {}", format_uptime(info.started_at_ms, now_ms()))))
+        .child(summary)
         .child(menu_button(ui, "server-copy", move || {
+            // Built at click time: the menu may have been open across a restart.
+            let text = build_diagnostics(&info_from(&s_c, &c), indicator(&s_c), crate::updates::VERSION, now_ms());
             if let Some(app) = c.app() {
-                app.copy(copied.clone(), false);
+                app.copy(text, false);
             }
             c.toast(&u, messages().text(&u, "toast-copied"));
         }))
         .child(menu_button(ui, "server-restart", move || restart(&s_r, c_r, &u_r)))
+        .child(menu_button(ui, "server-diagnostics", move || chrome.open_diagnostics(&s_g)))
         .child(menu_button(ui, "server-logs", move || reveal(prefs::logs_dir(), c_l, &u_l)))
         .child(menu_button(ui, "server-data", move || reveal(prefs::data_dir(), c_d, &u_d)))
-        .child(menu_button(ui, "server-output", move || {
-            let _ = &u_o;
-            show_out.update(|v| *v = !*v);
-        }))
+        .child(menu_button(ui, "server-output", move || show_out.update(|v| *v = !*v)))
         .child(out_host)
 }
 
@@ -398,5 +436,38 @@ mod tests {
         let kill = describe_exit("signal: 9 (SIGKILL)");
         assert!(kill.contains("killed by the OS"), "{kill}");
         assert_eq!(format_ago(Some(0), 2_000), "just now");
+    }
+
+    #[test]
+    fn summary_reports_only_measured_facts() {
+        let mut info = ServerInfo {
+            mode: "managed".into(),
+            running: true,
+            healthy: true,
+            pid: Some(42),
+            started_at_ms: Some(0),
+            api_origin: "http://127.0.0.1:7400".into(),
+            desktop_version: "x".into(),
+            launch_cmd: String::new(),
+            unexpected_exits: 0,
+            last_exit_status: String::new(),
+            last_exit_at_ms: None,
+            last_error: String::new(),
+            logs_dir: String::new(),
+            output: Vec::new(),
+            recovery_attempts: 0,
+            recovered_at_ms: None,
+        };
+        let lines = summary_lines(&info, "connected", 65_000);
+        assert_eq!(lines[1], "Started by this app · pid 42 · up 1m 5s");
+        assert_eq!(lines.len(), 2, "no exit line before any exit");
+        info.last_exit_status = "exit code: 1".into();
+        info.last_exit_at_ms = Some(5_000);
+        info.recovered_at_ms = Some(6_000);
+        let lines = summary_lines(&info, "connected", 65_000);
+        assert!(lines[2].contains("exited with an error") && lines[2].ends_with("recovered"), "{}", lines[2]);
+        info.mode = "attached".into();
+        info.pid = None;
+        assert!(summary_lines(&info, "connected", 65_000)[1].starts_with("Started outside this app"));
     }
 }

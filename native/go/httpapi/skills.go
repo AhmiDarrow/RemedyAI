@@ -110,6 +110,12 @@ func (s *Server) handleDeleteSkill(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		removedFiles = !dirExists(absTarget)
+		// A bundled skill would otherwise be seeded back on the next look.
+		if err := markSkillDeleted(userRoot, filepath.Base(absTarget)); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Deleted, but could not record it, so it may come back: " + err.Error()})
+			return
+		}
+		invalidateSkillsMemo()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"name":          name,

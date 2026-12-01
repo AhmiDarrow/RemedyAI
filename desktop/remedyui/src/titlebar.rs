@@ -14,7 +14,7 @@ use crate::updates::VERSION;
 
 const BAR: f32 = 36.0;
 
-pub fn bar(ui: &Ui, _studio: &Studio, chrome: Chrome) -> El {
+pub fn bar(ui: &Ui, studio: &Studio, chrome: Chrome) -> El {
     let colors = ui.theme().colors.clone();
     let colors_logo = colors.clone();
     let unit = ui.theme().spacing.unit;
@@ -153,17 +153,22 @@ pub fn bar(ui: &Ui, _studio: &Studio, chrome: Chrome) -> El {
             l.shrink = 0.0;
         }))
         .child(surface_switch(ui, chrome))
+        .child(clean_switch(ui))
         .child(drag)
-        .child(
-            w::text(ui, format!("v{VERSION}"))
-                .variant("muted")
-                .padding(Insets {
+        .child(attention(ui, studio.clone()))
+        .child({
+            let u = ui.clone();
+            show(ui, || !crate::clean::on(), move || {
+                w::text(&u, format!("v{VERSION}")).variant("muted").padding(Insets {
                     end: unit * 2.0,
                     start: unit,
                     top: 0.0,
                     bottom: 0.0,
-                }),
-        )
+                })
+            })
+            .el()
+            .layout(|l| l.shrink = 0.0)
+        })
         .child(win_btn(
             ui,
             "win-minimize",
@@ -281,6 +286,13 @@ pub fn menu(ui: &Ui, studio: &Studio, chrome: Chrome) -> El {
                 }
             },
         ))
+        .child(item(ui, chrome, "Clean view".to_string(), "Ctrl+3", Kind::Normal, {
+            let c = chrome;
+            move || {
+                c.menu_open.set(false);
+                crate::clean::toggle();
+            }
+        }))
         .child(sep(ui))
         .child(item(
             ui,
@@ -596,6 +608,42 @@ fn surface_chip(ui: &Ui, chrome: Chrome, studio: bool) -> El {
                 .action(Action::Click)
         }
     })
+}
+
+/// The Clean view switch. Lit while Clean is on.
+fn clean_switch(ui: &Ui) -> El {
+    let colors = ui.theme().colors.clone();
+    let btn = w::button(ui, "Clean", crate::clean::toggle).variant("quiet");
+    let paint = btn.clone();
+    let btn = btn.bind(move || {
+        let _ = paint.clone().style(switch_style(&colors, crate::clean::on()));
+    });
+    w::tooltip(&btn, "Clean view: hide the status bar and fold the side rails. Click again to bring them back.");
+    btn.layout(|l| l.shrink = 0.0).semantics(move || {
+        Semantics::new(Role::Button)
+            .label("Clean view")
+            .selected(crate::clean::on())
+            .action(Action::Click)
+    })
+}
+
+/// In Clean view the status bar is gone, so say here when the server is not
+/// connected. Silent when all is well, and outside Clean view.
+fn attention(ui: &Ui, studio: Studio) -> El {
+    use crate::studio::Conn;
+    w::text(ui, move || {
+        if !crate::clean::on() {
+            return String::new();
+        }
+        match studio.conn.get() {
+            Conn::Ready => String::new(),
+            Conn::Connecting => "Connecting…".into(),
+            Conn::Error(_) | Conn::Disconnected => "Offline".into(),
+        }
+    })
+    .variant("muted")
+    .nowrap()
+    .layout(|l| l.shrink = 0.0)
 }
 
 fn switch_style(colors: &remedy_ui::style::ColorRoles, on: bool) -> StylePatch {

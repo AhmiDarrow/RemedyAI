@@ -918,9 +918,57 @@ fn menu_items(studio: &Studio) -> Vec<MenuItem> {
         if !items.is_empty() {
             items.push(MenuItem::separator());
         }
+        let st = studio.clone();
+        items.push(MenuItem::new("Browse for a local model…", move || browse_local_model(&st)));
         items.push(MenuItem::new("Add a provider…", open_settings_models));
     }
     items
+}
+
+/// Pick a .gguf anywhere on disk: the local host loads it and this chat
+/// switches to it, in one step from the picker.
+fn browse_local_model(studio: &Studio) {
+    let (Some(app), Some(client)) = (crate::settings::host(), studio.runtime()) else {
+        return;
+    };
+    let mut dialog = remedy_ui::host::FileDialog::default();
+    dialog.title = "Choose a local model (.gguf)".into();
+    dialog.filters = vec![("GGUF model".into(), vec!["gguf".into()])];
+    let st = studio.clone();
+    app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| {
+        let Some(path) = paths.into_iter().next() else {
+            return;
+        };
+        let Ok(wake) = waker() else {
+            return;
+        };
+        st.picker_status.set(PickerStatus::Loading);
+        let body = serde_json::json!({
+            "model_path": path.display().to_string(),
+            "enabled": true,
+            "use_as_chat_provider": true,
+        });
+        let (st, c) = (st.clone(), client.clone());
+        runtime::post_json(&client, "rmb/settings", body, move |out| {
+            let _ = wake.post(move || {
+                let detail = match &out {
+                    Ok(v) => v.get("detail").and_then(|d| d.as_str()).map(str::to_string),
+                    Err(e) => Some(e.clone()),
+                };
+                if let Some(msg) = detail {
+                    st.picker_status.set(PickerStatus::Error(msg));
+                    return;
+                }
+                let model = out
+                    .ok()
+                    .and_then(|v| v.get("chat_model").and_then(|m| m.as_str()).map(str::to_string))
+                    .unwrap_or_default();
+                st.picker_status.set(PickerStatus::Ready);
+                refresh(&st, &c);
+                apply(&st, "rmb".into(), model);
+            });
+        });
+    });
 }
 
 #[cfg(test)]

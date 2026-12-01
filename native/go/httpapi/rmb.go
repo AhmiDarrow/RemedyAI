@@ -32,6 +32,42 @@ type RmbController interface {
 	ApplyLive(ctx context.Context, homeDir string, state map[string]any) (map[string]any, error)
 }
 
+// turnUsesRmb: the turn's provider (its own, else the configured one) is RMB.
+func turnUsesRmb(home string, req TurnRequest) bool {
+	prov := ""
+	if req.Provider != nil {
+		prov = strings.TrimSpace(*req.Provider)
+	}
+	if prov == "" {
+		prov = strings.TrimSpace(cfgString(LoadConfig(home), "llm_provider", ""))
+	}
+	return strings.EqualFold(prov, "rmb")
+}
+
+// startRmbForTurn starts the local host for a chat turn when its port is
+// silent, and waits for the model (Start's own deadline). A failure becomes
+// the turn's error, in the host's words, instead of "connection refused".
+func (s *Server) startRmbForTurn(ctx context.Context) error {
+	if s.rmb == nil {
+		return nil
+	}
+	home := ResolveHomeDir(s.homeDir)
+	state := mergeRmbState(loadRmbJSON(home))
+	host := firstNonEmpty(anyString(state["host"]), rmbDefaultHost)
+	port := anyInt(state["port"], rmbDefaultPort)
+	if rmbPortOpen(host, port) {
+		return nil
+	}
+	out, err := s.rmb.Start(ctx, home)
+	if err != nil {
+		return fmt.Errorf("could not start the local model: %w", err)
+	}
+	if !anyBoolDef(out["ok"], false) {
+		return fmt.Errorf("could not start the local model: %s", firstNonEmpty(anyString(out["error"]), "unknown reason"))
+	}
+	return nil
+}
+
 func rmbHome(homeDir string) string {
 	return filepath.Join(ResolveHomeDir(homeDir), "rmb")
 }
@@ -197,9 +233,45 @@ func anyInt(v any, def int) int {
 	return def
 }
 
-func resolveRmbModelPath(state map[string]any, homeDir string) string {
-	if mp := strings.TrimSpace(anyString(state["model_path"])); mp != "" && fileExists(mp) {
+// cleanRmbModelPath trims the quotes Explorer's "Copy as path" adds and refuses
+// a path that is not an existing .gguf, so a typo never silently falls back to
+// another model. An empty path clears the choice.
+func cleanRmbModelPath(raw string) (string, string) {
+	mp := strings.Trim(strings.TrimSpace(raw), `"'`)
+	if mp == "" {
+		return "", ""
+	}
+	if !strings.EqualFold(filepath.Ext(mp), ".gguf") {
+		return "", "Choose a .gguf model file: " + mp
+	}
+	if !fileExists(mp) {
+		return "", "No model file at " + mp
+	}
+	return mp, ""
+}
+
+// rmbPickedModelMissing is the file the owner picked when it is no longer on
+// disk. The host then refuses to start instead of loading some other model.
+func rmbPickedModelMissing(state map[string]any) string {
+	mp := strings.TrimSpace(anyString(state["model_path"]))
+	if mp != "" && !fileExists(mp) {
 		return mp
+	}
+	return ""
+}
+
+// rmbLoadableGGUF: a model file llama-server can be pointed at. Vision
+// projectors and the later parts of a split model are not.
+func rmbLoadableGGUF(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), ".gguf") && fileRole(name) != "mmproj" && !isMultipartSkip(name)
+}
+
+func resolveRmbModelPath(state map[string]any, homeDir string) string {
+	if mp := strings.TrimSpace(anyString(state["model_path"])); mp != "" {
+		if fileExists(mp) {
+			return mp
+		}
+		return "" // picked file is gone: say so, never swap in another model
 	}
 	mid := anyString(state["model_id"])
 	spec := rmbModelByID(mid)
@@ -213,7 +285,7 @@ func resolveRmbModelPath(state map[string]any, homeDir string) string {
 			continue
 		}
 		name := e.Name()
-		if !strings.HasSuffix(strings.ToLower(name), ".gguf") || fileRole(name) == "mmproj" {
+		if !rmbLoadableGGUF(name) {
 			continue
 		}
 		full := filepath.Join(rmbModelsDir(homeDir), name)
@@ -264,35 +336,36 @@ func rmbRuntimeSelectionPath(home string) string {
 	return filepath.Join(rmbHome(home), "runtime", "active.json")
 }
 
+// discoverGGUFs lists loadable models in the Remedy models folder and in the
+// owner's Downloads folder (top level), where browser downloads land.
 func discoverGGUFs(homeDir string) []map[string]any {
 	dir := rmbModelsDir(homeDir)
 	_ = os.MkdirAll(dir, 0o700)
+	out := make([]map[string]any, 0)
+	out = appendGGUFsIn(out, dir, "models")
+	if uh, err := os.UserHomeDir(); err == nil && uh != "" {
+		out = appendGGUFsIn(out, filepath.Join(uh, "Downloads"), "downloads")
+	}
+	return out
+}
+
+func appendGGUFsIn(out []map[string]any, dir, folder string) []map[string]any {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return []map[string]any{}
+		return out
 	}
-	out := make([]map[string]any, 0)
 	for _, e := range ents {
-		if e.IsDir() {
+		if e.IsDir() || !rmbLoadableGGUF(e.Name()) {
 			continue
 		}
-		name := e.Name()
-		if !strings.HasSuffix(strings.ToLower(name), ".gguf") || fileRole(name) == "mmproj" {
-			continue
-		}
-		full := filepath.Join(dir, name)
-		st, err := os.Stat(full)
 		sizeGB := 0.0
-		if err == nil {
-			sizeGB = float64(st.Size()) / (1024 * 1024 * 1024)
+		if info, err := e.Info(); err == nil {
+			sizeGB = float64(info.Size()) / (1024 * 1024 * 1024)
 			sizeGB = float64(int(sizeGB*100+0.5)) / 100
 		}
 		out = append(out, map[string]any{
-			"path": full, "name": name, "size_gb": sizeGB,
+			"path": filepath.Join(dir, e.Name()), "name": e.Name(), "size_gb": sizeGB, "folder": folder,
 		})
-		if len(out) >= 24 {
-			break
-		}
 	}
 	return out
 }
@@ -403,10 +476,13 @@ func (s *Server) rmbStatusPayload() map[string]any {
 	}
 	installed := modelPath != "" && binary != ""
 	var hint any
+	missing := rmbPickedModelMissing(state)
 	if !ready {
 		switch {
+		case missing != "":
+			hint = "The model file you picked is gone: " + missing + ". Browse for it again or pick another."
 		case modelPath == "":
-			hint = "Place any GGUF in ~/.remedy/rmb/models/ and click Start RMB"
+			hint = "Choose a GGUF in Local models (Browse, or download one), then start RMB"
 		case binary == "":
 			hint = "Install llama.cpp in Local models, then start RMB"
 		case loading:
@@ -444,6 +520,7 @@ func (s *Server) rmbStatusPayload() map[string]any {
 			return modelPath
 		}(),
 		"model_present":      modelPath != "",
+		"model_missing":      nullIfEmpty(missing),
 		"runtime_binary":     nullIfEmpty(binary),
 		"runtime_present":    binary != "",
 		"ctx_size":           anyInt(state["ctx_size"], rmbDefaultCtx),
@@ -685,6 +762,14 @@ func (s *Server) handleRmbSettings(w http.ResponseWriter, r *http.Request) {
 	if err := dec.Decode(&patch); err != nil && err != io.EOF {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "invalid JSON body"})
 		return
+	}
+	if raw, ok := patch["model_path"].(string); ok {
+		mp, msg := cleanRmbModelPath(raw)
+		if msg != "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": msg})
+			return
+		}
+		patch["model_path"] = mp
 	}
 	home := ResolveHomeDir(s.homeDir)
 	live := s.claims == nil || !s.claims.AnyActive()

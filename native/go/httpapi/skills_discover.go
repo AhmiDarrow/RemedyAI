@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // skillRecord is one discovered SKILL.md package.
@@ -40,6 +41,18 @@ func (s *Server) skillsHome() string {
 func (s *Server) discoverSkills() []skillRecord {
 	home := s.skillsHome()
 	userRoot := filepath.Join(home, "skills")
+	// Every prompt asks for the skills. Within skillsRecheck of the last look
+	// the list is reused as is: no seeding pass and no stat of every SKILL.md.
+	// Install and delete clear it at once (invalidateSkillsMemo).
+	installedSkillsMemo.Lock()
+	if installedSkillsMemo.recs != nil && installedSkillsMemo.root == userRoot &&
+		time.Since(installedSkillsMemo.checked) < skillsRecheck {
+		out := append([]skillRecord(nil), installedSkillsMemo.recs...)
+		installedSkillsMemo.Unlock()
+		return out
+	}
+	installedSkillsMemo.Unlock()
+
 	seedRoots := skillSeedRoots(home)
 	// Packaged installs often have no cwd checkout — seed missing curated
 	// skills into ~/.remedy/skills (Python SkillRegistry.discover_defaults parity).
@@ -49,6 +62,7 @@ func (s *Server) discoverSkills() []skillRecord {
 	key := skillRootsSignature(append(append([]string{}, seedRoots...), userRoot))
 	installedSkillsMemo.Lock()
 	if installedSkillsMemo.key == key && installedSkillsMemo.recs != nil {
+		installedSkillsMemo.checked, installedSkillsMemo.root = time.Now(), userRoot
 		out := append([]skillRecord(nil), installedSkillsMemo.recs...)
 		installedSkillsMemo.Unlock()
 		return out
@@ -73,8 +87,70 @@ func (s *Server) discoverSkills() []skillRecord {
 	})
 	installedSkillsMemo.Lock()
 	installedSkillsMemo.key, installedSkillsMemo.recs = key, append([]skillRecord(nil), out...)
+	installedSkillsMemo.checked, installedSkillsMemo.root = time.Now(), userRoot
 	installedSkillsMemo.Unlock()
 	return out
+}
+
+// skillsRecheck is how long a skill list is reused before the folders are
+// looked at again; an edit made outside Remedy shows up within this time.
+const skillsRecheck = 2 * time.Second
+
+// invalidateSkillsMemo makes the next discoverSkills look at the folders.
+func invalidateSkillsMemo() {
+	installedSkillsMemo.Lock()
+	installedSkillsMemo.checked = time.Time{}
+	installedSkillsMemo.Unlock()
+}
+
+// deletedSkillsFile lists, one per line, bundled skills the owner deleted, so
+// seeding does not copy them back. The leading dot keeps it out of listings.
+const deletedSkillsFile = ".deleted"
+
+func deletedSkillNames(userRoot string) map[string]bool {
+	out := map[string]bool{}
+	raw, err := os.ReadFile(filepath.Join(userRoot, deletedSkillsFile))
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if name := strings.TrimSpace(line); name != "" {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+func writeDeletedSkillNames(userRoot string, names map[string]bool) error {
+	list := make([]string, 0, len(names))
+	for n := range names {
+		list = append(list, n)
+	}
+	sort.Strings(list)
+	path := filepath.Join(userRoot, deletedSkillsFile)
+	if len(list) == 0 {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	return os.WriteFile(path, []byte(strings.Join(list, "\n")+"\n"), 0o600)
+}
+
+// markSkillDeleted keeps a deleted skill deleted.
+func markSkillDeleted(userRoot, name string) error {
+	names := deletedSkillNames(userRoot)
+	names[name] = true
+	return writeDeletedSkillNames(userRoot, names)
+}
+
+// clearSkillDeleted: installing a skill again undoes its earlier delete.
+func clearSkillDeleted(userRoot, name string) {
+	names := deletedSkillNames(userRoot)
+	if names[name] {
+		delete(names, name)
+		_ = writeDeletedSkillNames(userRoot, names)
+	}
 }
 
 func seedMissingUserSkills(seedRoots []string, userRoot string) {
@@ -82,6 +158,7 @@ func seedMissingUserSkills(seedRoots []string, userRoot string) {
 		return
 	}
 	_ = os.MkdirAll(userRoot, 0o700)
+	deleted := deletedSkillNames(userRoot)
 	for _, root := range seedRoots {
 		entries, err := os.ReadDir(root)
 		if err != nil {
@@ -96,7 +173,7 @@ func seedMissingUserSkills(seedRoots []string, userRoot string) {
 				continue
 			}
 			dst := filepath.Join(userRoot, ent.Name())
-			if dirExists(dst) {
+			if dirExists(dst) || deleted[ent.Name()] {
 				continue
 			}
 			_ = copySkillDir(src, dst)

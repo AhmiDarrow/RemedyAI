@@ -268,13 +268,25 @@ pub fn restart() -> sidecar::RestartOutcome {
     sidecar::restart()
 }
 
-pub use sidecar::{RestartOutcome, note_exiting};
+pub use sidecar::{RestartOutcome, note_exiting, snapshot as sidecar_snapshot};
+
+/// Past 32 MB the log moves to `<name>.1` (replacing the older one), so a
+/// crash-looping sidecar cannot fill the disk while the last run stays readable.
+pub(crate) fn rotate_log(path: &Path) {
+    const ROTATE_AT: u64 = 32 * 1024 * 1024;
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > ROTATE_AT) {
+        let mut old = path.as_os_str().to_owned();
+        old.push(".1");
+        let _ = std::fs::rename(path, PathBuf::from(old));
+    }
+}
 
 pub(crate) fn log_desktop(msg: &str) {
     let path = remedy_home().join("logs").join("desktop.log");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
+    rotate_log(&path);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         use std::io::Write;
         let ts = std::time::SystemTime::now()
@@ -600,21 +612,43 @@ pub fn probe(client: &Client, done: impl FnOnce(bool, Option<String>) + Send + '
         .ok();
 }
 
-/// GET `/api/sessions?limit=100`. Grove sessions are hidden.
+/// GET `/api/sessions`, page by page until the runtime runs out, so every
+/// session is listed however many there are. Grove sessions are hidden.
 pub fn list_sessions(
     client: &Client,
     done: impl FnOnce(Result<Vec<Session>, String>) + Send + 'static,
 ) {
+    const PAGE: usize = 500;
     let http = client.http.clone();
     std::thread::Builder::new()
         .name("remedy-sessions".into())
         .spawn(move || {
             let cancel = Cancel::new();
-            let out = http
-                .send_blocking(Request::get("sessions?limit=100"), &cancel)
-                .map_err(|e| e.to_string())
-                .and_then(|r| r.json::<serde_json::Value>().map_err(|e| e.to_string()))
-                .map(|v| parse_sessions(&v));
+            let mut all = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            let mut offset = 0usize;
+            let out = loop {
+                let page = http
+                    .send_blocking(Request::get(&format!("sessions?limit={PAGE}&offset={offset}")), &cancel)
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r.json::<serde_json::Value>().map_err(|e| e.to_string()));
+                let v = match page {
+                    Ok(v) => v,
+                    Err(e) => break Err(e),
+                };
+                let rows = v.get("sessions").and_then(|s| s.as_array()).map_or(0, |a| a.len());
+                // A chat touched mid-listing moves to the front and could come
+                // round again on a later page: keep its first copy.
+                for sess in parse_sessions(&v) {
+                    if seen.insert(sess.id.clone()) {
+                        all.push(sess);
+                    }
+                }
+                if rows < PAGE {
+                    break Ok(all);
+                }
+                offset += rows;
+            };
             done(out);
         })
         .ok();
@@ -682,14 +716,17 @@ fn parse_sessions(v: &serde_json::Value) -> Vec<Session> {
                 updated_at,
                 claimed,
                 active_request_id,
+                project_missing: row.get("project_missing").and_then(|m| m.as_bool()).unwrap_or(false),
             })
         })
         .collect()
 }
 
 /// POST `/api/sessions`.
+/// POST `/api/sessions`. `project_path` files the new chat under a project.
 pub fn create_session(
     client: &Client,
+    project_path: Option<String>,
     done: impl FnOnce(Result<Session, String>) + Send + 'static,
 ) {
     let http = client.http.clone();
@@ -697,7 +734,10 @@ pub fn create_session(
         .name("remedy-new-session".into())
         .spawn(move || {
             let cancel = Cancel::new();
-            let body = serde_json::json!({ "title": "New chat" });
+            let mut body = serde_json::json!({ "title": "New chat" });
+            if let Some(pp) = project_path {
+                body["project_path"] = serde_json::json!(pp);
+            }
             let out = http
                 .send_blocking(Request::post("sessions").json(&body), &cancel)
                 .map_err(|e| e.to_string())

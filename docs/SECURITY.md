@@ -86,7 +86,16 @@ What it does not cover:
 
 ### Largest request to the local API: `api_max_body_mb`
 
-Default `128`. A request that says it is larger is refused with HTTP 413; one that does not say is cut off at the limit. `0` removes the limit.
+Default `128`. A request that says it is larger is refused with HTTP 413; one that does not say is cut off at the limit. `0` removes the limit. File uploads follow the same setting: the largest file is what fits in one request (about three quarters of it, since uploads travel as base64).
+
+### Outside servers for reaching the PC from mobile data: `connect_rdv_brokers`, `connect_stun_servers`
+
+Both only matter once you turn on rendezvous (`connect_rdv_enabled`) or hole punching (`connect_iroh_punch`); both are off by default, and then pairing contacts no third party.
+
+- `connect_rdv_brokers`: the MQTT brokers that pass the encrypted meeting message between phone and PC, as `host:port;host:port`. Empty uses the public brokers (`broker.emqx.io`, `broker.hivemq.com`, `test.mosquitto.org`). A broker you run yourself keeps even the meeting off other people's machines. The brokers see that a meeting happens, never its contents.
+- `connect_stun_servers`: the servers asked for this PC's public address, as `host:port;host:port`. Empty uses Google's and Cloudflare's; `none` asks no one, and the reachability check then relies on what your router reports and on IPv6.
+
+Neither can be changed from the phone or by Remedy's own tools: like opening the PC to the internet, it is decided at the PC.
 
 ## Protections with no off switch
 

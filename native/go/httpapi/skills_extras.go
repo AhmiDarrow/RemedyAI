@@ -735,6 +735,8 @@ func importSkillPackQuarantine(zipData []byte, destRoot string) ([]string, error
 		if err := os.WriteFile(md, []byte(front), 0o600); err != nil {
 			continue
 		}
+		clearSkillDeleted(destRoot, rec.Name)
+		invalidateSkillsMemo()
 		names = append(names, rec.Name)
 	}
 	if len(names) == 0 {
@@ -853,7 +855,11 @@ func (s *Server) persistSkillRecord(rec skillRecord, meta map[string]string, bod
 		}
 	}
 	front := "---\n" + strings.Join(lines, "\n") + "\n---\n\n" + strings.TrimLeft(body, "\n")
-	return os.WriteFile(md, []byte(front), 0o600)
+	if err := os.WriteFile(md, []byte(front), 0o600); err != nil {
+		return err
+	}
+	invalidateSkillsMemo() // the new status shows on the next look
+	return nil
 }
 
 func (s *Server) loadSkillStats() map[string]any {

@@ -56,7 +56,7 @@ pub(super) fn root(
                 // Hosted chrome already reserves the 36px title bar and the
                 // ~44px status dock. Cap to that remaining column so the
                 // composer and Routines are not painted under the dock.
-                let dock = if crate::chrome::dock_in_host() { 44.0 } else { 0.0 };
+                let dock = if crate::chrome::dock_in_host() { crate::clean::dock_height() } else { 0.0 };
                 let h = (cap_ui.window_size().height - TITLE_BAR - dock).max(160.0);
                 let _ = cap.clone().layout(|l| {
                     l.height = Length::Px(h);

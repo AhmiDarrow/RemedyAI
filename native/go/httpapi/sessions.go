@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -41,6 +43,9 @@ type ChatSession struct {
 	Pinned   bool     `json:"pinned"`
 	Archived bool     `json:"archived"`
 	Tags     []string `json:"tags"`
+	// ProjectMissing: project_path is set but that folder is gone (moved,
+	// renamed or deleted). Every window can say so instead of hiding it.
+	ProjectMissing bool `json:"project_missing,omitempty"`
 }
 
 type createSessionRequest struct {
@@ -122,6 +127,8 @@ CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id
 type sessionStore struct {
 	mu sync.Mutex
 	db *sql.DB
+	// memSchemaReady: the partner memory DDL ran once; later reads skip it.
+	memSchemaReady atomic.Bool
 }
 
 func openSessionStore(path string) (*sessionStore, error) {
@@ -132,7 +139,14 @@ func openSessionStore(path string) (*sessionStore, error) {
 			return nil, fmt.Errorf("session db dir: %w", err)
 		}
 	}
-	db, err := sql.Open("sqlite", path)
+	dsn := path
+	if path != ":memory:" {
+		// Pragmas in the DSN apply to every connection the pool ever opens; an
+		// Exec below covers only the first, and a reopened one would lose WAL,
+		// the busy timeout and cascade deletes.
+		dsn = usageDSN(path) + "&_pragma=foreign_keys(1)"
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -157,6 +171,7 @@ func openSessionStore(path string) (*sessionStore, error) {
 		return nil, err
 	}
 	if _, err := db.Exec(sessionMetaSchema); err != nil {
+		_ = db.Close()
 		return nil, err
 	}
 	if _, err := db.Exec(chatSessionsSchema); err != nil {
@@ -438,9 +453,7 @@ func (s *sessionStore) List(limit, offset int) ([]ChatSession, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	if limit > 500 {
-		limit = 500
-	}
+	// No ceiling: a quiet clamp made has_more false while sessions remained.
 	if offset < 0 {
 		offset = 0
 	}
@@ -449,7 +462,11 @@ func (s *sessionStore) List(limit, offset int) ([]ChatSession, error) {
 	rows, err := s.db.Query(
 		`SELECT id, title, model, agent, project_path, llm_provider, message_count,
 			origin_channel, external_chat_id, external_user, created_at, updated_at
-		 FROM chat_sessions ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
+		 FROM chat_sessions
+		 -- Hive sessions are mother-private, never the owner sidebar. Filtered
+		 -- here, not after LIMIT, so a page is full and has_more stays true.
+		 WHERE substr(id, 1, 5) != 'hive_'
+		 ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
 		limit, offset,
 	)
 	if err != nil {
@@ -461,10 +478,6 @@ func (s *sessionStore) List(limit, offset int) ([]ChatSession, error) {
 		sess, err := scanSession(rows)
 		if err != nil {
 			return nil, err
-		}
-		// Hive sessions are mother-private — never the owner sidebar.
-		if strings.HasPrefix(sess.ID, "hive_") {
-			continue
 		}
 		out = append(out, sess)
 	}
@@ -592,22 +605,60 @@ func (s *sessionStore) Update(id string, req updateSessionRequest) (ChatSession,
 	return sess, true, nil
 }
 
+// SetProjectPath files many sessions under one project (nil = none) in one
+// transaction. updated_at is left alone: filing a chat is not chatting.
+func (s *sessionStore) SetProjectPath(ids []string, projectPath *string) (updated, missing []string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	updated, missing = make([]string, 0, len(ids)), make([]string, 0)
+	for _, id := range ids {
+		res, err := tx.Exec(`UPDATE chat_sessions SET project_path = ? WHERE id = ?`, nullStr(projectPath), id)
+		if err != nil {
+			return nil, nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			missing = append(missing, id)
+			continue
+		}
+		updated = append(updated, id)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, nil, err
+	}
+	return updated, missing, nil
+}
+
 func (s *sessionStore) Delete(id string) (bool, error) {
 	sid := strings.TrimSpace(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.Exec(`DELETE FROM chat_messages WHERE session_id = ?`, sid); err != nil {
+	// One transaction: a failure part way never leaves a listed session whose
+	// messages are already gone.
+	tx, err := s.db.Begin()
+	if err != nil {
 		return false, err
 	}
-	if _, err := s.db.Exec(`DELETE FROM session_meta WHERE session_id = ?`, sid); err != nil {
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM chat_messages WHERE session_id = ?`, sid); err != nil {
 		return false, err
 	}
-	res, err := s.db.Exec(`DELETE FROM chat_sessions WHERE id = ?`, sid)
+	if _, err := tx.Exec(`DELETE FROM session_meta WHERE session_id = ?`, sid); err != nil {
+		return false, err
+	}
+	res, err := tx.Exec(`DELETE FROM chat_sessions WHERE id = ?`, sid)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
 		return false, err
 	}
 	return n > 0, nil
@@ -618,8 +669,26 @@ func (s *sessionStore) HasProjectPath(path string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM chat_sessions WHERE project_path = ?`, path).Scan(&n)
+	var err error
+	if runtime.GOOS == "windows" {
+		// Windows paths ignore case and take either slash: C:\Proj is c:/proj.
+		err = s.db.QueryRow(
+			`SELECT COUNT(*) FROM chat_sessions WHERE lower(replace(project_path, '/', '\')) = lower(?)`,
+			filepath.Clean(path),
+		).Scan(&n)
+	} else {
+		err = s.db.QueryRow(`SELECT COUNT(*) FROM chat_sessions WHERE project_path = ?`, path).Scan(&n)
+	}
 	return n > 0, err
+}
+
+// sameProjectPath compares two project folders the way the OS does.
+func sameProjectPath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 func (s *sessionStore) Count() (int, error) {
@@ -721,9 +790,19 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
 		return
 	}
+	missing := map[string]bool{} // one stat per distinct folder, not per session
 	for i := range sessions {
 		applyMeta(&sessions[i], meta[sessions[i].ID])
 		s.decorateLiveness(&sessions[i])
+		if pp := sessions[i].ProjectPath; pp != nil && !isUnsetProjectPath(*pp) {
+			gone, seen := missing[*pp]
+			if !seen {
+				_, err := existingDir(*pp)
+				gone = err != nil
+				missing[*pp] = gone
+			}
+			sessions[i].ProjectMissing = gone
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sessions": sessions,
@@ -747,6 +826,16 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if s.phoneNewProjectFolder(r, req.ProjectPath) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"detail": phoneProjectFolderDetail})
 		return
+	}
+	// The same resolution as a bulk move or import: absolute, ~ expanded,
+	// protected folders refused. A relative path would follow the runtime's cwd.
+	if req.ProjectPath != nil {
+		pp, err := s.resolveSessionProject(req.ProjectPath)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
+			return
+		}
+		req.ProjectPath = pp
 	}
 	sess, err := s.sessions.Create(req)
 	if err != nil {
@@ -817,6 +906,14 @@ func (s *Server) handleUpdateSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"detail": phoneProjectFolderDetail})
 		return
 	}
+	if req.ProjectPath.Set && req.ProjectPath.Value != nil {
+		pp, err := s.resolveSessionProject(req.ProjectPath.Value)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
+			return
+		}
+		req.ProjectPath.Value = pp
+	}
 	sess, ok, err := s.sessions.Update(id, req)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
@@ -885,10 +982,22 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		Type:      "session_deleted",
 		SessionID: id,
 	})
+	// The delete dialog promises the session's attachments go too. Only this
+	// session's own folder under attachments/, never the root itself.
+	cascade := map[string]any{}
+	home := s.attachmentHomeDir()
+	if dir, root := sessionAttachmentsDir(id, home), attachmentsRoot(home); dir != "" && root != "" &&
+		filepath.Clean(dir) != filepath.Clean(root) && pathUnder(dir, root) {
+		if err := os.RemoveAll(dir); err != nil {
+			cascade["attachments_error"] = err.Error()
+		} else {
+			cascade["attachments"] = true
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":     "deleted",
 		"session_id": id,
-		"cascade":    map[string]any{},
+		"cascade":    cascade,
 	})
 }
 

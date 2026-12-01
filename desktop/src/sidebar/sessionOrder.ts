@@ -1,6 +1,7 @@
 /** Client preference: per-project session order in the sidebar (localStorage). */
 
 import { projectKey } from '../utils/sessionProjects'
+import { schedulePush } from './layoutSync'
 
 const KEY = 'remedy.sessionOrder.v1'
 
@@ -30,6 +31,7 @@ function writeMap(map: OrderMap) {
   } catch {
     /* quota */
   }
+  schedulePush()
 }
 
 export function getSessionOrderMap(): OrderMap {

@@ -379,8 +379,9 @@ func (s *Server) handleConnectPairStart(w http.ResponseWriter, r *http.Request) 
 	// The rendezvous line names public MQTT brokers. The phone tries every
 	// host it is given, so the line is added only when the owner has turned
 	// rendezvous on. With it off, pairing contacts no third party.
-	if cfgBool(LoadConfig(s.homeDir), "connect_rdv_enabled", false) {
-		qr = qr + "\nrdv=" + connect.RDVQRValue()
+	if cfg := LoadConfig(s.homeDir); cfgBool(cfg, "connect_rdv_enabled", false) {
+		// connect_rdv_brokers: the owner's own brokers in place of the public list.
+		qr = qr + "\nrdv=" + connect.RDVQRValueOf(connect.ParseRDVBrokers(cfgString(cfg, "connect_rdv_brokers", "")))
 	}
 	var exp any
 	for _, line := range strings.Split(qr, "\n") {

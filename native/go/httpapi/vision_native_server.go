@@ -713,11 +713,14 @@ func nvKnobStr(cfg ConfigMap, key string) string {
 	return strings.ToLower(strings.TrimSpace(s))
 }
 
-func nvClamp(v, lo, hi, def int) int {
+// nvAtLeast applies the default for 0 and a floor llama.cpp needs. No ceiling:
+// the owner's hardware decides how far a setting can go, and llama-server
+// itself reports a value it cannot run.
+func nvAtLeast(v, lo, def int) int {
 	if v == 0 {
 		v = def
 	}
-	return max(lo, min(hi, v))
+	return max(lo, v)
 }
 
 func nvHas(help []byte, needles ...string) bool {
@@ -734,9 +737,9 @@ func nvHas(help []byte, needles ...string) bool {
 }
 
 func nvBuildCommand(binary, model, mmproj, host string, port, ngl int, cfg ConfigMap, help []byte) []string {
-	slots := nvClamp(resolveAdvancedInt(cfg, "mind_slots"), 1, 8, 2)
-	ctx := nvClamp(resolveAdvancedInt(cfg, "mind_ctx"), 2048, 32768, 8192)
-	imageMax := nvClamp(resolveAdvancedInt(cfg, "mind_image_max_tokens"), 64, 4096, 1024)
+	slots := nvAtLeast(resolveAdvancedInt(cfg, "mind_slots"), 1, 2)
+	ctx := nvAtLeast(resolveAdvancedInt(cfg, "mind_ctx"), 2048, 8192)
+	imageMax := nvAtLeast(resolveAdvancedInt(cfg, "mind_image_max_tokens"), 64, 1024)
 	kv := nvKnobStr(cfg, "mind_kv_cache")
 	switch kv {
 	case "q8_0", "f16", "bf16", "f8_e4m3":
@@ -744,7 +747,7 @@ func nvBuildCommand(binary, model, mmproj, host string, port, ngl int, cfg Confi
 		kv = "q8_0"
 	}
 	cacheRAM := resolveAdvancedInt(cfg, "mind_cache_ram_mib")
-	draftN := nvClamp(resolveAdvancedInt(cfg, "mind_spec_draft_n"), 1, 8, 3)
+	draftN := nvAtLeast(resolveAdvancedInt(cfg, "mind_spec_draft_n"), 1, 3)
 
 	cmd := []string{binary, "-m", model, "--mmproj", mmproj, "--host", host,
 		"--port", strconv.Itoa(port), "--ctx-size", strconv.Itoa(ctx), "-ngl", strconv.Itoa(ngl)}

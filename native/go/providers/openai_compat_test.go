@@ -695,3 +695,18 @@ func TestSSEUsageSplitsCachedInput(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSSEReadsFramesOverOneMiB(t *testing.T) {
+	big := strings.Repeat("x", 2<<20)
+	body := "data: {\"choices\":[{\"delta\":{\"content\":\"" + big + "\"}}]}\n\ndata: [DONE]\n"
+	out := make(chan cognition.ModelEvent, 64)
+	go func() { parseSSE(context.Background(), strings.NewReader(body), out); close(out) }()
+	got, done := 0, false
+	for ev := range out {
+		got += len(ev.Text)
+		done = done || ev.Done
+	}
+	if got != len(big) || !done {
+		t.Fatalf("got %d bytes of %d, done=%v", got, len(big), done)
+	}
+}

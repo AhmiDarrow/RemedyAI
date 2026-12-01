@@ -174,6 +174,24 @@ func clampFilesBase(base string) string {
 	return resolved
 }
 
+// existingDir resolves a project folder without creating it. A session's or
+// the settings' project that was moved or deleted must show up as missing,
+// not come back as a new empty folder the work then silently happens in.
+func existingDir(path string) (string, error) {
+	abs, err := resolveAbsPath(path)
+	if err != nil {
+		return "", err
+	}
+	st, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if !st.IsDir() {
+		return "", errors.New("project path is not a directory")
+	}
+	return abs, nil
+}
+
 func ensureDir(path string) (string, error) {
 	abs, err := resolveAbsPath(path)
 	if err != nil {

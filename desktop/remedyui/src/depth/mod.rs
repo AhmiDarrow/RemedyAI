@@ -10,6 +10,7 @@ pub(crate) mod dialogs;
 mod markdown;
 pub(crate) mod markup;
 pub(crate) mod panels;
+pub(crate) mod projects;
 
 pub(crate) mod logic;
 
@@ -469,7 +470,19 @@ impl Depth {
         }
     }
 
+    /// A local change to the order: cache it and hand it to the runtime,
+    /// which every window reads.
     pub fn save_order(&self) {
+        if !self.save_enabled {
+            return;
+        }
+        self.save_order_cache();
+        projects::push_live();
+    }
+
+    /// Cache the order for the next start only (also used for a layout that
+    /// came from the runtime, which must not be pushed back).
+    pub fn save_order_cache(&self) {
         if !self.save_enabled {
             return;
         }

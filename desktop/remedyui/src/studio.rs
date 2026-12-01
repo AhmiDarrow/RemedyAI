@@ -83,6 +83,8 @@ pub struct Session {
     pub claimed: bool,
     /// Server request id for a claimed turn, when one is attached.
     pub active_request_id: String,
+    /// The project folder was moved or deleted (the runtime checked).
+    pub project_missing: bool,
 }
 
 impl Session {
@@ -99,6 +101,7 @@ impl Session {
             updated_at: None,
             claimed: false,
             active_request_id: String::new(),
+            project_missing: false,
         }
     }
 }
@@ -422,7 +425,16 @@ impl Studio {
             self.depth.creating_session.set(false);
             return;
         };
-        runtime::create_session(&client, move |out| {
+        // A new chat starts in the project of the chat you are in (unless that
+        // folder is gone), like opening a new tab in the same workspace.
+        let project = self.active.get().and_then(|id| {
+            self.sessions
+                .get()
+                .into_iter()
+                .find(|s| s.id == id && !s.project_missing)
+                .and_then(|s| s.project_path)
+        });
+        runtime::create_session(&client, project, move |out| {
             let _ = waker.post(move || match out {
                 Ok(s) => {
                     studio.sessions.update(|list| {
@@ -656,6 +668,8 @@ impl Studio {
         }
         self.adding_project.set(false);
         self.project_draft.set(String::new());
+        // An empty project folder now outlives a restart and shows in every window.
+        crate::depth::projects::push(self);
     }
 
     /// Moves `id` to `project_path` (None = no project).
@@ -777,6 +791,7 @@ impl Studio {
                 });
             }
         });
+        crate::depth::projects::push(self);
     }
 
     /// Sets Chat, Plan, or Build.
@@ -1014,6 +1029,8 @@ impl Studio {
                 }
             });
         });
+        crate::depth::projects::bind(self);
+        crate::depth::projects::pull(self);
         crate::model_picker::refresh(self, client);
     }
 }
@@ -1112,7 +1129,7 @@ pub fn grouped(
     for s in &visible {
         if !paths
             .iter()
-            .any(|p| p.as_deref() == s.project_path.as_deref())
+            .any(|p| crate::depth::logic::same_project(p.as_deref(), s.project_path.as_deref()))
         {
             paths.push(s.project_path.clone());
         }
@@ -1125,12 +1142,12 @@ pub fn grouped(
     for path in paths {
         let collapsed = projects
             .iter()
-            .find(|p| p.path == path)
+            .find(|p| crate::depth::logic::same_project(p.path.as_deref(), path.as_deref()))
             .map(|p| p.collapsed)
             .unwrap_or(false);
         let members: Vec<Session> = visible
             .iter()
-            .filter(|s| s.project_path == path)
+            .filter(|s| crate::depth::logic::same_project(s.project_path.as_deref(), path.as_deref()))
             .cloned()
             .collect();
         if members.is_empty() && path.is_some() && !projects.iter().any(|p| p.path == path) {

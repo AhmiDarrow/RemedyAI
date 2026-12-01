@@ -23,7 +23,7 @@ import (
 func defaultStreamHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: 0,
-		Transport: &http.Transport{
+		Transport: idleTransport{base: &http.Transport{
 			Proxy: http.ProxyFromEnvironment,
 			DialContext: (&net.Dialer{
 				Timeout:   30 * time.Second,
@@ -34,8 +34,48 @@ func defaultStreamHTTPClient() *http.Client {
 			IdleConnTimeout:       90 * time.Second,
 			ExpectContinueTimeout: 1 * time.Second,
 			ForceAttemptHTTP2:     true,
-		},
+		}},
 	}
+}
+
+// streamIdleLimit is how long a response body may send nothing before the
+// connection counts as dead. Generous: a local model reading a long prompt on
+// the CPU, or a model thinking without streaming its thoughts, can be silent
+// for minutes on a healthy connection. Without any limit a dropped connection
+// held the session until the owner pressed Stop.
+var streamIdleLimit = 10 * time.Minute
+
+// idleTransport closes a response body that has been silent for
+// streamIdleLimit, so the reader gets an error and the turn ends as incomplete.
+type idleTransport struct{ base http.RoundTripper }
+
+func (t idleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(req)
+	if err != nil || resp == nil || resp.Body == nil {
+		return resp, err
+	}
+	b := &idleBody{rc: resp.Body}
+	b.timer = time.AfterFunc(streamIdleLimit, func() { _ = b.rc.Close() })
+	resp.Body = b
+	return resp, nil
+}
+
+type idleBody struct {
+	rc    io.ReadCloser
+	timer *time.Timer
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	n, err := b.rc.Read(p)
+	if n > 0 {
+		b.timer.Reset(streamIdleLimit)
+	}
+	return n, err
+}
+
+func (b *idleBody) Close() error {
+	b.timer.Stop()
+	return b.rc.Close()
 }
 
 // OpenAICompat streams OpenAI-compatible chat completions SSE into cognition.ModelEvent.
@@ -733,23 +773,25 @@ func (p *sseParser) chunk(c sseChunk) bool {
 
 // parseSSE streams chat-completions SSE frames into out. Tool calls are
 // flushed on any finish_reason and at [DONE] or end of body; a read error
-// (frame over the scanner limit, broken connection) ends the stream without
+// (broken connection, or silent past streamIdleLimit) ends the stream without
 // Done so the engine reports it as incomplete.
 func parseSSE(ctx context.Context, body io.Reader, out chan<- cognition.ModelEvent) {
-	scanner := bufio.NewScanner(body)
-	// Provider frames can be large when tool args stream in.
-	buf := make([]byte, 0, 64*1024)
-	scanner.Buffer(buf, 1024*1024)
+	// A reader, not a Scanner: a frame has no size cap, so a tool call that
+	// streams a large file in one data: line is not cut off.
+	reader := bufio.NewReaderSize(body, 64*1024)
+	var readErr error
 
 	p := &sseParser{ctx: ctx, out: out, tools: map[int]*toolAcc{}}
 	sawDone := false
-	for scanner.Scan() {
+	for readErr == nil {
 		select {
 		case <-ctx.Done():
 			return
 		default:
 		}
-		line := scanner.Text()
+		raw, err := reader.ReadString('\n')
+		readErr = err // the last line may arrive with io.EOF and is still read
+		line := strings.TrimRight(raw, "\r\n")
 		if !strings.HasPrefix(line, "data:") {
 			continue
 		}
@@ -766,7 +808,7 @@ func parseSSE(ctx context.Context, body io.Reader, out chan<- cognition.ModelEve
 			return
 		}
 	}
-	if scanner.Err() != nil || p.finished {
+	if (readErr != nil && readErr != io.EOF) || p.finished {
 		return
 	}
 	if !p.flushTools() {

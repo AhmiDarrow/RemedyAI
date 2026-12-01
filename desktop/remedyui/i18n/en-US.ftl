@@ -412,6 +412,7 @@ server-restart = Restart server
 server-restarting = Restarting…
 server-logs = Open logs
 server-data = Data folder
+server-diagnostics = Diagnostics
 server-copy = Copy diagnostics
 server-output = Live output
 server-menu = Server

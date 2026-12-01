@@ -84,7 +84,7 @@ func (s *Server) sessionProjectPath(sessionID string) string {
 func (s *Server) resolveFilesBase(sessionID string) (base string, source string) {
 	if env := filesEnvRoot(); env != "" {
 		if sess := s.sessionProjectPath(sessionID); sess != "" {
-			if abs, err := ensureDir(sess); err == nil {
+			if abs, err := existingDir(sess); err == nil {
 				return clampFilesBase(abs), "session"
 			}
 		}
@@ -94,17 +94,17 @@ func (s *Server) resolveFilesBase(sessionID string) (base string, source string)
 		return clampFilesBase(env), "env"
 	}
 	if sess := s.sessionProjectPath(sessionID); sess != "" && !isUnsetProjectPath(sess) {
-		if abs, err := ensureDir(sess); err == nil {
+		if abs, err := existingDir(sess); err == nil {
 			return clampFilesBase(abs), "session"
 		}
-		return clampFilesBase(sess), "session"
+		return clampFilesBase(sess), "session_missing"
 	}
 	raw := s.configProjectRaw()
 	if !isUnsetProjectPath(raw) {
-		if abs, err := ensureDir(raw); err == nil {
+		if abs, err := existingDir(raw); err == nil {
 			return clampFilesBase(abs), "config"
 		}
-		return clampFilesBase(raw), "config"
+		return clampFilesBase(raw), "config_missing"
 	}
 	if owner := defaultOwnerFilesBase(); owner != "" {
 		return clampFilesBase(owner), "owner_workspace"
@@ -197,24 +197,30 @@ func isPackagedInstallDir(path string) bool {
 	return false
 }
 
-// maxListed bounds one folder listing; a longer folder is cut and reported as truncated.
-const maxListed = 1000
+// workspaceListMax is workspace_list_max: entries one folder listing returns
+// before it is cut and reported as truncated. 0 (default) lists everything.
+func workspaceListMax(cfg ConfigMap) int {
+	return max(0, cfgInt(cfg, "workspace_list_max", 0))
+}
 
-// listFileEntries lists `listed`. Entry paths are relative to `base`, or absolute
+// workspaceSearchResults is workspace_search_results: how many matches a file
+// search returns. 0 means every match.
+func workspaceSearchResults(cfg ConfigMap) int {
+	return max(0, cfgInt(cfg, "workspace_search_results", 200))
+}
+
+// listFileEntries lists `listed`, at most `limit` entries (0 = all). Entry paths are relative to `base`, or absolute
 // (forward slashes) when base is empty: the form a folder outside the project needs,
 // so opening an entry never resolves against the project root.
-func listFileEntries(listed, base string) ([]fileEntry, bool) {
+func listFileEntries(listed, base string, limit int) ([]fileEntry, bool) {
 	entries := make([]fileEntry, 0, 32)
 	dirents, err := os.ReadDir(listed)
 	if err != nil {
 		return entries, false
 	}
-	names := make([]string, 0, len(dirents))
+	// ReadDir returns entries sorted by name already.
 	for _, d := range dirents {
-		names = append(names, d.Name())
-	}
-	sort.Strings(names)
-	for _, name := range names {
+		name := d.Name()
 		if strings.HasPrefix(name, ".") || isJunkListingName(name) {
 			continue
 		}
@@ -225,11 +231,16 @@ func listFileEntries(listed, base string) ([]fileEntry, bool) {
 				continue
 			}
 		}
-		info, err := os.Stat(full)
+		// The directory read already carries size and time; only a link needs
+		// a Stat, to describe what it points at.
+		info, err := d.Info()
+		if err == nil && d.Type()&os.ModeSymlink != 0 {
+			info, err = os.Stat(full)
+		}
 		if err != nil {
 			continue
 		}
-		if len(entries) >= maxListed {
+		if limit > 0 && len(entries) >= limit {
 			return entries, true
 		}
 		entries = append(entries, fileEntry{
@@ -249,7 +260,7 @@ func fileSize(info os.FileInfo) int64 {
 	return info.Size()
 }
 
-func filesPayload(listed, base, requestPath string) map[string]any {
+func filesPayload(listed, base, requestPath string, limit int) map[string]any {
 	shown := "."
 	if listed != base {
 		if rel, err := filepath.Rel(base, listed); err == nil {
@@ -263,7 +274,7 @@ func filesPayload(listed, base, requestPath string) map[string]any {
 	if raw != "" && (filepath.IsAbs(raw) || (len(raw) > 1 && raw[1] == ':' && isDriveLetter(raw[0]))) {
 		shown = listed
 	}
-	files, truncated := listFileEntries(listed, base)
+	files, truncated := listFileEntries(listed, base, limit)
 	return map[string]any{
 		"files":     files,
 		"path":      shown,
@@ -274,8 +285,8 @@ func filesPayload(listed, base, requestPath string) map[string]any {
 
 // filesOutsidePayload lists a folder outside the project: the path and every entry are
 // absolute, and root stays the project so "." still leads home.
-func filesOutsidePayload(listed, project string) map[string]any {
-	files, truncated := listFileEntries(listed, "")
+func filesOutsidePayload(listed, project string, limit int) map[string]any {
+	files, truncated := listFileEntries(listed, "", limit)
 	return map[string]any{
 		"files":     files,
 		"path":      filepath.ToSlash(listed),
@@ -362,7 +373,7 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		writeJSON(w, http.StatusOK, filesPayload(listed, jailBase, path))
+		writeJSON(w, http.StatusOK, filesPayload(listed, jailBase, path, workspaceListMax(LoadConfig(s.homeDir))))
 		return
 	}
 
@@ -404,9 +415,13 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	payload := filesPayload(listed, jailBase, path)
-	if !pathUnder(listed, jailBase) {
-		payload = filesOutsidePayload(listed, jailBase)
+	// One read of the folder: the outside form is not built after the inside one.
+	limit := workspaceListMax(LoadConfig(s.homeDir))
+	var payload map[string]any
+	if pathUnder(listed, jailBase) {
+		payload = filesPayload(listed, jailBase, path, limit)
+	} else {
+		payload = filesOutsidePayload(listed, jailBase, limit)
 	}
 	payload["places"] = filePlaces(scope, roots)
 	writeJSON(w, http.StatusOK, payload)
@@ -475,9 +490,10 @@ func (s *Server) handleSearchFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	const maxResults = 50
-	const maxScanned = 8000
-	const maxDepth = 8
+	// No ceiling on files scanned or depth: junk folders are skipped, and the
+	// walk stops when the person stops waiting (the request is cancelled).
+	maxResults := workspaceSearchResults(LoadConfig(s.homeDir))
+	ctx := r.Context()
 	needle := strings.ToLower(safeQuery)
 	results := make([]fileEntry, 0, 16)
 	scanned := 0
@@ -489,29 +505,20 @@ func (s *Server) handleSearchFiles(w http.ResponseWriter, r *http.Request) {
 		if path == resolved {
 			return nil
 		}
+		if ctx.Err() != nil {
+			return filepath.SkipAll
+		}
 		rel, err := filepath.Rel(resolved, path)
 		if err != nil {
 			return nil
-		}
-		depth := 0
-		if rel != "." {
-			depth = len(strings.FieldsFunc(rel, func(r rune) bool {
-				return r == '/' || r == '\\'
-			}))
 		}
 		name := d.Name()
 		if d.IsDir() {
 			if _, skip := filesSearchSkipDirs[name]; skip || strings.HasPrefix(name, ".") {
 				return filepath.SkipDir
 			}
-			if depth >= maxDepth {
-				return filepath.SkipDir
-			}
 		}
 		scanned++
-		if scanned > maxScanned {
-			return filepath.SkipAll
-		}
 		if strings.HasPrefix(name, ".") {
 			return nil
 		}
@@ -523,7 +530,7 @@ func (s *Server) handleSearchFiles(w http.ResponseWriter, r *http.Request) {
 			hit.Size, hit.Modified = fileSize(info), info.ModTime().Unix()
 		}
 		results = append(results, hit)
-		if len(results) >= maxResults {
+		if maxResults > 0 && len(results) >= maxResults {
 			return filepath.SkipAll
 		}
 		return nil
@@ -583,7 +590,7 @@ func listWorkspaceEntries(root string, limit int) []workspaceEntry {
 func (s *Server) handleGetWorkspace(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.URL.Query().Get("session_id")
 	root, source := s.resolveFilesBase(sessionID)
-	if abs, err := ensureDir(root); err == nil {
+	if abs, err := existingDir(root); err == nil {
 		root = abs
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -12,12 +12,6 @@ import (
 	"unicode"
 )
 
-const (
-	exportContentCap  = 48_000
-	exportToolCap     = 2_000
-	exportMaxMessages = 2_000
-)
-
 var (
 	exportRedactRE = regexp.MustCompile(`(?i)\b(sk-[A-Za-z0-9_\-]{8,}|Bearer\s+\S+|api[_-]?key\s*[:=]\s*\S+)`)
 	inlineImageRE  = regexp.MustCompile(`data:image/[^;]+;base64,[A-Za-z0-9+/=]+`)
@@ -38,7 +32,7 @@ func (s *Server) handleExportSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Session not found"})
 		return
 	}
-	msgs, err := s.sessions.ListMessagesExport(sid, exportMaxMessages)
+	msgs, err := s.sessions.ListMessagesExport(sid, 0) // every message, nothing omitted
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
 		return
@@ -297,21 +291,12 @@ func exportContent(content, role string) string {
 		return ""
 	}
 	content = redactExport(content)
-	capN := exportContentCap
+	// Whole messages: an export that cut text could not be imported back intact.
 	if strings.EqualFold(role, "tool") {
-		capN = exportToolCap
-		one := strings.Join(strings.Fields(content), " ")
-		if len(one) > capN {
-			return one[:capN] + fmt.Sprintf("…[tool output truncated %d chars]", len(one)-capN)
-		}
-		return one
+		return strings.Join(strings.Fields(content), " ")
 	}
 	cleaned := inlineImageRE.ReplaceAllString(content, "[image omitted in export]")
-	if len(cleaned) <= capN {
-		return strings.TrimRight(cleaned, "\n")
-	}
-	return strings.TrimRight(cleaned[:capN], "\n") +
-		fmt.Sprintf("\n\n…[export truncated %d chars]", len(cleaned)-capN)
+	return strings.TrimRight(cleaned, "\n")
 }
 
 func formatSessionTxt(title, sessionID string, messages []ChatMessage, model, agent *string) string {
@@ -326,14 +311,7 @@ func formatSessionTxt(title, sessionID string, messages []ChatMessage, model, ag
 		"Source-Session-ID: "+sessionID,
 		"Exported: "+time.Now().UTC().Format(time.RFC3339),
 	)
-	total := len(messages)
-	if total > exportMaxMessages {
-		lines = append(lines, fmt.Sprintf(
-			"Messages: %d (exporting last %d; older omitted for size)", total, exportMaxMessages))
-		messages = messages[total-exportMaxMessages:]
-	} else {
-		lines = append(lines, fmt.Sprintf("Messages: %d", total))
-	}
+	lines = append(lines, fmt.Sprintf("Messages: %d", len(messages)))
 	lines = append(lines, "")
 	for _, m := range messages {
 		role := strings.ToLower(strings.TrimSpace(m.Role))

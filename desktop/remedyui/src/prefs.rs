@@ -1,8 +1,8 @@
 //! Desktop prefs (`~/.remedy/desktop.json`) and launch-at-login.
 //!
 //! `REMEDY_DESKTOP_NO_SPAWN` (tests, this shared box) never reads or writes
-//! the real home directory. `close_to_tray` is always on, matching the
-//! current app: the title-bar close hides the window.
+//! the real home directory. `close_to_tray` (on by default) makes the
+//! window's close hide it to the tray; off, closing quits.
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +26,12 @@ pub struct DesktopPrefs {
     pub font_scale: String,
     #[serde(default)]
     pub launch_at_login: bool,
+    /// Clean view: no status bar, rails folded, a bare title bar.
+    #[serde(default)]
+    pub clean: bool,
+    /// Rail modes ("open,icons") to put back when Clean is turned off.
+    #[serde(default)]
+    pub clean_rails: String,
     /// The terminal's shell: an id from `slides::pty::shells`, a full path, or
     /// empty for the machine's default.
     #[serde(default)]
@@ -121,6 +127,8 @@ impl Default for DesktopPrefs {
             ui_mode: "simple".into(),
             font_scale: "md".into(),
             launch_at_login: false,
+            clean: false,
+            clean_rails: String::new(),
             terminal_shell: String::new(),
             renderer: "gpu".into(),
         }
@@ -136,17 +144,14 @@ impl DesktopPrefs {
         let Ok(text) = std::fs::read_to_string(&path) else {
             return Self::default();
         };
-        let mut prefs: Self = serde_json::from_str(&text).unwrap_or_default();
-        prefs.close_to_tray = true;
-        prefs
+        serde_json::from_str(&text).unwrap_or_default()
     }
 
     pub fn save(&self) {
         if spawn_disabled() {
             return;
         }
-        let mut prefs = self.clone();
-        prefs.close_to_tray = true;
+        let prefs = self.clone();
         let path = prefs_path();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);

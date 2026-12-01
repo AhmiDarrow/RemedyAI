@@ -2335,7 +2335,9 @@ fn poll_loop(client: Client, grove: Grove, waker: remedy_ui::reactive::Waker) {
         tick = tick.wrapping_add(1);
         let g = grove.clone();
         let wake = waker.clone();
-        let _ = wake.post(move || g.apply_poll(snap));
+        if wake.post(move || g.apply_poll(snap)).is_err() {
+            break; // the window is gone
+        }
         let pause = if query.fast { 2 } else { 4 };
         std::thread::sleep(Duration::from_secs(pause));
     }

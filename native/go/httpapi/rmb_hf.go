@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/AhmiDarrow/RemedyAI/native/go/sysres"
 	"io"
 	"net/http"
 	"net/url"
@@ -17,10 +18,9 @@ import (
 )
 
 const (
-	hfAPI              = "https://huggingface.co"
-	hfUA               = "RemedyAI/1.0"
-	maxHFJSONBytes     = 8 * 1024 * 1024
-	maxHFDownloadBytes = 80 * 1024 * 1024 * 1024
+	hfAPI          = "https://huggingface.co"
+	hfUA           = "RemedyAI/1.0"
+	maxHFJSONBytes = 8 * 1024 * 1024
 )
 
 var (
@@ -607,8 +607,16 @@ func (s *Server) runHFDownload(ctx context.Context, rawURL, dest string, expecte
 		}
 	}
 	_ = os.MkdirAll(filepath.Dir(dest), 0o700)
-	if expected > 0 && expected > maxHFDownloadBytes {
-		s.hf.set(map[string]any{"phase": "error", "error": "File exceeds pull cap", "message": "File exceeds pull cap"})
+	// No size ceiling: the disk decides. Refuse up front when the file will
+	// not fit, instead of failing hours in with a full drive.
+	need := expected
+	if st, err := os.Stat(dest + ".partial"); err == nil && int(st.Size()) < expected {
+		need -= int(st.Size()) // a resumed download only needs the rest
+	}
+	if free, _ := sysres.DiskSpace(filepath.Dir(dest)); need > 0 && free > 0 && uint64(need) > free {
+		msg := fmt.Sprintf("Not enough free space: the model needs %.1f GB more, the drive has %.1f GB free.",
+			float64(need)/(1<<30), float64(free)/(1<<30))
+		s.hf.set(map[string]any{"phase": "error", "error": msg, "message": msg})
 		return
 	}
 	if st, err := os.Stat(dest); err == nil && st.Size() > 64 {
@@ -697,9 +705,11 @@ func (s *Server) runHFDownload(ctx context.Context, rawURL, dest string, expecte
 				return
 			}
 			wrote += n
-			if wrote > maxHFDownloadBytes {
+			// A server that sends more than it announced is not the file we asked for.
+			if expected > 0 && wrote > expected {
 				_ = f.Close()
-				s.hf.set(map[string]any{"phase": "error", "error": "exceeded pull cap", "message": "exceeded pull cap"})
+				msg := "The download is larger than Hugging Face said it would be; stopped."
+				s.hf.set(map[string]any{"phase": "error", "error": msg, "message": msg})
 				return
 			}
 			s.hf.set(map[string]any{"bytes_done": wrote})

@@ -133,6 +133,19 @@ pub fn show_home_switcher(grove: Option<crate::grove::Grove>) {
     });
 }
 
+/// Settings' close-to-tray switch. Saves the choice even before a frame mounts.
+pub fn set_close_to_tray_live(on: bool) {
+    match LIVE.with(|slot| slot.get()) {
+        Some(c) => c.set_close_to_tray(on),
+        None if !runtime::spawn_disabled() => {
+            let mut prefs = prefs::DesktopPrefs::load();
+            prefs.close_to_tray = on;
+            prefs.save();
+        }
+        None => {}
+    }
+}
+
 /// Opens or closes the status-bar server menu when a chrome frame is mounted.
 pub fn toggle_server_menu() {
     LIVE.with(|slot| {
@@ -540,10 +553,27 @@ impl Chrome {
         }
     }
 
-    /// Title-bar close hides to the tray. It does not stop the server.
+    /// Title-bar close: hides to the tray (the server keeps running), or quits
+    /// when the owner turned close-to-tray off.
     pub fn hide(self) {
+        if !prefs::DesktopPrefs::load().close_to_tray {
+            self.request_quit();
+            return;
+        }
         if let Some(w) = self.win() {
             w.set_visible(false);
+        }
+    }
+
+    /// Settings, Always ready: whether closing the window keeps Remedy in the tray.
+    pub fn set_close_to_tray(self, on: bool) {
+        if !self.preview && !runtime::spawn_disabled() {
+            let mut prefs = prefs::DesktopPrefs::load();
+            prefs.close_to_tray = on;
+            prefs.save();
+        }
+        if let Some(w) = self.win() {
+            w.set_hide_on_close(on);
         }
     }
 
@@ -593,8 +623,9 @@ impl Chrome {
         if self.preview || runtime::spawn_disabled() {
             return;
         }
+        // Fields owned elsewhere (terminal shell, renderer, Clean view) keep what they saved.
+        let saved = prefs::DesktopPrefs::load();
         let prefs = prefs::DesktopPrefs {
-            close_to_tray: true,
             start_in_tray: self.start_in_tray.get(),
             skip_quit_server_warning: self.skip_quit.get(),
             ui_language: self.locale.get(),
@@ -605,10 +636,7 @@ impl Chrome {
             },
             font_scale: prefs::font_name(self.font_idx.get()).into(),
             launch_at_login: self.launch_at_login.get(),
-            // Owned by the terminal's shell picker; keep what it saved.
-            terminal_shell: prefs::DesktopPrefs::load().terminal_shell,
-            // Owned by Settings, Appearance, Drawing.
-            renderer: prefs::DesktopPrefs::load().renderer,
+            ..saved
         };
         prefs.save();
     }
@@ -987,6 +1015,10 @@ impl Chrome {
                 self.show_studio();
                 true
             }
+            Key::Character(c) if ctrl && !e.modifiers.shift && !e.modifiers.alt && !e.modifiers.meta && c == "3" => {
+                crate::clean::toggle();
+                true
+            }
             Key::Character(c) if ctrl && (c == "p" || c == "k") => {
                 let tree = ui.tree();
                 if tree.focused().and_then(|id| tree.name(id)).as_deref() == Some("terminal") {
@@ -1311,7 +1343,7 @@ fn build_hosted(ui: &Ui, studio: Studio, chrome: Chrome, body: El) -> El {
                 } else {
                     36.0
                 };
-                let h = (cap_ui.window_size().height - 36.0 - 44.0 - notice).max(160.0);
+                let h = (cap_ui.window_size().height - 36.0 - crate::clean::dock_height() - notice).max(160.0);
                 let _ = cap.clone().layout(|l| {
                     l.height = Length::Px(h);
                     l.max_height = Length::Px(h);
@@ -1326,9 +1358,15 @@ fn build_hosted(ui: &Ui, studio: Studio, chrome: Chrome, body: El) -> El {
         .child(crate::update::ready_notice(ui))
         .child({
             let studio = studio.clone();
-            crate::settings::with_look(ui, false, move |ui| {
-                crate::status::status_bar(ui, studio.clone(), crate::settings::toggle)
+            let u = ui.clone();
+            remedy_ui::show(ui, || !crate::clean::on(), move || {
+                let studio = studio.clone();
+                crate::settings::with_look(&u, false, move |ui| {
+                    crate::status::status_bar(ui, studio.clone(), crate::settings::toggle)
+                })
             })
+            .el()
+            .layout(|l| l.width = Length::Percent(1.0))
         });
     let overlays = overlay_slot(ui, studio.clone(), chrome);
     let toast = toast_layer(ui, chrome);

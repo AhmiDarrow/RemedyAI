@@ -29,6 +29,7 @@ pub fn commands(studio: &Studio, chrome: &Chrome) -> Vec<Command> {
         cmd("import", "Import Session", "Import a session from .txt / .md", "session"),
         cmd("palette", "Command palette", "Open this palette", "general"),
         cmd("plan", "Cycle Chat / Plan / Build", "Pin conversation, planning, or building", "general"),
+        cmd("clean", "Clean view", "Hide the status bar and fold the rails (Ctrl+3)", "general"),
         cmd("memory", "Memory", "Toggle memory panel", "panel"),
         cmd("skills", "Skills", "Toggle skills panel", "panel"),
         cmd("settings", "Settings", "Open Settings", "panel"),
@@ -123,6 +124,10 @@ pub fn run(id: &str, studio: &Studio, chrome: Chrome, ui: &Ui) {
         "plan" => {
             studio.cycle_mode();
             chrome.close_overlay();
+        }
+        "clean" => {
+            chrome.close_overlay();
+            crate::clean::toggle();
         }
         "memory" => chrome.toggle(Overlay::Memory),
         "skills" => chrome.toggle(Overlay::Skills),

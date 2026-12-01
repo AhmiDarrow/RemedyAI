@@ -282,11 +282,52 @@ func RDVTopic(sid []byte, side string) (string, error) {
 
 // RDVQRValue is the semicolon-separated host:port list for the pairing QR rdv= line.
 func RDVQRValue() string {
-	parts := make([]string, 0, len(PublicRDVEndpoints))
-	for _, ep := range PublicRDVEndpoints {
+	return RDVQRValueOf(nil)
+}
+
+// RDVQRValueOf is RDVQRValue for the owner's brokers; empty means the public list.
+func RDVQRValueOf(eps []RDVEndpoint) string {
+	if len(eps) == 0 {
+		eps = DefaultPunchBrokers()
+	}
+	parts := make([]string, 0, len(eps))
+	for _, ep := range eps {
 		parts = append(parts, fmt.Sprintf("%s:%d", ep.Host, ep.Port))
 	}
 	return strings.Join(parts, ";")
+}
+
+// ParseRDVBrokers reads connect_rdv_brokers ("host:port;host:port"). Empty or
+// unreadable gives nil, which means the public list.
+func ParseRDVBrokers(value string) []RDVEndpoint {
+	eps, err := ParseRDVEndpoints(value)
+	if err != nil {
+		return nil
+	}
+	out := make([]RDVEndpoint, 0, len(eps))
+	for _, ep := range eps {
+		out = append(out, RDVEndpoint{Host: ep.Host, Port: ep.Port})
+	}
+	return out
+}
+
+// ParseSTUNServers reads connect_stun_servers: "host:port;host:port", or
+// "none" to never ask a STUN server. Empty gives nil, which means the defaults.
+func ParseSTUNServers(value string) []string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	if strings.EqualFold(value, "none") {
+		return []string{}
+	}
+	var out []string
+	for _, s := range strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' }) {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // ParseRDVEndpoints parses the QR rdv= value (fail closed if empty after filtering).

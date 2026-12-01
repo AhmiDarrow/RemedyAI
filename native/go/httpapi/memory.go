@@ -56,8 +56,15 @@ func (s *sessionStore) ensurePartnerMemorySchema() error {
 	if s == nil || s.db == nil {
 		return sql.ErrConnDone
 	}
-	_, err := s.db.Exec(partnerMemorySchema)
-	return err
+	// Nine CREATE IF NOT EXISTS statements: once per store, not on every read.
+	if s.memSchemaReady.Load() {
+		return nil
+	}
+	if _, err := s.db.Exec(partnerMemorySchema); err != nil {
+		return err
+	}
+	s.memSchemaReady.Store(true)
+	return nil
 }
 
 // looksLikeWorkResidue is the one residue rule, shared with the native soul.
@@ -569,7 +576,12 @@ func (s *Server) handleMemoryPersonaWipe(w http.ResponseWriter, r *http.Request)
 	stats["soul_reset"] = resetSoulPersonaFiles(home)
 	stats["partner_state_files"] = wipePartnerStateFiles(home)
 	stats["life_goals_removed"] = wipeLifeGoalsFile(home)
-	stats["cas_tombstoned"] = wipeCASPersonhood(home)
+	n, casErr := wipeCASPersonhood(home)
+	stats["cas_tombstoned"] = n
+	if casErr != nil {
+		// Never a quiet 0: the owner asked to forget, and this part did not happen.
+		stats["cas_error"] = casErr.Error()
+	}
 	stats["persona_files"] = wipePersonaFiles(home)
 	writeJSON(w, http.StatusOK, stats)
 }
@@ -608,15 +620,16 @@ func wipeLifeGoalsFile(home string) bool {
 	return os.Remove(path) == nil
 }
 
-func wipeCASPersonhood(home string) int {
-	// Best-effort: tombstone fact/life rows in eternal CAS sqlite if present.
+func wipeCASPersonhood(home string) (int, error) {
+	// Tombstone fact/life rows in the eternal CAS sqlite if present.
 	dbPath := filepath.Join(home, "cas", "eternal.db")
 	if _, err := os.Stat(dbPath); err != nil {
-		return 0
+		return 0, nil
 	}
-	db, err := sql.Open("sqlite", dbPath)
+	// busy_timeout: the soul writer may hold the file for a moment.
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(dbPath)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	defer db.Close()
 	res, err := db.Exec(
@@ -624,10 +637,10 @@ func wipeCASPersonhood(home string) int {
 		 WHERE kind IN ('fact','life') AND COALESCE(tombstone, 0) = 0`,
 	)
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	n, _ := res.RowsAffected()
-	return int(n)
+	return int(n), nil
 }
 
 func wipePersonaFiles(home string) int {

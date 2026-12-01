@@ -22,8 +22,20 @@ var (
 
 const (
 	maxTextInjectChars = 80_000
+	// maxAttachmentBytes bounds uploads on the vault profile's hardened mux only.
+	// The main API follows the owner's api_max_body_mb (see attachmentLimit).
 	maxAttachmentBytes = 15 * 1024 * 1024
 )
+
+// attachmentLimit is the largest decoded upload the API accepts: what fits in
+// one request body under api_max_body_mb (base64 grows bytes by 4/3). 0 = no cap.
+func attachmentLimit(cfg ConfigMap) int {
+	mb := apiMaxBodyMB(cfg)
+	if mb <= 0 {
+		return 0
+	}
+	return mb * 1024 * 1024 / 4 * 3
+}
 
 func safeSessionID(sessionID string) string {
 	s := safeSIDRe.ReplaceAllString(strings.TrimSpace(sessionID), "_")
@@ -315,24 +327,20 @@ func newAttachmentID() string {
 // saveUpload writes bytes under the session attachments jail and returns meta
 // matching Python interfaces.attachments.save_upload / desktop AttachmentMeta.
 func saveUpload(sessionID, filename string, data []byte, contentType, homeDir string) (map[string]any, error) {
-	if len(data) > maxAttachmentBytes {
-		return nil, fmt.Errorf(
-			"File too large (%d bytes). Max is %d MB.",
-			len(data), maxAttachmentBytes/(1024*1024),
-		)
-	}
 	directory := sessionAttachmentsDir(sessionID, homeDir)
 	if directory == "" {
 		return nil, fmt.Errorf("attachments directory unavailable")
 	}
-	if err := os.MkdirAll(directory, 0o755); err != nil {
+	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return nil, err
 	}
 	displayName := sanitizeFilename(filename)
 	path := filepath.Join(directory, displayName)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return nil, err
 	}
+	// This upload is now the newest file of its name for /api/media.
+	mediaNameCache.Delete(strings.ToLower(displayName))
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		abs = path

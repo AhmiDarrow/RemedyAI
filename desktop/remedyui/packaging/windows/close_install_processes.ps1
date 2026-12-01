@@ -74,8 +74,9 @@ $allowedImages = @(
     'Remedy Desktop.exe', 'app.exe', 'remedy-desktop.exe',
     'remedy-desktop-x86_64-pc-windows-msvc.exe', 'remedy-desktop-amd64-pc-windows-msvc.exe',
     'remedy-runtime.exe', 'remedy-runtime-x86_64-pc-windows-msvc.exe',
-    'remedy-iroh.exe', 'remedy-voice.exe'
+    'remedy-iroh.exe', 'remedy-voice.exe', 'remedy-vault.exe'
 )
+$installPrefix = $installRoot.TrimEnd('\') + '\'
 $names = $allowedImages | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }
 foreach ($process in (Get-Process -Name $names -ErrorAction SilentlyContinue)) {
     # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE.
@@ -86,7 +87,9 @@ foreach ($process in (Get-Process -Name $names -ErrorAction SilentlyContinue)) {
         $image = [RemedyInstallPaths]::ImagePath($handle)
         if (-not $image -or [IO.Path]::GetFileName($image) -notin $allowedImages) { continue }
         $directory = [RemedyInstallPaths]::DirectoryPath([IO.Path]::GetDirectoryName($image))
-        if ([string]::Equals($directory, $installRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        # The install root and its subfolders (vault-tools ships remedy-vault.exe there).
+        if ($directory -and ([string]::Equals($directory, $installRoot, [StringComparison]::OrdinalIgnoreCase) -or
+            $directory.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase))) {
             [RemedyInstallPaths]::Stop($handle)
         }
     } finally {

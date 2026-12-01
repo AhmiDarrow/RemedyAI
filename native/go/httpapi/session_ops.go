@@ -13,11 +13,6 @@ import (
 	"github.com/AhmiDarrow/RemedyAI/native/go/connect"
 )
 
-const (
-	importMaxChars    = 2_000_000
-	importMaxMessages = 2_000
-)
-
 var (
 	roleHeaderRE = regexp.MustCompile(`(?i)^=====\s*(USER|ASSISTANT|SYSTEM|TOOL)\s*=====\s*$`)
 	legacyRoleRE = regexp.MustCompile(`(?i)^\*\*(User|Assistant|System|Tool)\*\*`)
@@ -111,10 +106,6 @@ func (s *Server) handleBulkSetSessionProject(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "session_ids required"})
 		return
 	}
-	if len(ids) > 200 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "At most 200 sessions per bulk move"})
-		return
-	}
 	if s.phoneNewProjectFolder(r, req.ProjectPath) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"detail": phoneProjectFolderDetail})
 		return
@@ -124,20 +115,18 @@ func (s *Server) handleBulkSetSessionProject(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
 		return
 	}
-	updated := make([]string, 0, len(ids))
-	missing := make([]string, 0)
-	for _, sid := range ids {
-		upd := updateSessionRequest{ProjectPath: optionalString{Set: true, Value: projectPath}}
-		sess, ok, err := s.sessions.Update(sid, upd)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
-			return
-		}
-		if !ok {
-			missing = append(missing, sid)
+	// All or nothing, and the move does not count as activity: the list's
+	// recency order stays as it was on every screen.
+	updated, missing, err := s.sessions.SetProjectPath(ids, projectPath)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
+		return
+	}
+	for _, sid := range updated {
+		sess, ok, err := s.sessions.Get(sid)
+		if err != nil || !ok {
 			continue
 		}
-		updated = append(updated, sid)
 		title := sess.Title
 		count := sess.MessageCount
 		s.publishSessionEvent(SessionEvent{
@@ -176,7 +165,7 @@ func (s *Server) phoneNewProjectFolder(r *http.Request, raw *string) bool {
 	cfg := LoadConfig(s.remedyHomeDir())
 	for _, key := range []string{"project_path", "default_workspace"} {
 		v := cfgString(cfg, key, "")
-		if known := normalizeProjectPath(&v); known != nil && *known == *pp {
+		if known := normalizeProjectPath(&v); known != nil && sameProjectPath(*known, *pp) {
 			return false
 		}
 	}
@@ -226,7 +215,13 @@ func (s *Server) handleImportSession(w http.ResponseWriter, r *http.Request) {
 		Agent       *string `json:"agent"`
 		ProjectPath *string `json:"project_path"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, importMaxChars+64_000)).Decode(&req); err != nil {
+	// The owner's api_max_body_mb bounds an import, like any request (0 = none).
+	importMax := int64(apiMaxBodyMB(LoadConfig(s.homeDir))) << 20
+	var body io.Reader = r.Body
+	if importMax > 0 {
+		body = io.LimitReader(r.Body, importMax)
+	}
+	if err := json.NewDecoder(body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "JSON body required"})
 		return
 	}
@@ -245,21 +240,15 @@ func (s *Server) handleImportSession(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if len(text) > importMaxChars {
+	if importMax > 0 && int64(len(text)) > importMax {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"detail": "Import text too large",
+			"detail": "Import text is larger than api_max_body_mb allows; raise it in Settings",
 		})
 		return
 	}
 	parsed, err := parseSessionText(text)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
-		return
-	}
-	if len(parsed.Messages) > importMaxMessages {
-		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"detail": "Import has too many messages",
-		})
 		return
 	}
 	title := strings.TrimSpace(req.Title)
@@ -290,8 +279,10 @@ func (s *Server) handleImportSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	pp, err := s.resolveSessionProject(projectPath)
+	projectWarning := ""
 	if err != nil {
-		// Soft: leave nil rather than fail import.
+		// The import still lands, without a project, and the reply says why.
+		projectWarning = err.Error()
 		pp = nil
 	}
 	sess, err := s.sessions.Create(createSessionRequest{
@@ -327,7 +318,9 @@ func (s *Server) handleImportSession(w http.ResponseWriter, r *http.Request) {
 			aPtr = agent
 		}
 		if _, err := s.sessions.AddMessage(sess.ID, role, pm.Content, mPtr, aPtr); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
+			// Never leave half a conversation behind: remove what was added.
+			_, _ = s.sessions.Delete(sess.ID)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Import stopped and was undone: " + err.Error()})
 			return
 		}
 		imported++
@@ -344,6 +337,7 @@ func (s *Server) handleImportSession(w http.ResponseWriter, r *http.Request) {
 		"project_path":      sess.ProjectPath,
 		"message_count":     sess.MessageCount,
 		"imported_messages": imported,
+		"project_warning":   nullIfEmpty(projectWarning),
 		"created_at":        sess.CreatedAt,
 		"updated_at":        sess.UpdatedAt,
 	})
@@ -376,8 +370,8 @@ func (s *Server) readImportPath(raw string) (string, error) {
 	if err != nil || !st.Mode().IsRegular() {
 		return "", os.ErrNotExist
 	}
-	if st.Size() > int64(importMaxChars)*4 {
-		return "", errPathOutside
+	if max := int64(apiMaxBodyMB(LoadConfig(s.homeDir))) << 20; max > 0 && st.Size() > max {
+		return "", fmt.Errorf("the file is larger than api_max_body_mb allows; raise it in Settings")
 	}
 	rawBytes, err := os.ReadFile(path)
 	if err != nil {

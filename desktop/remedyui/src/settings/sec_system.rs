@@ -480,7 +480,7 @@ fn always_ready(ui: &Ui, s: Settings) -> El {
         #[cfg(not(target_os = "linux"))]
         let col = col.child(form::toggle(ui, copy.launch_label, copy.launch_hint, s.launch_at_login));
         col.child(form::toggle(ui, copy.start_label, copy.start_hint, s.start_in_tray))
-            .child(locked_close(ui, copy.close_label, copy.close_hint))
+            .child(close_choice(ui, copy.close_label, copy.close_hint))
             .child(form::toggle(
                 ui,
                 "Don't warn when quitting (server stops)",
@@ -509,7 +509,7 @@ fn tray_copy() -> TrayCopy {
             start_label: "Start minimized",
             start_hint: "Off = window opens normally (recommended). On = start minimized to the taskbar (WSLg has no tray).",
             close_label: "Close window (✕) minimizes to the taskbar",
-            close_hint: "Always on: ✕ keeps Remedy running and leaves a taskbar button (WSLg has no tray). Fully stop from the app menu → Quit.",
+            close_hint: "On (default): ✕ keeps Remedy running and leaves a taskbar button (WSLg has no tray). Off: ✕ quits, after the usual quit question.",
         };
     }
     #[cfg(target_os = "macos")]
@@ -519,8 +519,8 @@ fn tray_copy() -> TrayCopy {
             launch_hint: "Writes a Launch Agent in your account (~/Library/LaunchAgents) so Remedy opens when you log in. Drag the app to Applications first if you opened it from a disk image.",
             start_label: "Start hidden in the menu bar",
             start_hint: "Off = window opens normally (recommended). On = only a menu bar extra until you click it. Independent of \"Start at login\".",
-            close_label: "Close window (✕) always hides to the menu bar",
-            close_hint: "Always on for the always-ready partner: the OS ✕ hides Remedy to the menu bar extra and keeps the local API running. Fully stop only from Quit in the menu bar.",
+            close_label: "Close window (✕) hides to the menu bar",
+            close_hint: "On (default): ✕ hides Remedy to the menu bar extra and keeps the local API running, so she stays ready. Off: ✕ quits, after the usual quit question.",
         };
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -530,21 +530,25 @@ fn tray_copy() -> TrayCopy {
             launch_hint: "Uses the Windows Startup folder (Settings → Apps → Startup) — not the registry Run key.",
             start_label: "Start hidden in tray",
             start_hint: "Off = window opens normally (recommended). On = only a tray icon until you click it. Independent of \"Start with Windows\".",
-            close_label: "Close window (✕) always hides to tray",
-            close_hint: "Always on for the always-ready partner: the OS ✕ / Alt+F4 hides Remedy to the system tray and keeps the local API running. Fully stop only from tray Quit.",
+            close_label: "Close window (✕) hides to tray",
+            close_hint: "On (default): ✕ / Alt+F4 hides Remedy to the system tray and keeps the local API running, so she stays ready. Off: ✕ quits, after the usual quit question.",
         }
     }
 }
 
-fn locked_close(ui: &Ui, title: &'static str, hint: &'static str) -> El {
-    let on = Signal::new(true);
+fn close_choice(ui: &Ui, title: &'static str, hint: &'static str) -> El {
+    let start = crate::prefs::DesktopPrefs::load().close_to_tray;
+    let on = Signal::new(start);
+    let mut last = start;
     Effect::new(move || {
-        if !on.get() {
-            on.set(true);
+        let now = on.get();
+        if now != last {
+            last = now;
+            crate::chrome::set_close_to_tray_live(now);
         }
     });
     form::stack(ui)
-        .child(w::switch(ui, title.to_string(), on).disabled(true))
+        .child(w::switch(ui, title.to_string(), on))
         .child(form::hint(ui, hint.to_string()))
 }
 

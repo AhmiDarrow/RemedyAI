@@ -792,6 +792,7 @@ fn tree_items(
 fn project_header(ui: &Ui, studio: &Studio, path: Option<String>) -> El {
     let base_ui = ui.clone();
     let base_path = path.clone();
+    let base_st = studio.clone();
     let exp_st = studio.clone();
     let exp_path = path.clone();
     let count_st = studio.clone();
@@ -800,7 +801,7 @@ fn project_header(ui: &Ui, studio: &Studio, path: Option<String>) -> El {
     let press_path = path.clone();
     let button = disclosure_button(
         ui,
-        move || project_base(&base_ui, &base_path),
+        move || project_base(&base_ui, &base_st, &base_path),
         move || project_stats(&exp_st, &exp_path).1,
         move || press.toggle_collapsed(press_path.as_deref()),
         move || project_stats(&count_st, &count_path).0.to_string(),
@@ -836,11 +837,16 @@ fn project_header(ui: &Ui, studio: &Studio, path: Option<String>) -> El {
     )
 }
 
-fn project_base(ui: &Ui, path: &Option<String>) -> String {
+fn project_base(ui: &Ui, studio: &Studio, path: &Option<String>) -> String {
     match path.as_deref() {
         None => messages().text(ui, "no-project"),
         Some(PINNED_GROUP_KEY) => messages().text(ui, "pinned-strip"),
-        Some(_) => crate::studio::project_label(path.as_deref()),
+        Some(p) => {
+            let label = crate::studio::project_label(path.as_deref());
+            // The runtime checked the folder when it listed the sessions.
+            let gone = studio.sessions.get().iter().any(|s| s.project_missing && s.project_path.as_deref() == Some(p));
+            if gone { format!("{label} (folder missing)") } else { label }
+        }
     }
 }
 

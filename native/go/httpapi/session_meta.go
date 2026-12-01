@@ -20,12 +20,6 @@ CREATE TABLE IF NOT EXISTS session_meta (
     tags TEXT NOT NULL DEFAULT '[]'
 );`
 
-// sessionMetaTagLimit and sessionMetaTagLen bound what one session carries.
-const (
-	sessionMetaTagLimit = 12
-	sessionMetaTagLen   = 40
-)
-
 type sessionMeta struct {
 	Pinned   bool
 	Archived bool
@@ -45,15 +39,12 @@ func (p sessionMetaPatch) empty() bool {
 }
 
 // normalizeSessionTags trims, drops empties and repeats (case-insensitively),
-// and keeps the first sessionMetaTagLimit.
+// and keeps every tag the owner gave, as written.
 func normalizeSessionTags(in []string) []string {
 	out := make([]string, 0, len(in))
 	seen := map[string]struct{}{}
 	for _, t := range in {
 		t = strings.TrimSpace(t)
-		if r := []rune(t); len(r) > sessionMetaTagLen {
-			t = strings.TrimSpace(string(r[:sessionMetaTagLen]))
-		}
 		if t == "" {
 			continue
 		}
@@ -63,9 +54,6 @@ func normalizeSessionTags(in []string) []string {
 		}
 		seen[k] = struct{}{}
 		out = append(out, t)
-		if len(out) == sessionMetaTagLimit {
-			break
-		}
 	}
 	return out
 }

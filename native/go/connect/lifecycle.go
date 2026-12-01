@@ -60,6 +60,11 @@ type GatewaySettings struct {
 	// carrier-grade NAT, using public MQTT brokers to swap encrypted
 	// addresses. Off by default.
 	IrohPunch bool
+	// RDVBrokers is connect_rdv_brokers: the owner's MQTT brokers for
+	// rendezvous and hole punching. Empty uses the public list.
+	RDVBrokers []RDVEndpoint
+	// STUNServers is connect_stun_servers; nil uses the defaults, empty asks none.
+	STUNServers []string
 }
 
 // Gateway owns the Connect listener lifecycle: start/stop, pause, health, self-heal.
@@ -225,12 +230,14 @@ func (g *Gateway) refreshSupervisors() {
 		go func() {
 			defer g.supWG.Done()
 			if err := RunIrohSupervisor(ctx, IrohSupervisorOpts{
-				Home:      live.Home,
-				Port:      live.IrohPort,
-				RelayMode: live.IrohRelayMode,
-				RelayURL:  relayURL,
-				Punch:     live.IrohPunch,
-				Session:   session,
+				Home:         live.Home,
+				Port:         live.IrohPort,
+				RelayMode:    live.IrohRelayMode,
+				RelayURL:     relayURL,
+				Punch:        live.IrohPunch,
+				Session:      session,
+				PunchBrokers: live.RDVBrokers,
+				STUNServers:  live.STUNServers,
 			}); err != nil && ctx.Err() == nil {
 				log.Printf("connect: iroh supervisor stopped: %v", err)
 			}
@@ -239,15 +246,16 @@ func (g *Gateway) refreshSupervisors() {
 	if live.RDV {
 		log.Printf("connect: rendezvous ON — this machine holds a topic on public MQTT brokers (%s) "+
 			"so the paired phone can reach it off-LAN. Ids rotate every %ds. "+
-			"Set connect_rdv_enabled = false to stop.", RDVQRValue(), RDVBucketSeconds)
+			"Set connect_rdv_enabled = false to stop.", RDVQRValueOf(live.RDVBrokers), RDVBucketSeconds)
 		session := g.supervisorSession()
 		g.supWG.Add(1)
 		go func() {
 			defer g.supWG.Done()
 			_ = RunRDVSupervisor(ctx, RDVSupervisorOpts{
-				Home:    live.Home,
-				Session: session,
-				Enabled: true,
+				Home:      live.Home,
+				Session:   session,
+				Enabled:   true,
+				Endpoints: live.RDVBrokers,
 			})
 		}()
 		return
@@ -534,6 +542,8 @@ func SettingsFromMap(raw map[string]any) GatewaySettings {
 	cfg.IrohRelayMode = strings.TrimSpace(settingsString(raw["connect_iroh_relay_mode"]))
 	cfg.IrohPort = settingsInt(raw["connect_iroh_port"], 0)
 	cfg.IrohPunch = asBool(raw["connect_iroh_punch"])
+	cfg.RDVBrokers = ParseRDVBrokers(settingsString(raw["connect_rdv_brokers"]))
+	cfg.STUNServers = ParseSTUNServers(settingsString(raw["connect_stun_servers"]))
 	if cfg.IrohPort < 0 || cfg.IrohPort > 65535 {
 		cfg.IrohPort = 0
 	}

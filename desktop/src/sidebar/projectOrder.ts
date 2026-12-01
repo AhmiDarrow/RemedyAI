@@ -1,6 +1,7 @@
 /** Client preference: order of project folders in the sidebar (localStorage). */
 
 import { isProjectLocked, projectKey } from '../utils/sessionProjects'
+import { schedulePush } from './layoutSync'
 
 const KEY = 'remedy.projectOrder.v1'
 
@@ -28,6 +29,7 @@ function writeOrder(keys: string[]) {
   } catch {
     /* quota */
   }
+  schedulePush()
 }
 
 export function getProjectOrder(): string[] {

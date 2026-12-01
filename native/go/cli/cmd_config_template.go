@@ -186,6 +186,20 @@ claimidx_public_ledger = false
 # start_in_tray = false
 # close_to_tray = true
 
+# Limits you choose (0 = none). Files panel listing, file search matches, and
+# terminals open at once through the local API (the web UI's terminal).
+# workspace_list_max = 0
+# workspace_search_results = 200
+# terminal_max = 0
+
+# Largest request to the local API in MiB (0 = none). File uploads follow it.
+# api_max_body_mb = 128
+
+# Phone pairing from mobile data, only with rendezvous or hole punching on:
+# your own MQTT brokers and STUN servers in place of the public ones.
+# connect_rdv_brokers = "mqtt.example.org:1883"
+# connect_stun_servers = "none"
+
 # In-app Browser slide homepage (Settings → Project workspace)
 # browser_home_url = "https://github.com/AhmiDarrow/RemedyAI"
 

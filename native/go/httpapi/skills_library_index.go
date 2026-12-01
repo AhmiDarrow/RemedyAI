@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // The Skills Library can hold thousands of entries. The catalog file is
@@ -229,8 +230,10 @@ func anyTag(have, want []string) bool {
 // changes, so a lookup does not read and parse every SKILL.md again.
 var installedSkillsMemo struct {
 	sync.Mutex
-	key  string
-	recs []skillRecord
+	key     string
+	recs    []skillRecord
+	checked time.Time // when the folders were last looked at
+	root    string    // user skills root the list belongs to
 }
 
 // skillRootsSignature changes when a skill is added, removed or edited in any

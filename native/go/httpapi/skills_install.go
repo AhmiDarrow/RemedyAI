@@ -77,6 +77,8 @@ func importSkillZipQuarantine(zipData []byte, destRoot string, entry *librarySki
 		if err := enrichLibraryFrontmatter(dest, entry, replace); err != nil {
 			return nil, err
 		}
+		clearSkillDeleted(destRoot, name)
+		invalidateSkillsMemo()
 		names = append(names, name)
 	}
 	if len(names) == 0 {

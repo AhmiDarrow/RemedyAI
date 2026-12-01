@@ -118,6 +118,8 @@ type Server struct {
 	sched             *scheduler.Scheduler
 	schedPath         string
 	schedCancel       context.CancelFunc
+	schedSavedMu      sync.Mutex
+	schedSaved        []byte // last snapshot written, so an idle tick skips the fsync
 	hiveMgr           *hive.Manager
 	hiveFS            *hiveStore
 
@@ -254,6 +256,7 @@ func New(cfg Config) (*Server, error) {
 		_ = cr.AttachSettingsTools(func() *Server { return s })
 		// Remedy's head tools: children, routines, goals, owner notes.
 		_ = cr.AttachPartnerTools(func() *Server { return s })
+		cr.StartLocalHost = s.startRmbForTurn
 		// The owner's connectors. Each connects in the background; its tools
 		// join the list when it answers.
 		s.mcp = newMCPManager(ResolveHomeDir(home), cr.Registry, cr.syncModelToolSchemas)
@@ -307,6 +310,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/continuity/dashboard", s.handleContinuityDashboard)
 	s.mux.HandleFunc("GET /api/nanoswarm/token/status", s.handleNanoswarmTokenStatus)
 	s.mux.HandleFunc("POST /api/projects/scan", s.handleProjectsScan)
+	s.mux.HandleFunc("GET /api/projects", s.handleGetProjects)
+	s.mux.HandleFunc("PUT /api/projects", s.handlePutProjects)
 	s.mux.HandleFunc("GET /api/sessions", s.handleListSessions)
 	s.mux.HandleFunc("POST /api/sessions", s.handleCreateSession)
 	s.mux.HandleFunc("POST /api/sessions/bulk-project", s.handleBulkSetSessionProject)

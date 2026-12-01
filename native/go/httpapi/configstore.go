@@ -39,16 +39,27 @@ var (
 func ResolveHomeDir(homeDir string) string {
 	homeDir = strings.TrimSpace(homeDir)
 	if homeDir != "" {
-		return homeDir
+		return expandHomeTilde(homeDir)
 	}
 	if env := strings.TrimSpace(os.Getenv("REMEDY_HOME")); env != "" {
-		return env
+		return expandHomeTilde(env)
 	}
 	userHome, err := os.UserHomeDir()
 	if err != nil || userHome == "" {
 		return ""
 	}
 	return filepath.Join(userHome, ".remedy")
+}
+
+// expandHomeTilde turns "~/.remedy" into the user's home. Left as is, a
+// relative "~" lands under the process's working directory (the install folder).
+func expandHomeTilde(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		if uh, err := os.UserHomeDir(); err == nil && uh != "" {
+			return filepath.Join(uh, p[1:])
+		}
+	}
+	return p
 }
 
 // DefaultConfigPath is $home/config.toml.

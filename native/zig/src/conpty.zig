@@ -128,6 +128,11 @@ export fn remedy_core_conpty_kill(handle: u64) callconv(.c) i32 {
     return statusOfVoid(windows.kill(handle));
 }
 
+export fn remedy_core_conpty_resize(handle: u64, cols: u16, rows: u16) callconv(.c) i32 {
+    if (!is_windows) return unsupported_status;
+    return statusOfVoid(windows.resize(handle, cols, rows));
+}
+
 export fn remedy_core_conpty_close_pipe(handle: u64, which: u32) callconv(.c) i32 {
     if (!is_windows) return unsupported_status;
     const pipe: windows.PipeWhich = switch (which) {

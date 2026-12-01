@@ -26,6 +26,9 @@ import (
 // that stream.go already understands. No Python ReAct wrap — Go owns the loop.
 type CognitionTurnRunner struct {
 	Model cognition.Model
+	// StartLocalHost brings up the RMB host when a turn is for it and nothing
+	// answers on its port, so chatting with the local model just works.
+	StartLocalHost func(ctx context.Context) error
 	// HomeDir enables per-turn ResolveChatModel (xAI OAuth, vision helper).
 	// When empty, RunTurn uses Model as-is (unit tests / fixtures).
 	HomeDir string
@@ -220,6 +223,11 @@ func (r *CognitionTurnRunner) assemblePrompt(req TurnRequest) (assembledPrompt, 
 func (r *CognitionTurnRunner) RunTurn(ctx context.Context, req TurnRequest, emit func(string) error) error {
 	if r == nil {
 		return errors.New("cognition turn runner is nil")
+	}
+	if r.StartLocalHost != nil && turnUsesRmb(r.HomeDir, req) {
+		if err := r.StartLocalHost(ctx); err != nil {
+			return err
+		}
 	}
 	live := r.modelForTurn(req)
 	if live == nil {

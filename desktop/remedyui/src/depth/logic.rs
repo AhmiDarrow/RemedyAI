@@ -5,7 +5,6 @@
 
 use crate::studio::{ChatMessage, Filter, Project, Session};
 
-pub const MAX_ATTACHMENTS: usize = 12;
 pub const PROMPT_HISTORY_MAX: usize = 80;
 pub const NEAR_PX: f32 = 48.0;
 pub const SOFT_BADGE_AT: usize = 2;
@@ -618,6 +617,12 @@ pub fn project_key(path: Option<&str>) -> String {
     path.unwrap_or("").trim().replace('\\', "/").trim_end_matches('/').to_string()
 }
 
+/// Two project folders are the same folder: either slash, and on Windows any case.
+pub fn same_project(a: Option<&str>, b: Option<&str>) -> bool {
+    let (a, b) = (project_key(a), project_key(b));
+    if cfg!(windows) { a.eq_ignore_ascii_case(&b) } else { a == b }
+}
+
 pub fn merge_project_order(saved: &[String], active_keys: &[String]) -> Vec<String> {
     let mut active = Vec::new();
     for k in active_keys {
@@ -995,9 +1000,7 @@ pub fn delete_selected_confirm_label(count: usize) -> String {
     }
 }
 
-pub const MAX_SESSION_TAGS: usize = 12;
-
-/// Trim, drop blanks and duplicates, cap at 12 — same as the old sidebar meta.
+/// Trim, drop blanks and duplicates. As many tags as the owner wants.
 pub fn normalize_tags<I, S>(tags: I) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -1013,9 +1016,6 @@ where
             continue;
         }
         out.push(tag.to_string());
-        if out.len() == MAX_SESSION_TAGS {
-            break;
-        }
     }
     out
 }
@@ -1495,6 +1495,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn same_project_ignores_slashes_and_trailing_separator() {
+        assert!(same_project(Some("C:/work/app/"), Some(r"C:\work\app")));
+        assert!(!same_project(Some("C:/work/app"), None));
+        assert_eq!(same_project(Some("C:/Work/App"), Some("c:/work/app")), cfg!(windows));
+    }
+
+    #[test]
     fn slash_hides_once_arguments_start() {
         assert_eq!(slash_query("/he", 3).as_deref(), Some("he"));
         assert_eq!(slash_query("/help ", 6).as_deref(), Some("help "));
@@ -1607,7 +1614,7 @@ mod tests {
             vec!["recipes", "ui"]
         );
         let many: Vec<String> = (0..20).map(|i| format!("t{i}")).collect();
-        assert_eq!(normalize_tags(&many).len(), 12);
+        assert_eq!(normalize_tags(&many).len(), 20, "no cap on tags");
         assert_eq!(add_session_tag(&["recipes".into()], "  ui "), vec!["recipes", "ui"]);
         let s = crate::studio::Session {
             tags: vec!["recipes".into()],

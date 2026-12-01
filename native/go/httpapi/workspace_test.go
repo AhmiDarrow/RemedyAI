@@ -373,7 +373,7 @@ func TestFilesOutsideProjectListAbsolute(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(other, "inner"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	p := filesOutsidePayload(other, proj)
+	p := filesOutsidePayload(other, proj, 0)
 	files, _ := p["files"].([]fileEntry)
 	want := filepath.ToSlash(filepath.Join(other, "inner"))
 	if len(files) != 1 || files[0].Path != want || p["path"] != filepath.ToSlash(other) || p["root"] != proj {

@@ -136,10 +136,13 @@ const CreatePseudoConsoleFn = *const fn (
     pc: *HPCON,
 ) callconv(.winapi) HRESULT;
 const ClosePseudoConsoleFn = *const fn (pc: HPCON) callconv(.winapi) void;
+const ResizePseudoConsoleFn = *const fn (pc: HPCON, size: COORD) callconv(.winapi) HRESULT;
 
 const Api = struct {
     create: CreatePseudoConsoleFn,
     close: ClosePseudoConsoleFn,
+    /// Same Windows release as Create; optional so spawn never depends on it.
+    resize: ?ResizePseudoConsoleFn,
 };
 
 var api_cell: ?Api = null;
@@ -161,11 +164,13 @@ fn loadApi() ?Api {
     const module = GetModuleHandleW(kernel32_name) orelse return null;
     const create_ptr = GetProcAddress(module, "CreatePseudoConsole") orelse return null;
     const close_ptr = GetProcAddress(module, "ClosePseudoConsole") orelse return null;
+    const resize_ptr = GetProcAddress(module, "ResizePseudoConsole");
     const loaded: Api = .{
         // GetProcAddress is typed *anyopaque (align 1); function pointers are
         // align 4 on aarch64. The export address is always instruction-aligned.
         .create = @ptrCast(@alignCast(create_ptr)),
         .close = @ptrCast(@alignCast(close_ptr)),
+        .resize = if (resize_ptr) |p| @ptrCast(@alignCast(p)) else null,
     };
     api_cell = loaded;
     return loaded;
@@ -420,6 +425,18 @@ pub fn kill(handle: u64) Error!void {
         _ = TerminateProcess(process, 1);
     }
     if (session.exit_code == null) session.exit_code = 1;
+}
+
+/// Tells the pseudo console the new size, so the shell wraps and redraws to
+/// the panel the person sees. 1..32767 per side (COORD is signed 16-bit).
+pub fn resize(handle: u64, cols: u16, rows: u16) Error!void {
+    if (cols == 0 or rows == 0 or cols > 32767 or rows > 32767) return error.InvalidArgument;
+    const session = try sessionFrom(handle);
+    const pc = session.pc orelse return error.InvalidArgument;
+    const api = loadApi() orelse return error.Unsupported;
+    const resize_fn = api.resize orelse return error.Unsupported;
+    const hr = resize_fn(pc, .{ .X = @intCast(cols), .Y = @intCast(rows) });
+    if (hr < 0) return failHr(hr);
 }
 
 pub const PipeWhich = enum(u32) { stdin = 0, stdout = 1 };

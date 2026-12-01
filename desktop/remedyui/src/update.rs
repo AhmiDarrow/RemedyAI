@@ -338,6 +338,8 @@ $verifiedHash = {verified_hash}
 $parentPid = {pid}
 $lock = Join-Path $env:TEMP 'RemedyDesktop-Update.lock'
 $code = 0
+$launch = Join-Path $priorDir 'Remedy Desktop.exe'
+$failNote = Join-Path $env:TEMP '{fail_note}'
 function Log($m) {{
   Add-Content -LiteralPath $log -Value (("{{0:u}} {{1}}" -f (Get-Date), $m)) -ErrorAction SilentlyContinue
 }}
@@ -392,15 +394,21 @@ try {{
   }} finally {{ $payload.Dispose() }}
   if (-not $p.WaitForExit(420000)) {{ throw 'Installer did not finish within seven minutes.' }}
   if ($p.ExitCode -ne 0) {{ throw "Installer exited with code $($p.ExitCode)." }}
-  $launch = Join-Path $priorDir 'Remedy Desktop.exe'
-  $installed = (Get-Item -LiteralPath $launch -ErrorAction Stop).VersionInfo.FileVersion
+  $installed =(Get-Item -LiteralPath $launch -ErrorAction Stop).VersionInfo.FileVersion
   if ($installed -ne $expectedVersion) {{
     throw "Installed Remedy Desktop version is $installed, expected $expectedVersion."
   }}
+  Remove-Item -LiteralPath $failNote -Force -ErrorAction SilentlyContinue
   Start-Process -FilePath $launch -ErrorAction Stop
 }} catch {{
   Log ("ERROR: " + $_.Exception.Message)
   $code = 1
+  # Never leave the owner without Remedy: say why on the next start, and bring back
+  # whatever version is installed once the old window is gone.
+  try {{ Set-Content -LiteralPath $failNote -Value $_.Exception.Message -Encoding UTF8 }} catch {{}}
+  if (-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $launch -PathType Leaf)) {{
+    try {{ Start-Process -FilePath $launch }} catch {{ Log ("relaunch failed: " + $_.Exception.Message) }}
+  }}
 }} finally {{
   try {{ Remove-Item -LiteralPath $ownsFlag -Force -ErrorAction SilentlyContinue }} catch {{}}
   try {{ Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue }} catch {{}}
@@ -415,7 +423,23 @@ exit $code
         version = ps_quote(w.expected_version),
         verified_hash = ps_quote(w.verified_sha256),
         pid = w.parent_pid,
+        fail_note = UPDATE_FAILED_NOTE,
     )
+}
+
+/// The waiter's reason when a silent install failed, shown once on the next start.
+pub const UPDATE_FAILED_NOTE: &str = "RemedyDesktop-Update-Failed.txt";
+
+fn take_failed_update_note() -> Option<String> {
+    let path = std::env::temp_dir().join(UPDATE_FAILED_NOTE);
+    let text = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    let reason = text.trim();
+    Some(if reason.is_empty() {
+        "The last update did not install. Remedy kept the version you had.".into()
+    } else {
+        trim_note(&format!("Update did not install: {reason}"))
+    })
 }
 
 pub fn check_feed() -> Result<Option<Release>, String> {
@@ -468,6 +492,9 @@ mod launch_check_tests {
 
 pub(crate) fn spawn_startup_check(app: &App) {
     bind_app(app);
+    if let Some(note) = take_failed_update_note() {
+        note_signal().set(note);
+    }
     if launch_check_allowed() {
         spawn_check(app, true);
     }
@@ -547,7 +574,7 @@ fn finish_check(app: &App, result: Result<Option<Release>, String>, background: 
             last_notes_signal().set(release.notes.clone());
             PENDING.with(|p| *p.borrow_mut() = Some(release));
             if background {
-                note_signal().set(String::new());
+                // Keep a failed-update reason from the last run on screen.
             } else {
                 note_signal().set(format!("Remedy {version} is available."));
             }
@@ -611,7 +638,9 @@ fn finish_download(result: Result<(PathBuf, Release), String>, apply: impl FnOnc
             ready_notes().set(short_notes(&release.notes));
             last_notes_signal().set(release.notes.clone());
             STAGED.with(|s| *s.borrow_mut() = Some((file, release)));
-            note_signal().set(String::new());
+            if note_signal().get().starts_with("Downloading") {
+                note_signal().set(String::new());
+            }
             if install {
                 apply();
             }
@@ -1375,6 +1404,13 @@ mod tests {
         assert!(!script.contains("$env:LOCALAPPDATA"));
         assert!(script.contains("another waiter holds the lock"));
         assert!(script.contains("CreateNew"));
+        // A failed install leaves a reason and brings the installed copy back.
+        assert!(script.contains(UPDATE_FAILED_NOTE));
+        let catch = script.find("}} catch {{").map(|_| ()).is_none();
+        assert!(catch, "format braces must be single in the rendered script");
+        let failed = script.find("Set-Content -LiteralPath $failNote").expect("fail note");
+        let relaunch = script.rfind("Start-Process -FilePath $launch }").expect("relaunch on failure");
+        assert!(failed < relaunch);
         let take_lock = script.find("if (-not (Take-Lock))").expect("lock check");
         let ready = script.find("WriteAllText($bootMarker").expect("ready marker");
         assert!(take_lock < ready);

@@ -346,6 +346,23 @@ pub fn unbind_chrome() {
     LIVE_CHROME.with(|slot| *slot.borrow_mut() = None);
 }
 
+/// Clean view folds both rails to thin strips (still a click from open) and
+/// returns what they showed, so leaving Clean puts them back.
+pub fn fold_rails_for_clean() -> Option<(RailMode, RailMode)> {
+    let chrome = LIVE_CHROME.with(|slot| slot.borrow().clone())?;
+    let was = (chrome.display_mode(Side::Left), chrome.display_mode(Side::Right));
+    chrome.collapse_thin(Side::Left);
+    chrome.collapse_thin(Side::Right);
+    Some(was)
+}
+
+pub fn restore_rails(left: RailMode, right: RailMode) {
+    if let Some(chrome) = LIVE_CHROME.with(|slot| slot.borrow().clone()) {
+        chrome.set_mode(Side::Left, left);
+        chrome.set_mode(Side::Right, right);
+    }
+}
+
 pub fn chrome_bound() -> bool {
     LIVE_CHROME.with(|slot| slot.borrow().is_some())
 }

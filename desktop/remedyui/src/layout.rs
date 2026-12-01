@@ -124,7 +124,7 @@ impl RailMode {
         }
     }
 
-    fn parse(value: &str) -> Option<RailMode> {
+    pub(crate) fn parse(value: &str) -> Option<RailMode> {
         Some(match value {
             "open" => RailMode::Open,
             "icons" => RailMode::Icons,

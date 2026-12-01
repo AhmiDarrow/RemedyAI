@@ -363,3 +363,52 @@ func TestRmbSettingsRefusesWhileStreaming(t *testing.T) {
 		t.Fatalf("status=%d body=%s", code, text)
 	}
 }
+
+func TestCleanRmbModelPath(t *testing.T) {
+	dir := t.TempDir()
+	gguf := filepath.Join(dir, "m.gguf")
+	if err := os.WriteFile(gguf, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, msg := cleanRmbModelPath(`  "` + gguf + `"  `); got != gguf || msg != "" {
+		t.Fatalf("quoted path: got %q %q", got, msg)
+	}
+	if got, msg := cleanRmbModelPath(""); got != "" || msg != "" {
+		t.Fatalf("empty clears: got %q %q", got, msg)
+	}
+	if _, msg := cleanRmbModelPath(filepath.Join(dir, "missing.gguf")); msg == "" {
+		t.Fatal("missing file accepted")
+	}
+	if _, msg := cleanRmbModelPath(filepath.Join(dir, "m.bin")); msg == "" {
+		t.Fatal("non-gguf accepted")
+	}
+}
+
+func TestRmbLoadableAndMissingModel(t *testing.T) {
+	for name, want := range map[string]bool{
+		"qwen.gguf":               true,
+		"big-00001-of-00003.gguf": true,
+		"big-00002-of-00003.gguf": false,
+		"mmproj-qwen.gguf":        false,
+		"notes.txt":               false,
+	} {
+		if got := rmbLoadableGGUF(name); got != want {
+			t.Errorf("rmbLoadableGGUF(%q) = %v, want %v", name, got, want)
+		}
+	}
+	home := t.TempDir()
+	models := rmbModelsDir(home)
+	if err := os.MkdirAll(models, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(models, "other.gguf"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"model_path": filepath.Join(home, "gone.gguf")}
+	if got := resolveRmbModelPath(state, home); got != "" {
+		t.Fatalf("a missing picked model fell back to %q", got)
+	}
+	if rmbPickedModelMissing(state) == "" {
+		t.Fatal("missing picked model not reported")
+	}
+}

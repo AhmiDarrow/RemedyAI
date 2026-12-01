@@ -59,6 +59,8 @@ var toolForbiddenSettingsKeys = map[string]struct{}{
 	"connect_iroh_relay_mode": {},
 	"connect_iroh_relay_url":  {},
 	"connect_iroh_punch":      {},
+	"connect_rdv_brokers":     {},
+	"connect_stun_servers":    {},
 	"llm_base_url":            {},
 	"llm_provider":            {},
 	"llm_model":               {},

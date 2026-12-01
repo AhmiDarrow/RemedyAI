@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -82,9 +83,17 @@ func (s *Server) persistScheduler() {
 	if err != nil {
 		return
 	}
+	s.schedSavedMu.Lock()
+	defer s.schedSavedMu.Unlock()
+	// The loop calls this every second; most ticks change nothing.
+	if bytes.Equal(raw, s.schedSaved) {
+		return
+	}
 	if err := writeFileSynced(s.schedPath, raw, 0o600); err != nil {
 		log.Printf("scheduler: persist %s: %v", s.schedPath, err)
+		return
 	}
+	s.schedSaved = raw
 }
 
 // writeFileSynced writes data to a sibling temp file, fsyncs it, and renames

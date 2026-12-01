@@ -75,7 +75,13 @@ func (s *Server) handleProjectsScan(w http.ResponseWriter, r *http.Request) {
 	files := map[string][]string{
 		"python": {}, "javascript": {}, "typescript": {}, "rust": {}, "other": {},
 	}
+	// Counts are every file; top_files is a sample of up to 100 per kind.
+	counts := map[string]int{"python": 0, "javascript": 0, "typescript": 0, "rust": 0, "other": 0}
+	ctx := r.Context()
 	_ = filepath.WalkDir(target, func(path string, d os.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return filepath.SkipAll // the caller left; stop walking a big tree
+		}
 		if err != nil {
 			return nil
 		}
@@ -105,16 +111,13 @@ func (s *Server) handleProjectsScan(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
+		counts[cat]++
 		if len(files[cat]) < 100 {
 			files[cat] = append(files[cat], rel)
 		}
 		return nil
 	})
 
-	counts := map[string]int{}
-	for k, v := range files {
-		counts[k] = len(v)
-	}
 	summary := map[string]any{
 		"path":        target,
 		"file_counts": counts,

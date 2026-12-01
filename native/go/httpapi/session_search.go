@@ -44,7 +44,9 @@ func (s *sessionStore) SearchMessages(words []string, limit int) ([]sessionHit, 
 	defer s.mu.Unlock()
 	rows, err := s.db.Query(
 		`SELECT session_id, role, content, created_at FROM chat_messages
-		 WHERE role IN ('user','assistant') AND reverted = 0 AND draft = 0 AND `+strings.Join(where, " AND ")+`
+		 WHERE role IN ('user','assistant') AND reverted = 0 AND draft = 0
+		   AND substr(session_id, 1, 5) != 'hive_' -- mother-private, never owner search
+		   AND `+strings.Join(where, " AND ")+`
 		 ORDER BY created_at DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
@@ -152,15 +154,37 @@ func toolSessionsSearch(s *Server, in partnerToolInput) (any, error) {
 		latest   string
 		inTitle  bool
 	}
+	// Every session, page by page, read once: hits look their session up here
+	// instead of one query each, and titles are matched across all of them.
+	listed := map[string]ChatSession{}
+	var all []ChatSession
+	for offset := 0; ; {
+		page, err := s.sessions.List(500, offset)
+		if err != nil {
+			break
+		}
+		for _, sess := range page {
+			listed[sess.ID] = sess
+		}
+		all = append(all, page...)
+		if len(page) < 500 {
+			break
+		}
+		offset += len(page)
+	}
 	byID := map[string]*found{}
 	var order []string
 	get := func(id string) *found {
 		if f := byID[id]; f != nil {
 			return f
 		}
-		sess, ok, err := s.sessions.Get(id)
-		if err != nil || !ok {
-			return nil
+		sess, ok := listed[id]
+		if !ok {
+			var err error
+			sess, ok, err = s.sessions.Get(id)
+			if err != nil || !ok {
+				return nil
+			}
 		}
 		sess.Claimed = s.claims != nil && s.claims.ActiveRequest(sess.ID) != ""
 		f := &found{sess: sess}
@@ -186,8 +210,8 @@ func toolSessionsSearch(s *Server, in partnerToolInput) (any, error) {
 		}
 	}
 	// A session can be about the thing without the words being in a message.
-	if list, err := s.sessions.List(500, 0); err == nil {
-		for _, sess := range list {
+	{
+		for _, sess := range all {
 			if !containsAll(sess.Title, words) {
 				continue
 			}

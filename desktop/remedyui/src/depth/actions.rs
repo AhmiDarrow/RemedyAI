@@ -2,7 +2,7 @@
 
 use super::api;
 use super::logic::{
-    self, MAX_ATTACHMENTS, name_size_key, project_key, rehome_order, should_confirm_new_turn,
+    self, name_size_key, project_key, rehome_order, should_confirm_new_turn,
     strip_markdown_for_speech,
 };
 use super::{
@@ -1482,6 +1482,11 @@ fn on_session_sync_event(studio: &Studio, kind: &str, data: &str) {
         }
         return;
     }
+    if kind == "projects_updated" {
+        // Another window changed the project layout: take the runtime's copy.
+        super::projects::pull(studio);
+        return;
+    }
     if kind == "settings_updated" {
         if let Some(s) = crate::settings::current() {
             s.reload_from_server();
@@ -1636,7 +1641,9 @@ fn start_poll_every(studio: &Studio, every: Duration) {
             loop {
                 std::thread::sleep(every);
                 let studio = studio.clone();
-                let _ = wake.post(move || poll_approvals(&studio));
+                if wake.post(move || poll_approvals(&studio)).is_err() {
+                    break; // the window is gone
+                }
             }
         });
 }
@@ -1680,7 +1687,9 @@ fn start_tick(studio: &Studio) {
             loop {
                 std::thread::sleep(Duration::from_secs(5));
                 let studio = studio.clone();
-                let _ = wake.post(move || studio.depth.tick.update(|n| *n = n.wrapping_add(1)));
+                if wake.post(move || studio.depth.tick.update(|n| *n = n.wrapping_add(1))).is_err() {
+                    break;
+                }
             }
         });
 }
@@ -2061,11 +2070,12 @@ pub fn assign_project(studio: &Studio, id: &str, project: Option<String>) {
 
 /// Move many sessions to one project (or no project) with a single request.
 pub fn bulk_assign_project(studio: &Studio, ids: &[String], project: Option<String>) {
-    let ids: Vec<String> = ids.iter().take(200).cloned().collect();
+    let ids: Vec<String> = ids.to_vec();
     if ids.is_empty() {
         return;
     }
     let mut map = studio.depth.session_order.get();
+    let mut olds: Vec<(String, Option<String>)> = Vec::with_capacity(ids.len());
     for id in &ids {
         let old = studio
             .sessions
@@ -2075,16 +2085,46 @@ pub fn bulk_assign_project(studio: &Studio, ids: &[String], project: Option<Stri
             .and_then(|s| s.project_path.clone());
         studio.set_project(id, project.clone());
         rehome_order(&mut map, id, old.as_deref(), project.as_deref());
+        olds.push((id.clone(), old));
     }
     studio.depth.session_order.set(map);
     studio.depth.save_order();
     if let Some(client) = studio.runtime() {
         let body = logic::bulk_project_body(&ids, project.as_deref());
-        api::spawn_json(
-            &client,
-            Request::post("sessions/bulk-project").json(&body),
-            |_| {},
-        );
+        let (st, wake) = (studio.clone(), waker().ok());
+        api::spawn_json(&client, Request::post("sessions/bulk-project").json(&body), move |out| {
+            // What the server did not move goes back where it was, with a reason.
+            let (back, why): (Vec<String>, Option<String>) = match &out {
+                Err(e) => (olds.iter().map(|(id, _)| id.clone()).collect(), Some(e.clone())),
+                Ok(v) => match v.get("detail").and_then(|d| d.as_str()) {
+                    Some(detail) => (olds.iter().map(|(id, _)| id.clone()).collect(), Some(detail.to_string())),
+                    None => (
+                        v.get("missing")
+                            .and_then(|m| m.as_array())
+                            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                            .unwrap_or_default(),
+                        None,
+                    ),
+                },
+            };
+            let Some(wake) = wake else { return };
+            if back.is_empty() {
+                return;
+            }
+            let _ = wake.post(move || {
+                let mut map = st.depth.session_order.get();
+                for (id, old) in olds.iter().filter(|(id, _)| back.contains(id)) {
+                    st.set_project(id, old.clone());
+                    rehome_order(&mut map, id, project.as_deref(), old.as_deref());
+                }
+                st.depth.session_order.set(map);
+                st.depth.save_order();
+                st.depth.notice.set(match why {
+                    Some(why) => format!("That move did not save: {why}"),
+                    None => format!("{} of those chats no longer exist and were not moved.", back.len()),
+                });
+            });
+        });
     }
     studio.selected_ids.set(Vec::new());
     studio.select_anchor.set(None);
@@ -2213,15 +2253,14 @@ pub fn remove_project(studio: &Studio, path: &str) {
         .sessions
         .get()
         .iter()
-        .filter(|s| s.project_path.as_deref() == Some(path.as_str()))
+        .filter(|s| logic::same_project(s.project_path.as_deref(), Some(path.as_str())))
         .map(|s| s.id.clone())
         .collect();
-    for id in &ids {
-        assign_project(studio, id, None);
-    }
+    // One request for all its chats (rolled back if the runtime says no).
+    bulk_assign_project(studio, &ids, None);
     studio
         .projects
-        .update(|list| list.retain(|p| p.path.as_deref() != Some(path.as_str())));
+        .update(|list| list.retain(|p| !logic::same_project(p.path.as_deref(), Some(path.as_str()))));
     studio.depth.project_order.update(|keys| {
         keys.retain(|k| k != &project_key(Some(&path)));
     });
@@ -2497,13 +2536,6 @@ fn studio_notice_window(studio: &Studio) {
 pub fn add_paths(studio: &Studio, paths: &[PathBuf]) {
     let mut list = studio.depth.attachments.get();
     for path in paths {
-        if list.len() >= MAX_ATTACHMENTS {
-            studio
-                .depth
-                .notice
-                .set("Twelve attachments is the limit.".into());
-            break;
-        }
         let name = path
             .file_name()
             .and_then(|s| s.to_str())

@@ -52,20 +52,22 @@ func embeddedSkillsRoot(home string) string {
 	return root
 }
 
-// embeddedSkillsDigest names the shipped set by every file's path and size.
+// embeddedSkillsDigest names the shipped set by every file's path and bytes,
+// so a skill edited to the same length still reaches the owner after an update.
+// Computed once per process from the binary's own embedded files.
 var embeddedSkillsDigest = sync.OnceValue(func() string {
 	h := sha256.New()
 	_ = fs.WalkDir(bundledskills.FS, "skills", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
-		info, err := d.Info()
+		data, err := fs.ReadFile(bundledskills.FS, p)
 		if err != nil {
 			return nil
 		}
 		h.Write([]byte(p))
 		h.Write([]byte{0})
-		h.Write([]byte(itoa64(info.Size())))
+		h.Write(data)
 		h.Write([]byte{0})
 		return nil
 	})

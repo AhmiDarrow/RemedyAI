@@ -2,15 +2,15 @@ package httpapi
 
 import (
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/sysres"
 )
-
-const maxMediaBytes = 25 * 1024 * 1024
 
 // mediaStat is os.Stat; tests swap it to see which paths the handler touches.
 var mediaStat = os.Stat
@@ -106,6 +106,13 @@ func (s *Server) resolveMediaCandidate(raw string) (string, error) {
 	slashFree := !strings.Contains(raw, "/") && !strings.Contains(raw, `\`)
 	lower := strings.ToLower(raw)
 	if slashFree && hasImageSuffix(lower) && home != "" {
+		key := strings.ToLower(filepath.Base(raw))
+		if hit, ok := mediaNameCache.Load(key); ok {
+			if st, err := mediaStat(hit.(string)); err == nil && !st.IsDir() {
+				return hit.(string), nil
+			}
+			mediaNameCache.Delete(key)
+		}
 		att := filepath.Join(home, "attachments")
 		var best string
 		var bestMod int64
@@ -130,11 +137,18 @@ func (s *Server) resolveMediaCandidate(raw string) (string, error) {
 			return nil
 		})
 		if best != "" {
+			mediaNameCache.Store(key, best)
 			return best, nil
 		}
 	}
 	return resolveAbsPath(filepath.Join(base, raw))
 }
+
+// mediaNameCache maps a bare image name (lower case) to the newest attachment
+// with that name, so a chat full of images does not walk attachments/ once per
+// image. A hit is re-checked on disk; saveUpload drops the name it writes, so a
+// newer file of the same name wins again.
+var mediaNameCache sync.Map
 
 func hasImageSuffix(lowerName string) bool {
 	for ext := range mediaTypes {
@@ -206,12 +220,6 @@ func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if st.Size() > maxMediaBytes {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{
-			"detail": "media too large (25 MB max)",
-		})
-		return
-	}
 	ct, ok := mediaTypes[suffix]
 	if !ok {
 		// No Pillow port — refuse unknown types fail-closed (Python converts via Pillow).
@@ -231,7 +239,7 @@ func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "private, max-age=120")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Disposition", `inline; filename="`+filepath.Base(candidate)+`"`)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": filepath.Base(candidate)}))
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, f)
 }

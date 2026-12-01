@@ -46,6 +46,11 @@ struct State {
     cmd: Option<PathBuf>,
     attached_existing: bool,
     unexpected_exits: u32,
+    started_at_ms: Option<i64>,
+    last_exit_status: String,
+    last_exit_at_ms: Option<i64>,
+    recovery_attempts: u32,
+    recovered_at_ms: Option<i64>,
 }
 
 impl State {
@@ -55,8 +60,50 @@ impl State {
             cmd: None,
             attached_existing: false,
             unexpected_exits: 0,
+            started_at_ms: None,
+            last_exit_status: String::new(),
+            last_exit_at_ms: None,
+            recovery_attempts: 0,
+            recovered_at_ms: None,
         }
     }
+}
+
+/// What the supervisor knows about the server, for the Server menu.
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    /// Pid of the child this app started; `None` when attached to a foreign server.
+    pub pid: Option<u32>,
+    pub attached_existing: bool,
+    pub started_at_ms: Option<i64>,
+    pub cmd: String,
+    pub unexpected_exits: u32,
+    pub last_exit_status: String,
+    pub last_exit_at_ms: Option<i64>,
+    pub recovery_attempts: u32,
+    pub recovered_at_ms: Option<i64>,
+}
+
+pub fn snapshot() -> Snapshot {
+    let st = lock();
+    Snapshot {
+        pid: st.child.as_ref().map(Child::id),
+        attached_existing: st.attached_existing,
+        started_at_ms: st.started_at_ms,
+        cmd: st.cmd.as_ref().map(|c| c.display().to_string()).unwrap_or_default(),
+        unexpected_exits: st.unexpected_exits,
+        last_exit_status: st.last_exit_status.clone(),
+        last_exit_at_ms: st.last_exit_at_ms,
+        recovery_attempts: st.recovery_attempts,
+        recovered_at_ms: st.recovered_at_ms,
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 fn state() -> &'static Mutex<State> {
@@ -95,6 +142,8 @@ pub fn ensure_running() -> EnsureOutcome {
         let mut st = lock();
         if st.child.is_none() {
             st.attached_existing = true;
+            // Attach time, not the foreign server's own start: the snapshot says which.
+            st.started_at_ms.get_or_insert_with(now_ms);
         }
         start_watchdog();
         return EnsureOutcome::AlreadyUp;
@@ -166,6 +215,7 @@ fn spawn_managed() -> SpawnResult {
     st.child = Some(child);
     st.cmd = Some(cmd);
     st.attached_existing = false;
+    st.started_at_ms = Some(now_ms());
     SpawnResult::Spawned
 }
 
@@ -206,6 +256,7 @@ fn build_command(cmd: &std::path::Path) -> Command {
     if let Some(parent) = log_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
+    super::rotate_log(&log_path);
     match std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
         Ok(f) => {
             command.stderr(Stdio::from(f));
@@ -355,6 +406,9 @@ fn watchdog_loop() {
             match st.child.as_mut().map(Child::try_wait) {
                 Some(Ok(Some(status))) => {
                     st.child = None;
+                    st.started_at_ms = None;
+                    st.last_exit_status = status.to_string();
+                    st.last_exit_at_ms = Some(now_ms());
                     Some(status.to_string())
                 }
                 Some(Err(error)) => {
@@ -396,6 +450,7 @@ fn recover() {
             return;
         }
         log_desktop(&format!("sidecar recovery attempt {}", attempt + 1));
+        lock().recovery_attempts += 1;
         if ping_blocking(&origin(), load_token().as_deref()) {
             log_desktop("sidecar recovery: port already answers, attaching");
             let mut st = lock();
@@ -408,6 +463,7 @@ fn recover() {
             SpawnResult::Spawned => {
                 if wait_until_up(&origin(), load_token().as_deref(), 15) {
                     log_desktop("sidecar recovered");
+                    lock().recovered_at_ms = Some(now_ms());
                     return;
                 }
                 log_desktop("sidecar recovery spawn did not become ready");

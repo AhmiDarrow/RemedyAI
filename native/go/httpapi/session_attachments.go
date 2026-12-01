@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -72,9 +73,9 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Empty file"})
 		return
 	}
-	if len(raw) > maxAttachmentBytes {
+	if limit := attachmentLimit(LoadConfig(s.homeDir)); limit > 0 && len(raw) > limit {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{
-			"detail": fmt.Sprintf("File too large (max %d MB)", maxAttachmentBytes/(1024*1024)),
+			"detail": fmt.Sprintf("File too large (max %d MB). Raise api_max_body_mb in Settings to allow bigger files.", limit/(1024*1024)),
 		})
 		return
 	}
@@ -120,6 +121,6 @@ func (s *Server) handleGetAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	safe := filepath.Base(path)
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safe))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": safe}))
 	http.ServeFile(w, r, path)
 }

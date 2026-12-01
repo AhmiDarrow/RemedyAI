@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,15 +21,17 @@ import (
 	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
+// maxTermSide is ConPTY's largest size per side (a signed 16-bit COORD).
+const maxTermSide = 32767
+
 const (
-	maxTerminals     = 16
-	idleKeepaliveS   = 10.0
-	idleGraceS       = 60.0
-	readChunk        = 8192
-	maxInputBytes    = 65536
-	maxQueueBytes    = 512 * 1024
-	maxSSEBatch      = 16 * 1024
-	winUTF8Init      = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;" +
+	idleKeepaliveS = 10.0
+	idleGraceS     = 60.0
+	readChunk      = 8192
+	maxInputBytes  = 65536
+	maxQueueBytes  = 512 * 1024
+	maxSSEBatch    = 16 * 1024
+	winUTF8Init    = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;" +
 		" [Console]::InputEncoding=[System.Text.Encoding]::UTF8;" +
 		" chcp 65001 > $null"
 )
@@ -53,22 +56,22 @@ type TerminalProc interface {
 type TerminalSpawnFunc func(cwd string, cols, rows int) (TerminalProc, error)
 
 type terminalSession struct {
-	id        string
-	proc      TerminalProc
-	cwd       string
-	q         chan []byte
-	closed    bool
+	id         string
+	proc       TerminalProc
+	cwd        string
+	q          chan []byte
+	closed     bool
 	returnCode *int
-	created   time.Time
-	dropped   int
-	mu        sync.Mutex
-	idleTimer *time.Timer
+	created    time.Time
+	dropped    int
+	mu         sync.Mutex
+	idleTimer  *time.Timer
 }
 
 type terminalRegistry struct {
-	mu       sync.Mutex
-	byID     map[string]*terminalSession
-	spawn    TerminalSpawnFunc
+	mu    sync.Mutex
+	byID  map[string]*terminalSession
+	spawn TerminalSpawnFunc
 }
 
 func newTerminalRegistry() *terminalRegistry {
@@ -151,20 +154,11 @@ func (reg *terminalRegistry) setSpawnOverride(fn TerminalSpawnFunc) {
 	reg.mu.Unlock()
 }
 
-func (reg *terminalRegistry) open(homeDir, cwd string, cols, rows int) (*terminalSession, string, error) {
+func (reg *terminalRegistry) open(homeDir, cwd string, cols, rows, limit int) (*terminalSession, string, error) {
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
-	if len(reg.byID) >= maxTerminals {
-		var oldest *terminalSession
-		for _, t := range reg.byID {
-			if oldest == nil || t.created.Before(oldest.created) {
-				oldest = t
-			}
-		}
-		if oldest != nil {
-			oldest.close()
-			delete(reg.byID, oldest.id)
-		}
+	if limit > 0 && len(reg.byID) >= limit {
+		return nil, "", fmt.Errorf("%d terminals are open, the most terminal_max allows; close one or raise terminal_max in Settings", len(reg.byID))
 	}
 	if cwd != "" {
 		if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
@@ -298,9 +292,26 @@ func (p *conptyProc) Kill() {
 	p.mu.Unlock()
 }
 
-func (p *conptyProc) Resize(_, _ int) error {
-	// ABI 5 has no ConPTY resize export yet.
-	return nil
+func (p *conptyProc) Resize(cols, rows int) error {
+	p.mu.Lock()
+	handle := p.handle
+	p.mu.Unlock()
+	if handle == 0 {
+		return errors.New("terminal has exited")
+	}
+	return core.ConptyResize(handle, uint16(clampTermSide(cols, 20)), uint16(clampTermSide(rows, 5)))
+}
+
+// clampTermSide keeps a size between a usable floor and ConPTY's own ceiling.
+func clampTermSide(n, floor int) int {
+	return max(floor, min(maxTermSide, n))
+}
+
+// terminalMax is terminal_max: open terminals allowed at once. 0 (default) is
+// no limit. At the limit a new one is refused; a running one is never closed
+// to make room.
+func terminalMax(cfg ConfigMap) int {
+	return max(0, cfgInt(cfg, "terminal_max", 0))
 }
 
 func (s *terminalSession) pump() {
@@ -445,23 +456,12 @@ func (s *Server) handleTerminalOpen(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Cols < 20 {
-		req.Cols = 20
-	}
-	if req.Cols > 400 {
-		req.Cols = 400
-	}
-	if req.Rows < 5 {
-		req.Rows = 5
-	}
-	if req.Rows > 120 {
-		req.Rows = 120
-	}
+	req.Cols, req.Rows = clampTermSide(req.Cols, 20), clampTermSide(req.Rows, 5)
 	cwd := ""
 	if req.CWD != nil {
 		cwd = strings.TrimSpace(*req.CWD)
 	}
-	sess, shell, err := s.terminals().open(s.homeDir, cwd, req.Cols, req.Rows)
+	sess, shell, err := s.terminals().open(s.homeDir, cwd, req.Cols, req.Rows, terminalMax(LoadConfig(s.homeDir)))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{
 			"detail": "Could not start terminal: " + err.Error(),
@@ -641,7 +641,11 @@ func (s *Server) handleTerminalResize(w http.ResponseWriter, r *http.Request) {
 		defer r.Body.Close()
 		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req)
 	}
-	_ = sess.resize(req.Cols, req.Rows)
+	if err := sess.resize(req.Cols, req.Rows); err != nil {
+		// Say so: the panel would otherwise draw at a size the shell never learned.
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

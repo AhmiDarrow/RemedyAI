@@ -6,8 +6,6 @@ use serde::{Deserialize, Serialize};
 use super::paths;
 use super::url::{normalize_browser_url, DEFAULT_BROWSER_HOME};
 
-const MAX: usize = 80;
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bookmark {
     pub id: String,
@@ -53,9 +51,6 @@ fn sanitize(raw: &str) -> Vec<Bookmark> {
             .unwrap_or_else(|| title_from_url(&url));
         let created_at = o.get("createdAt").and_then(|n| n.as_i64()).unwrap_or(0);
         out.push(Bookmark { id, title, url, created_at });
-        if out.len() >= MAX {
-            break;
-        }
     }
     out
 }
@@ -65,8 +60,7 @@ pub fn load_bookmarks() -> Vec<Bookmark> {
 }
 
 pub fn save_bookmarks(list: &[Bookmark]) {
-    let kept: Vec<&Bookmark> = list.iter().take(MAX).collect();
-    paths::write_json(&paths::bookmarks_path(), &kept);
+    paths::write_json(&paths::bookmarks_path(), &list);
 }
 
 pub fn is_bookmarked(url: &str, list: &[Bookmark]) -> bool {
@@ -86,16 +80,24 @@ pub fn toggle_bookmark(url: &str, title: Option<&str>, list: &[Bookmark]) -> (Ve
         let next = list.iter().filter(|b| b.url != u && b.id != url).cloned().collect();
         return (next, false);
     }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    // Unique even after deletions: the count-based id could repeat an existing one.
+    let mut n = list.len() + 1;
+    while list.iter().any(|b| b.id == format!("bm_{n}")) {
+        n += 1;
+    }
     let next_item = Bookmark {
-        id: format!("bm_{}", list.len() + 1),
+        id: format!("bm_{n}"),
         title: title.map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(120).collect()).unwrap_or_else(|| title_from_url(&u)),
         url: u,
-        created_at: 0,
+        created_at: now,
     };
     let first_url = next_item.url.clone();
     let mut out = vec![next_item];
     out.extend(list.iter().filter(|b| b.url != first_url).cloned());
-    out.truncate(MAX);
     (out, true)
 }
 

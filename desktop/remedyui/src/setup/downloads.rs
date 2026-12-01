@@ -50,11 +50,13 @@ impl Downloads {
                     let vision = super::api::get_json(&client, "vision/status").ok();
                     let hf = super::api::get_json(&client, "rmb/hf/progress").ok();
                     let next = model::collect_download_jobs(voice.as_ref(), vision.as_ref(), hf.as_ref());
+                    // Quick while bytes move; idle it only has to notice a new download.
+                    let pause = if next.is_empty() { 8 } else { 2 };
                     let jobs = jobs.clone();
                     if waker.post(move || jobs.set(next)).is_err() {
                         break;
                     }
-                    thread::sleep(Duration::from_secs(2));
+                    thread::sleep(Duration::from_secs(pause));
                 }
             })
             .ok();

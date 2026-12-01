@@ -1,6 +1,7 @@
 /** React hook: sidebar project + session ↑/↓ order. */
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { LAYOUT_EVENT, pullLayout } from './layoutSync'
 import {
   getProjectOrder,
   moveProject as moveProjectRaw,
@@ -23,6 +24,13 @@ export function useSidebarOrder() {
     setSessionOrderMap(getSessionOrderMap())
     setTick((t) => t + 1)
   }, [])
+
+  // The shared layout from the runtime, now and whenever another window changes it.
+  useEffect(() => {
+    window.addEventListener(LAYOUT_EVENT, refresh)
+    void pullLayout()
+    return () => window.removeEventListener(LAYOUT_EVENT, refresh)
+  }, [refresh])
 
   const moveProject = useCallback(
     (key: string, dir: 'up' | 'down', activeKeys: string[]) => {

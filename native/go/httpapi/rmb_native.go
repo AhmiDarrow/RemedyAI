@@ -28,52 +28,36 @@ var rmbStartWait = 10 * time.Minute
 
 func (c *nativeRmbController) Start(ctx context.Context, homeDir string) (map[string]any, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	home := ResolveHomeDir(homeDir)
-	state := mergeRmbState(loadRmbJSON(home))
-	host := firstNonEmpty(anyString(state["host"]), rmbDefaultHost)
-	port := anyInt(state["port"], rmbDefaultPort)
-	base := firstNonEmpty(anyString(state["base_url"]), fmt.Sprintf("http://%s:%d/v1", host, port))
-
-	if rmbPortOpen(host, port) {
-		if ready, loading := rmbHealthOK(base); ready || loading {
-			return map[string]any{"ok": true, "already_running": true, "starting": loading, "base_url": base}, nil
-		}
-		return map[string]any{"ok": false,
-			"error": fmt.Sprintf("Port %d is in use by another program. Change the port in Local models.", port)}, nil
+	proc, base, early := c.spawnLocked(ctx, home)
+	c.mu.Unlock()
+	if early != nil {
+		return early, nil
 	}
-	model := resolveRmbModelPath(state, home)
-	if model == "" {
-		return map[string]any{"ok": false, "error": "No model file. Download one in Local models first."}, nil
-	}
-	binary := findLlamaBinary(state, home)
-	if binary == "" {
-		return map[string]any{"ok": false, "error": "llama-server is not installed. Install the local runtime first."}, nil
-	}
-	if abs, err := filepath.Abs(binary); err == nil {
-		binary = abs
-	}
-
-	argv := rmbCommand(binary, model, host, port, state, nativeVisionHelp(home, binary))
-	proc, err := nativeVisionSpawn(ctx, home, argv, filepath.Dir(binary))
-	if err != nil {
-		return map[string]any{"ok": false, "error": "Could not start llama-server: " + err.Error()}, nil
-	}
-	c.proc = proc
-	state["pid"], state["user_stopped"] = int(proc.PID), false
-	_ = saveRmbJSON(home, state)
-
+	// The lock is free while the model loads (minutes for a large one), so
+	// Stop host works at once instead of waiting for the load to finish.
 	deadline := time.Now().Add(rmbStartWait)
 	for time.Now().Before(deadline) {
 		if ctx.Err() != nil {
 			// The request went away; the model keeps loading and status shows it.
 			return map[string]any{"ok": true, "starting": true, "base_url": base, "pid": int(proc.PID)}, nil
 		}
+		c.mu.Lock()
+		current := c.proc == proc
+		c.mu.Unlock()
+		if !current {
+			return map[string]any{"ok": false, "stopped": true, "error": "Stopped before the model finished loading."}, nil
+		}
 		if code, exited := proc.Exited(); exited {
-			_ = proc.Kill()
-			c.proc = nil
-			delete(state, "pid")
-			_ = saveRmbJSON(home, state)
+			c.mu.Lock()
+			if c.proc == proc {
+				_ = proc.Kill()
+				c.proc = nil
+				state := mergeRmbState(loadRmbJSON(home))
+				delete(state, "pid")
+				_ = saveRmbJSON(home, state)
+			}
+			c.mu.Unlock()
 			return map[string]any{"ok": false,
 				"error": fmt.Sprintf("llama-server stopped while loading (exit code %d). The model may not fit in memory.", code)}, nil
 		}
@@ -84,6 +68,54 @@ func (c *nativeRmbController) Start(ctx context.Context, homeDir string) (map[st
 	}
 	return map[string]any{"ok": false,
 		"error": fmt.Sprintf("The model did not finish loading in %.0f minutes.", rmbStartWait.Minutes())}, nil
+}
+
+// spawnLocked starts llama-server, or answers at once (early) when one is
+// already up, the port is taken, or something is missing. Caller holds c.mu.
+func (c *nativeRmbController) spawnLocked(ctx context.Context, home string) (*visionProc, string, map[string]any) {
+	state := mergeRmbState(loadRmbJSON(home))
+	host := firstNonEmpty(anyString(state["host"]), rmbDefaultHost)
+	port := anyInt(state["port"], rmbDefaultPort)
+	base := firstNonEmpty(anyString(state["base_url"]), fmt.Sprintf("http://%s:%d/v1", host, port))
+
+	// One loading in this runtime already (its port may not be bound yet).
+	if c.proc != nil {
+		if _, exited := c.proc.Exited(); !exited {
+			return nil, base, map[string]any{"ok": true, "already_running": true, "starting": true, "base_url": base, "pid": int(c.proc.PID)}
+		}
+	}
+	if rmbPortOpen(host, port) {
+		if ready, loading := rmbHealthOK(base); ready || loading {
+			return nil, base, map[string]any{"ok": true, "already_running": true, "starting": loading, "base_url": base}
+		}
+		return nil, base, map[string]any{"ok": false,
+			"error": fmt.Sprintf("Port %d is in use by another program. Change the port in Local models.", port)}
+	}
+	if missing := rmbPickedModelMissing(state); missing != "" {
+		return nil, base, map[string]any{"ok": false,
+			"error": "The model file you picked is gone: " + missing + ". Browse for it again or pick another in Local models."}
+	}
+	model := resolveRmbModelPath(state, home)
+	if model == "" {
+		return nil, base, map[string]any{"ok": false, "error": "No model file. Browse for a GGUF or download one in Local models first."}
+	}
+	binary := findLlamaBinary(state, home)
+	if binary == "" {
+		return nil, base, map[string]any{"ok": false, "error": "llama-server is not installed. Install the local runtime first."}
+	}
+	if abs, err := filepath.Abs(binary); err == nil {
+		binary = abs
+	}
+
+	argv := rmbCommand(binary, model, host, port, state, nativeVisionHelp(home, binary))
+	proc, err := nativeVisionSpawn(ctx, home, argv, filepath.Dir(binary))
+	if err != nil {
+		return nil, base, map[string]any{"ok": false, "error": "Could not start llama-server: " + err.Error()}
+	}
+	c.proc = proc
+	state["pid"], state["user_stopped"] = int(proc.PID), false
+	_ = saveRmbJSON(home, state)
+	return proc, base, nil
 }
 
 func (c *nativeRmbController) Stop(_ context.Context, homeDir string) (map[string]any, error) {

@@ -417,13 +417,30 @@ fn rmb(ui: &Ui, s: Settings) -> El {
     bits::when_open(s, "rmb");
     form::block(ui, s, "rmb", move |ui, s| {
         let status = w::text(ui, move || rmb_status(&s.rmb.get())).variant("small");
+        follow_rmb_loading(ui, s);
         let files = bits::rebuild_on(
             ui,
             move || {
                 let _ = s.rmb.get().get("discovered_ggufs").map(|v| v.to_string());
+                let _ = s.rmb.get().get("model_path").map(|v| v.to_string());
             },
             move |ui| gguf_select(ui, s),
         );
+        let pick = w::wrap(ui)
+            .gap(form::gap(ui))
+            .child(form::action(ui, "Browse for a GGUF…", "primary", move || browse_gguf(s)))
+            .child(form::action(ui, "Open models folder", "quiet", move || open_models_folder(s)));
+        let path_row = form::stack(ui)
+            .child(bits::field(ui, "Or paste a GGUF path", s.rmb_path, "C:\\models\\remedy.gguf"))
+            .child(form::action(ui, "Use this path", "quiet", move || {
+                let path = s.rmb_path.get();
+                if path.trim().is_empty() {
+                    s.banner.set("Paste the full path to a .gguf file first.".into());
+                    return;
+                }
+                patch_rmb(s, json!({ "model_path": path }));
+            }));
+        resume_hf_poll(ui, s);
         let catalog = bits::rebuild_on(
             ui,
             move || {
@@ -434,10 +451,17 @@ fn rmb(ui: &Ui, s: Settings) -> El {
         );
         let host_actions = w::wrap(ui).gap(form::gap(ui));
         let host_actions = host_actions
-            .child(form::action(ui, "Start host", "quiet", move || bits::ask(s, "POST", "rmb/start", Some(json!({})), "Local host starting.")))
-            .child(form::action(ui, "Stop host", "danger", move || bits::ask(s, "POST", "rmb/stop", Some(json!({})), "Local host stopping.")))
+            .child({
+                let u = ui.clone();
+                form::action(ui, "Start host", "quiet", move || {
+                    rmb_call(s, "rmb/start", json!({}), "Local host started.");
+                    // Start answers when the model is loaded; show the loading meanwhile.
+                    let _ = u.after(std::time::Duration::from_millis(800), move || refresh_rmb_status(s));
+                })
+            })
+            .child(form::action(ui, "Stop host", "danger", move || rmb_call(s, "rmb/stop", json!({}), "Local host stopping.")))
             .child(form::action(ui, "Use for chat", "primary", move || {
-                bits::ask(s, "POST", "rmb/use", Some(json!({})), "Switching chat to the local model.");
+                rmb_call(s, "rmb/use", json!({}), "Chat now uses the local model.");
             }))
             .child(form::action(ui, "Refresh list", "quiet", move || {
                 if s.preview {
@@ -449,6 +473,8 @@ fn rmb(ui: &Ui, s: Settings) -> El {
         form::stack(ui)
             .child(status)
             .child(files)
+            .child(pick)
+            .child(path_row)
             .child(catalog)
             .child(host_actions)
             .child(form::flow(
@@ -487,11 +513,6 @@ fn rmb_downloads(ui: &Ui, s: Settings) -> El {
         .child(form::action(ui, "Install llama.cpp (GPU)", "quiet", move || {
             bits::ask(s, "POST", "vision/reinstall-runtime", Some(json!({ "prefer_cuda": true })), "llama.cpp download started.");
         }))
-        .child(form::label(ui, "Existing model"))
-        .child(bits::field(ui, "Or paste a GGUF path", s.rmb_path, "C:\\models\\remedy.gguf"))
-        .child(form::action(ui, "Select model path", "primary", move || {
-            patch_rmb(s, json!({ "model_path": s.rmb_path.get() }));
-        }))
         .child(form::label(ui, "Hugging Face"))
         .child(form::action(ui, "Browse Hugging Face GGUFs", "quiet", || {
             bits::open_http("https://huggingface.co/models?library=gguf");
@@ -499,11 +520,14 @@ fn rmb_downloads(ui: &Ui, s: Settings) -> El {
         .child(form::action(ui, "Open Qwen3.5 2B model page", "quiet", || {
             bits::open_http("https://huggingface.co/unsloth/Qwen3.5-2B-GGUF");
         }))
-        .child(form::action(ui, "Download Qwen3.5 2B (Q6_K)", "quiet", move || {
-            bits::ask(s, "POST", "rmb/hf/pull", Some(json!({
-                "repo": "unsloth/Qwen3.5-2B-GGUF", "filename": "Qwen3.5-2B-Q6_K.gguf",
-            })), "Download queued. Select the GGUF when it is ready.");
-        }))
+        .child({
+            let u = ui.clone();
+            form::action(ui, "Download Qwen3.5 2B (Q6_K)", "quiet", move || {
+                start_pull(&u, s, json!({
+                    "repo": "unsloth/Qwen3.5-2B-GGUF", "filename": "Qwen3.5-2B-Q6_K.gguf",
+                }));
+            })
+        })
         .child(bits::field(ui, "Hugging Face search", s.hf_query, "repo, model name, or file link"))
         .child(form::action(ui, "Search", "quiet", move || {
             let query = s.hf_query.get();
@@ -518,13 +542,143 @@ fn rmb_downloads(ui: &Ui, s: Settings) -> El {
         }))
         .child(hf_repos)
         .child(hf_files)
-        .child(form::action(ui, "Download selected GGUF", "primary", move || pull_selected_hf(s)))
-        .child(form::action(ui, "Download progress", "quiet", move || {
-            bits::ask(s, "GET", "rmb/hf/progress", None, "Progress updated.");
-        }))
-        .child(form::action(ui, "Cancel download", "danger", move || {
-            bits::ask(s, "POST", "rmb/hf/cancel", Some(json!({})), "Download cancelled.");
-        }))
+        .child({
+            let u = ui.clone();
+            form::action(ui, "Download selected GGUF", "primary", move || pull_selected_hf(&u, s))
+        })
+        .child(bits::visible_when(
+            w::text(ui, move || s.hf_progress.get()).variant("small"),
+            move || !s.hf_progress.get().is_empty(),
+        ))
+        .child(bits::visible_when(
+            form::action(ui, "Cancel download", "danger", move || {
+                bits::ask(s, "POST", "rmb/hf/cancel", Some(json!({})), "Download cancelled.");
+            }),
+            move || s.hf_polling.get(),
+        ))
+}
+
+/// Starts a Hugging Face pull and follows it until it ends.
+fn start_pull(ui: &Ui, s: Settings, body: Value) {
+    if s.preview {
+        s.banner.set("Not available in this preview.".into());
+        return;
+    }
+    let u = ui.clone();
+    super::http::request(s, "POST", "rmb/hf/pull".into(), Some(body), move |out| {
+        let ok = out.is_ok();
+        s.report(out, "Download started.");
+        if ok {
+            s.hf_progress.set("Starting download…".into());
+        }
+    });
+    // shortcut: the poll starts at once instead of after the POST answers; a refused pull ends it on the first tick.
+    if !s.hf_polling.get() {
+        s.hf_polling.set(true);
+        hf_tick(u, s);
+    }
+}
+
+/// On opening the section, pick up a download that is already running.
+fn resume_hf_poll(ui: &Ui, s: Settings) {
+    if s.preview || s.hf_polling.get() {
+        return;
+    }
+    s.hf_polling.set(true);
+    hf_tick(ui.clone(), s);
+}
+
+fn hf_tick(ui: Ui, s: Settings) {
+    let u = ui.clone();
+    let _ = ui.after(std::time::Duration::from_millis(1500), move || {
+        if !s.hf_polling.get() {
+            return;
+        }
+        super::http::request(s, "GET", "rmb/hf/progress".into(), None, move |out| {
+            let p = match out {
+                Ok(v) => v.get("progress").cloned().unwrap_or(Value::Null),
+                Err(e) => {
+                    s.hf_polling.set(false);
+                    s.hf_progress.set(format!("Download status unavailable: {e}"));
+                    return;
+                }
+            };
+            let phase = bits::str_of(&p, "phase");
+            s.hf_progress.set(logic::hf_progress_line(&p));
+            if phase != "downloading" && phase != "loading" {
+                s.hf_polling.set(false);
+                if phase == "done" {
+                    s.refresh_rmb();
+                }
+            }
+        });
+        hf_tick(u, s);
+    });
+}
+
+fn browse_gguf(s: Settings) {
+    let Some(app) = super::prefs::host() else {
+        s.banner.set("File picker is not available in this preview.".into());
+        return;
+    };
+    let mut dialog = remedy_ui::host::FileDialog::default();
+    dialog.title = "Choose a GGUF model".into();
+    dialog.filters = vec![("GGUF model".into(), vec!["gguf".into()])];
+    let current = bits::str_of(&s.rmb.get(), "model_path");
+    dialog.directory = std::path::Path::new(&current).parent().filter(|p| p.is_dir()).map(|p| p.to_path_buf());
+    app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| {
+        if let Some(path) = paths.into_iter().next() {
+            let path = path.display().to_string();
+            s.rmb_path.set(path.clone());
+            patch_rmb(s, json!({ "model_path": path }));
+        }
+    });
+}
+
+fn open_models_folder(s: Settings) {
+    let dir = crate::runtime::remedy_home().join("rmb").join("models");
+    let _ = std::fs::create_dir_all(&dir);
+    if !crate::prefs::reveal(&dir) {
+        s.banner.set(format!("Models folder: {}", dir.display()));
+    }
+}
+
+/// While the host is starting or loading a model, look again every 2 s, so the
+/// status line moves to Ready (or the reason it failed) by itself. Each new
+/// status schedules at most one look; the chain ends once it settles.
+fn follow_rmb_loading(ui: &Ui, s: Settings) {
+    let u = ui.clone();
+    Effect::new(move || {
+        let v = s.rmb.get();
+        let busy = ["starting", "loading"].iter().any(|k| v.get(*k).and_then(Value::as_bool).unwrap_or(false));
+        if busy && !s.preview {
+            let _ = u.after(std::time::Duration::from_secs(2), move || refresh_rmb_status(s));
+        }
+    });
+}
+
+fn refresh_rmb_status(s: Settings) {
+    if s.preview {
+        return;
+    }
+    super::http::request(s, "GET", "rmb/status".into(), None, move |out| {
+        if let Ok(v) = out {
+            s.rmb.set(v);
+        }
+    });
+}
+
+/// Posts to the local host, then reloads its status so the section shows the result.
+fn rmb_call(s: Settings, path: &str, body: Value, ok: &str) {
+    if s.preview {
+        s.banner.set("Not available in this preview.".into());
+        return;
+    }
+    let ok = ok.to_string();
+    super::http::request(s, "POST", path.to_string(), Some(body), move |out| {
+        s.report(out, &ok);
+        s.refresh_rmb();
+    });
 }
 
 fn rmb_engine(ui: &Ui, s: Settings) -> El {
@@ -534,21 +688,43 @@ fn rmb_engine(ui: &Ui, s: Settings) -> El {
     Effect::new(move || {
         thinking.set_if_changed(rmb_thinking(&s.rmb.get()));
     });
-    form::stack(ui)
-        .child(form::hint(ui, "Use Apply next to a setting to update the local engine."))
+    let (profile0, thinking0) = (profile.get(), thinking.get());
+    let mut col = form::stack(ui)
+        .child(form::hint(ui, "Change what you need, then Apply once. Only changed settings are sent; the host restarts if it must."))
         .child(bits::choice(
             ui,
             "Profile",
             &[("autofit", "Autofit"), ("agent", "Agent"), ("turbo", "Turbo"), ("quality", "Quality")],
             profile,
         ))
-        .child(form::hint(ui, "Profile, context, and GPU layers apply with the buttons below."))
-        .child(form::action(ui, "Apply profile", "quiet", move || patch_rmb(s, json!({ "profile": profile.get() }))))
         .child(bits::choice(ui, "Thinking", &[("on", "On"), ("off", "Off")], thinking))
-        .child(form::action(ui, "Apply thinking", "quiet", move || {
-            patch_rmb(s, json!({ "thinking": thinking.get() }));
-        }))
-        .child(knob_list(ui, s))
+        .child(form::label(ui, "Engine"));
+    let mut reads: Vec<KnobRead> = Vec::new();
+    for knob in logic::RMB_KNOBS {
+        let (el, read) = knob_row(ui, s, *knob);
+        col = col.child(el);
+        reads.push(read);
+    }
+    let apply = move || {
+        let mut patch = json!({});
+        if profile.get() != profile0 {
+            patch["profile"] = json!(profile.get());
+        }
+        if thinking.get() != thinking0 {
+            patch["thinking"] = json!(thinking.get());
+        }
+        for read in &reads {
+            if let Some((k, v)) = read() {
+                patch[k] = v;
+            }
+        }
+        if patch.as_object().map_or(true, |m| m.is_empty()) {
+            s.banner.set("Nothing changed.".into());
+            return;
+        }
+        patch_rmb(s, patch);
+    };
+    col.child(form::action(ui, "Apply engine settings", "primary", apply))
 }
 
 fn catalog_select(ui: &Ui, s: Settings) -> El {
@@ -698,7 +874,7 @@ fn list_hf_files(s: Settings, repo: String) {
     });
 }
 
-fn pull_selected_hf(s: Settings) {
+fn pull_selected_hf(ui: &Ui, s: Settings) {
     let repo = s.hf_repo.get();
     let filename = s.hf_file.get();
     if repo.trim().is_empty() || filename.trim().is_empty() {
@@ -716,7 +892,7 @@ fn pull_selected_hf(s: Settings) {
             body["expected_size"] = size.clone();
         }
     }
-    bits::ask(s, "POST", "rmb/hf/pull", Some(body), "Download started.");
+    start_pull(ui, s, body);
 }
 
 fn rmb_status(v: &Value) -> String {
@@ -729,17 +905,35 @@ fn rmb_status(v: &Value) -> String {
     if v.get("model_present").and_then(Value::as_bool) == Some(false) {
         return "llama.cpp installed · Choose a GGUF".into();
     }
-    let running = v.get("running").and_then(|x| x.as_bool()).unwrap_or(false);
-    let model = bits::str_of(v, "model_id");
+    let flag = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+    let state = if flag("ready") {
+        "Ready"
+    } else if flag("loading") {
+        "Loading model…"
+    } else if flag("starting") {
+        "Starting…"
+    } else if flag("running") {
+        "Host running"
+    } else if flag("user_stopped") {
+        "Stopped"
+    } else {
+        "Host stopped"
+    };
+    let path = bits::str_of(v, "model_path");
+    let model = if path.is_empty() { bits::str_of(v, "model_id") } else { file_name(&path).to_string() };
     let profile = bits::str_of(v, "profile");
     let ctx = v.get("ctx_size").and_then(|n| n.as_i64()).unwrap_or(0);
-    format!(
-        "{} · {} · {} tok · {}",
-        if running { "Host running" } else { "Host stopped" },
+    let mut line = format!(
+        "{state} · {} · {ctx} tok · {}",
         if model.is_empty() { "no model" } else { model.as_str() },
-        ctx,
         if profile.is_empty() { "autofit" } else { profile.as_str() }
-    )
+    );
+    let hint = bits::str_of(v, "not_ready_hint");
+    if !flag("ready") && !hint.is_empty() {
+        line.push_str("\n");
+        line.push_str(&hint);
+    }
+    line
 }
 
 fn rmb_thinking(v: &Value) -> String {
@@ -749,10 +943,14 @@ fn rmb_thinking(v: &Value) -> String {
 
 fn gguf_select(ui: &Ui, s: Settings) -> El {
     let rows = s.rmb.get().get("discovered_ggufs").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-    if rows.is_empty() {
-        return form::hint(ui, "No GGUF files found in Downloads or the Remedy models folder.");
-    }
+    let current = bits::str_of(&s.rmb.get(), "model_path");
     let mut col = form::stack(ui).child(form::label(ui, "Model file"));
+    if !current.is_empty() {
+        col = col.child(form::hint(ui, format!("In use: {current}")));
+    }
+    if rows.is_empty() {
+        return col.child(form::hint(ui, "No GGUF files in the Remedy models folder or Downloads yet. Browse for one or download below."));
+    }
     for row in rows {
         let path = if let Some(text) = row.as_str() {
             text.to_string()
@@ -762,12 +960,17 @@ fn gguf_select(ui: &Ui, s: Settings) -> El {
         if path.is_empty() {
             continue;
         }
-        let label = row.as_str().map(|p| file_name(p).to_string()).unwrap_or_else(|| {
+        let name = row.as_str().map(|p| file_name(p).to_string()).unwrap_or_else(|| {
             let name = bits::str_of(&row, "name");
             if name.is_empty() { file_name(&path).to_string() } else { name }
         });
+        let mut label = logic::gguf_label(&name, row.get("size_gb").and_then(Value::as_f64), same_path(&path, &current));
+        if bits::str_of(&row, "folder") == "downloads" {
+            label.push_str(" · Downloads");
+        }
+        let in_use = same_path(&path, &current);
         let path_btn = path.clone();
-        col = col.child(form::action(ui, label, "quiet", move || {
+        col = col.child(form::action(ui, label, if in_use { "primary" } else { "quiet" }, move || {
             patch_rmb(s, json!({ "model_path": path_btn, "enabled": true }));
         }));
     }
@@ -778,10 +981,9 @@ fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-fn one_key(key: &str, val: Value) -> Value {
-    let mut v = json!({});
-    v[key] = val;
-    v
+/// Windows paths compare without case and either slash.
+fn same_path(a: &str, b: &str) -> bool {
+    !a.is_empty() && a.replace('\\', "/").eq_ignore_ascii_case(&b.replace('\\', "/"))
 }
 
 fn patch_rmb(s: Settings, extra: Value) {
@@ -791,44 +993,49 @@ fn patch_rmb(s: Settings, extra: Value) {
             dst.insert(k.clone(), v.clone());
         }
     }
-    bits::ask(s, "POST", "rmb/settings", Some(body), "Local model settings sent.");
+    rmb_call(s, "rmb/settings", body, "Local model settings applied.");
 }
 
-fn knob_list(ui: &Ui, s: Settings) -> El {
-    let mut col = form::stack(ui).child(form::label(ui, "Engine"));
-    for knob in logic::RMB_KNOBS {
-        col = col.child(knob_row(ui, s, *knob));
-    }
-    col
-}
+type KnobRead = Box<dyn Fn() -> Option<(&'static str, Value)>>;
 
-fn knob_row(ui: &Ui, s: Settings, knob: Knob) -> El {
+/// A knob's control, and a reader that yields its value only once changed.
+fn knob_row(ui: &Ui, s: Settings, knob: Knob) -> (El, KnobRead) {
     let key = knob.key;
-    let apply = format!("Apply {}", knob.label);
     if knob.kind == "bool" {
-        let on = Signal::new(engine_bool(&s.rmb.get(), key));
-        return form::stack(ui).child(form::toggle(ui, knob.label, "", on)).child(form::action(ui, apply, "quiet", move || {
-            patch_rmb(s, one_key(key, json!(on.get())));
-        }));
+        let start = engine_bool(&s.rmb.get(), key);
+        let on = Signal::new(start);
+        let read: KnobRead = Box::new(move || (on.get() != start).then(|| (key, json!(on.get()))));
+        return (form::toggle(ui, knob.label, "", on), read);
     }
-    if knob.kind == "text" {
-        let text = Signal::new(engine_text(&s.rmb.get(), key));
-        return form::stack(ui)
-            .child(bits::field(ui, knob.label, text, ""))
-            .child(form::action(ui, apply, "quiet", move || {
-                patch_rmb(s, one_key(key, json!(text.get())));
-            }));
+    let start_text = engine_text(&s.rmb.get(), key);
+    if knob.kind == "text" || logic::knob_wants_field(&knob) {
+        let text = Signal::new(start_text.clone());
+        let read: KnobRead = Box::new(move || {
+            let now = text.get();
+            if now.trim() == start_text.trim() {
+                return None;
+            }
+            if knob.kind == "text" {
+                return Some((key, json!(now)));
+            }
+            let n = logic::clamp_knob(&knob, now.trim().parse::<f64>().ok()?);
+            Some((key, if knob.kind == "int" { json!(n as i64) } else { json!(n) }))
+        });
+        return (bits::field(ui, knob.label, text, ""), read);
     }
-    let value = Signal::new(engine_num(&s.rmb.get(), key, knob.min));
-    form::stack(ui)
-        .child(form::label(ui, knob.label))
-        .child(w::slider(ui, knob.label, value, knob.min, knob.max, knob.step))
-        .child(w::text(ui, move || format!("{:.2}", value.get())).variant("small"))
-        .child(form::action(ui, apply, "quiet", move || {
+    let start = engine_num(&s.rmb.get(), key, knob.min);
+    let value = Signal::new(start);
+    let read: KnobRead = Box::new(move || {
+        let n = logic::clamp_knob(&knob, value.get());
+        (n != logic::clamp_knob(&knob, start)).then(|| (key, if knob.kind == "int" { json!(n as i64) } else { json!(n) }))
+    });
+    let el = form::stack(ui)
+        .child(w::text(ui, move || {
             let n = logic::clamp_knob(&knob, value.get());
-            let stored = if knob.kind == "int" { json!(n as i64) } else { json!(n) };
-            patch_rmb(s, one_key(key, stored));
+            if knob.kind == "int" { format!("{} · {}", knob.label, n as i64) } else { format!("{} · {n:.2}", knob.label) }
         }))
+        .child(w::slider(ui, knob.label, value, knob.min, knob.max, knob.step));
+    (el, read)
 }
 
 fn engine_bool(v: &Value, key: &str) -> bool {
