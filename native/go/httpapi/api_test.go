@@ -42,7 +42,8 @@ func startTestServer(t *testing.T, cfg Config) (baseURL string, shutdown func())
 		_ = ln.Close()
 		select {
 		case <-done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(60 * time.Second):
+			// Generous: a loaded gate machine can take a while to drain.
 			t.Error("server did not shut down")
 		}
 	}

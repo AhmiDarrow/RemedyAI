@@ -866,6 +866,13 @@ func TestZigHostToolsLiveWhenLibraryPresent(t *testing.T) {
 		}
 	}
 
+	// Screen capture and UI Automation need a desktop a person could see. A gate
+	// started over SSH, by WMI or as a service has none (Win32 error 6).
+	if !visibleDesktop() {
+		t.Log("no visible desktop (remote or service session): screen and UI checks not run")
+		return
+	}
+
 	shot, err := registry.Execute(context.Background(), Request{
 		ToolID: "computer.screenshot", Version: 1,
 		Input:           json.RawMessage(`{"label":"tool-abi"}`),
