@@ -53,9 +53,6 @@ func (s *Server) handleHiveRoster(w http.ResponseWriter, _ *http.Request) {
 			liveForagers++
 		}
 	}
-	if len(rows) > hiveRosterCap {
-		rows = rows[:hiveRosterCap]
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"daughters":     rows,
 		"live_posts":    livePosts,
@@ -85,29 +82,20 @@ func (s *Server) handleHiveSpawn(w http.ResponseWriter, r *http.Request) {
 	if cad != hiveCadencePost {
 		cad = hiveCadenceForager
 	}
-	if cad == hiveCadencePost {
-		posts, err := s.hiveFS.livePosts()
-		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		if len(posts) >= hiveDefaultPosts {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"ok":    false,
-				"error": "At capacity (4 standing posts). Retire one first.",
-			})
-			return
-		}
-	} else {
+	// A standing post runs nothing until it is pulsed, so posts have no
+	// limit. Foragers are model runs: how many may run at once follows this
+	// PC's free capacity, the same governor as the rest of the background work.
+	if cad != hiveCadencePost {
 		live, err := s.hiveFS.livePulses()
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
-		if len(live) >= hiveDefaultLivePulses {
+		capa := s.partnerCapacity()
+		if capa.Paused || len(live) >= capa.Slots {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":    false,
-				"error": "At capacity (8 live foragers). Collect or retire first.",
+				"error": fmt.Sprintf("No room for another forager right now (%d running). %s", len(live), capa.Sentence()),
 			})
 			return
 		}
@@ -157,6 +145,11 @@ func commitHiveSpawnStart(fs *hiveStore, d hiveDaughter, cadence string, started
 		return d
 	}
 	if !started {
+		// Nothing runs behind this record: do not let it hold a live slot.
+		fs.settleForager(d.ID, "The forager could not be started.")
+		if fresh, ok, err := fs.get(d.ID); err == nil && ok {
+			d = fresh
+		}
 		return d
 	}
 	fresh, ok, err := fs.update(d.ID, func(cur *hiveDaughter) bool {

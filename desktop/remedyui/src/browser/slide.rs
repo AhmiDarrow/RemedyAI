@@ -13,10 +13,8 @@ use remedy_ui::widgets as w;
 use remedy_ui::{App, El, InputPurpose, Ui, show};
 
 use super::host::Model;
-use super::layout::{browser_is_open, browser_width};
 use super::url::{self, is_openable_browser_url};
 use crate::messages;
-use crate::studio::Studio;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -25,15 +23,6 @@ thread_local! {
 /// The live window, so ↗ can call [`App::open_url`] on the UI thread.
 pub fn bind_app(app: App) {
     APP.with(|slot| *slot.borrow_mut() = Some(app));
-}
-
-/// Right-hand column. Hidden, and taking no room, until the layout opens Browser.
-pub fn rail(ui: &Ui, studio: Studio) -> El {
-    let model = super::host::ensure(studio);
-    let gate = model.clone();
-    let built = model;
-    let ui_build = ui.clone();
-    show(ui, move || browser_is_open(&gate.layout()), move || open_rail(&ui_build, &built)).el()
 }
 
 /// Browser slide body for the Studio rail and its pop-out. Fills the parent.
@@ -61,17 +50,6 @@ pub fn page(ui: &Ui) -> El {
             l.basis = Length::Px(0.0);
         })
         .child(host(ui, &model))
-}
-
-fn open_rail(ui: &Ui, model: &Model) -> El {
-    let width = browser_width(&model.layout());
-    w::row(ui)
-        .layout(|l| {
-            l.height = Length::Percent(1.0);
-            l.shrink = 0.0;
-        })
-        .child(w::divider(ui, true))
-        .child(chrome(ui, model, Some(width)))
 }
 
 /// Toolbar and empty state with no web view and no poller. Screenshot and chrome tests use this.

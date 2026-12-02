@@ -54,9 +54,18 @@ func (h *sessionEventHub) unsubscribe(ch chan SessionEvent) {
 	// Do not close ch: publish may still hold a snapshot and send.
 }
 
+// globalSessionEvent are the events about the whole install rather than one
+// chat, so they carry no session id and still reach every window.
+var globalSessionEvent = map[string]bool{
+	"settings_updated":  true,
+	"projects_updated":  true,
+	"face_changed":      true,
+	"approvals_changed": true,
+}
+
 // publish fans out with drop-oldest then drop-subscriber (Python hub parity).
 func (h *sessionEventHub) publish(ev SessionEvent) {
-	if ev.SessionID == "" && ev.Type != "settings_updated" {
+	if ev.SessionID == "" && !globalSessionEvent[ev.Type] {
 		return
 	}
 	if ev.TS == 0 {
@@ -100,7 +109,7 @@ func (s *Server) publishSessionEvent(ev SessionEvent) {
 	if s == nil || s.events == nil {
 		return
 	}
-	if ev.Session == nil && ev.SessionID != "" && ev.Type != "session_deleted" && s.sessions != nil &&
+	if ev.Session == nil && ev.SessionID != "" && ev.Type != "session_deleted" && ev.Type != "approvals_changed" && s.sessions != nil &&
 		!strings.HasPrefix(ev.SessionID, "hive_") {
 		if sess, ok, err := s.sessions.Get(ev.SessionID); err == nil && ok {
 			if meta, err := s.sessions.Meta(ev.SessionID); err == nil {

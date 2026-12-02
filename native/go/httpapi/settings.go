@@ -44,7 +44,7 @@ var settableKeys = map[string]struct{}{
 	"access_scope": {}, "launch_at_login": {}, "start_in_tray": {}, "close_to_tray": {},
 	"harness_mode": {}, "harness_min_context_pct": {}, "harness_max_context_pct": {},
 	"finish_checks": {}, "shell": {},
-	"thinking_level": {}, "approval_mode": {}, "trust_profile": {},
+	"thinking_level": {}, "approval_mode": {}, "trust_profile": {}, "tool_surface": {},
 	"reasoning_effort": {}, "thinking_budget_tokens": {}, "max_output_tokens": {},
 	"context_window_tokens": {}, "model_settings": {},
 	"show_tool_calls": {}, "tool_process": {},
@@ -431,6 +431,7 @@ func (s *Server) applySettingsUpdate(updates map[string]any) (map[string]any, er
 		"thinking_level":      strings.ToLower(cfgString(cfg, "thinking_level", "high")),
 		"approval_mode":       strings.ToLower(cfgString(cfg, "approval_mode", "auto")),
 		"trust_profile":       normalizeTrustProfile(cfg["trust_profile"]),
+		"tool_surface":        normalizeToolSurface(cfg["tool_surface"]),
 		"user_name":           strings.TrimSpace(cfgString(cfg, "user_name", "")),
 		"theme":               themeFromConfig(cfg),
 		"tool_process":        normalizeToolProcess(cfg, nil),
@@ -517,6 +518,9 @@ func normalizeSettingsPatch(patch, cfg ConfigMap) {
 	}
 	if v, ok := patch["trust_profile"]; ok && v != nil {
 		patch["trust_profile"] = normalizeTrustProfile(v)
+	}
+	if v, ok := patch["tool_surface"]; ok && v != nil {
+		patch["tool_surface"] = normalizeToolSurface(v)
 	}
 	if v, ok := patch["tool_process"]; ok && v != nil {
 		patch["tool_process"] = normalizeToolProcess(nil, v)
@@ -816,6 +820,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"thinking_level":               strings.ToLower(cfgString(cfg, "thinking_level", "high")),
 		"approval_mode":                strings.ToLower(cfgString(cfg, "approval_mode", "auto")),
 		"trust_profile":                normalizeTrustProfile(cfg["trust_profile"]),
+		"tool_surface":                 normalizeToolSurface(cfg["tool_surface"]),
 		"tool_process":                 normalizeToolProcess(cfg, nil),
 		"web_tools_enabled":            cfgBool(cfg, "web_tools_enabled", true),
 		"http_bootstrap":               HTTPBootstrapEnabled(s.homeDir),

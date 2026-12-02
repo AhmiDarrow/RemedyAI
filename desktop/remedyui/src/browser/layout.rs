@@ -42,18 +42,6 @@ impl SlideId {
             _ => return None,
         })
     }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Sessions => "sessions",
-            Self::Settings => "settings",
-            Self::Files => "files",
-            Self::Terminal => "terminal",
-            Self::Browser => "browser",
-            Self::Scratch => "scratch",
-            Self::Automations => "automations",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -110,30 +98,6 @@ pub fn clamp_rail_width(n: f32, fallback: f32) -> f32 {
     n.floor().clamp(RAIL_WIDTH_MIN, RAIL_WIDTH_MAX)
 }
 
-/// Any slide on the right. Sessions stay on the left. Browser uses the wider opener.
-pub fn layout_open_slide(prev: &WorkspaceLayout, id: SlideId) -> WorkspaceLayout {
-    if id == SlideId::Browser {
-        return layout_open_browser(prev);
-    }
-    if id == SlideId::Sessions {
-        let mut next = prev.clone();
-        next.left = SlideId::Sessions;
-        next.left_rail = RailMode::Open;
-        next.left_open = true;
-        return next;
-    }
-    let mut next = prev.clone();
-    next.right = id;
-    next.right_rail = RailMode::Open;
-    next.right_open = true;
-    if next.left == id {
-        next.left = SlideId::Sessions;
-        next.left_rail = RailMode::Open;
-        next.left_open = true;
-    }
-    next
-}
-
 /// Agent / computer-use: Browser takes the right rail (it may replace Settings).
 pub fn layout_open_browser(prev: &WorkspaceLayout) -> WorkspaceLayout {
     let mut next = prev.clone();
@@ -173,21 +137,6 @@ pub fn layout_open_browser_beside_settings(prev: &WorkspaceLayout) -> WorkspaceL
     next.right_open = true;
     next.right_width = clamp_rail_width(prev.right_width.max(300.0), 300.0);
     next
-}
-
-/// The browser column is on screen.
-pub fn browser_is_open(layout: &WorkspaceLayout) -> bool {
-    (layout.right == SlideId::Browser && layout.right_rail == RailMode::Open)
-        || (layout.left == SlideId::Browser && layout.left_rail == RailMode::Open)
-}
-
-/// Width of the open browser column.
-pub fn browser_width(layout: &WorkspaceLayout) -> f32 {
-    if layout.left == SlideId::Browser && layout.left_rail == RailMode::Open {
-        layout.left_width
-    } else {
-        layout.right_width
-    }
 }
 
 #[derive(Deserialize)]
@@ -240,27 +189,6 @@ pub fn parse_layout(raw: &str) -> Option<WorkspaceLayout> {
     })
 }
 
-fn to_json(layout: &WorkspaceLayout) -> serde_json::Value {
-    serde_json::json!({
-        "left": layout.left.as_str(),
-        "right": layout.right.as_str(),
-        "leftWidth": layout.left_width as u32,
-        "rightWidth": layout.right_width as u32,
-        "leftOpen": layout.left_rail == RailMode::Open,
-        "rightOpen": layout.right_rail == RailMode::Open,
-        "leftRail": match layout.left_rail {
-            RailMode::Open => "open",
-            RailMode::Icons => "icons",
-            RailMode::Thin => "thin",
-        },
-        "rightRail": match layout.right_rail {
-            RailMode::Open => "open",
-            RailMode::Icons => "icons",
-            RailMode::Thin => "thin",
-        },
-    })
-}
-
 pub fn load_workspace_layout() -> WorkspaceLayout {
     let path = paths::layout_path();
     if let Some(raw) = paths::read_to_string(&path) {
@@ -271,36 +199,9 @@ pub fn load_workspace_layout() -> WorkspaceLayout {
     WorkspaceLayout::default()
 }
 
-pub fn save_workspace_layout(layout: &WorkspaceLayout) {
-    let left_rail = layout.left_rail;
-    let right_rail = layout.right_rail;
-    let safe = WorkspaceLayout {
-        left: layout.left,
-        right: layout.right,
-        left_width: clamp_rail_width(layout.left_width, 280.0),
-        right_width: clamp_rail_width(layout.right_width, 300.0),
-        left_rail,
-        right_rail,
-        left_open: left_rail == RailMode::Open,
-        right_open: right_rail == RailMode::Open,
-    };
-    paths::write_json(&paths::layout_path(), &to_json(&safe));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn computer_use_opens_browser_on_the_right_at_least_440() {
-        let next = layout_open_browser(&WorkspaceLayout::default());
-        assert_eq!(next.right, SlideId::Browser);
-        assert_eq!(next.right_rail, RailMode::Open);
-        assert!(next.right_open);
-        assert!(next.right_width >= OAUTH_BROWSER_MIN);
-        assert_eq!(next.left, SlideId::Sessions);
-        assert!(browser_is_open(&next));
-    }
 
     #[test]
     fn browser_on_the_left_moves_back_to_sessions() {
@@ -330,5 +231,15 @@ mod tests {
         assert_eq!(layout.left_width, RAIL_WIDTH_MIN);
         assert_eq!(layout.right_width, RAIL_WIDTH_MAX);
         assert!(parse_layout("not json").is_none());
+    }
+
+    #[test]
+    fn computer_use_opens_browser_on_the_right_at_least_440() {
+        let next = layout_open_browser(&WorkspaceLayout::default());
+        assert_eq!(next.right, SlideId::Browser);
+        assert_eq!(next.right_rail, RailMode::Open);
+        assert!(next.right_open);
+        assert!(next.right_width >= OAUTH_BROWSER_MIN);
+        assert_eq!(next.left, SlideId::Sessions);
     }
 }

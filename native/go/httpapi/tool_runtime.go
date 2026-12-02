@@ -365,6 +365,11 @@ func (p *RegistryPolicy) Decide(_ context.Context, call cognition.ToolCall) cogn
 	if p == nil || p.Registry == nil {
 		return cognition.Deny
 	}
+	// run only executes a script; every call the script makes is decided
+	// here on its own, exactly as if the model had made it directly.
+	if call.Name == codeRunTool {
+		return cognition.Allow
+	}
 	if p.ModelSurface && !modelVisibleTool(call.Name) {
 		return cognition.Deny
 	}
@@ -546,7 +551,7 @@ type toolBinding struct {
 // They take their binding from the runtime the same way workspace.* and
 // shell.exec always have.
 var (
-	fileToolIDs    = map[string]struct{}{"read": {}, "edit": {}, "write": {}, "glob": {}, "grep": {}}
+	fileToolIDs    = map[string]struct{}{"read": {}, "edit": {}, "apply_patch": {}, "write": {}, "glob": {}, "grep": {}}
 	sessionToolIDs = map[string]struct{}{"jobs": {}, "todo": {}}
 )
 

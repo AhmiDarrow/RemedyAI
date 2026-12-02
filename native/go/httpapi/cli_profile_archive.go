@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"filippo.io/age"
@@ -23,6 +24,20 @@ const (
 	maxProfileArchiveFiles       = 100000
 )
 
+// profileArchiveFiles are the single files of the owner's profile a full
+// backup carries besides the databases: goals, routines and the scheduler,
+// projects, her face, and the organism's own state. config.toml stays out:
+// it can hold secrets, and settings are set again on the new install.
+var profileArchiveFiles = []string{
+	"facts.jsonl", "life_goals.json", "partner_head.json", "scheduler.json", "projects.json",
+	"alive.json", "organism.json", "inner_language.jsonl",
+	"face.seed", "face.seed.prev", "face.salt", "face.gen", "face.state",
+}
+
+// profileArchiveDatabases are SQLite files copied with their sidecars;
+// memory.db is required, the others are taken when present.
+var profileArchiveDatabases = []string{"memory.db", "cas/eternal.db", "usage.db"}
+
 func profileArchivePath(name string) (string, bool) {
 	local, err := filepath.Localize(name)
 	if err != nil || name == "." || strings.ContainsAny(name, `\:`) {
@@ -30,7 +45,9 @@ func profileArchivePath(name string) (string, bool) {
 	}
 	parts := strings.Split(name, "/")
 	switch {
-	case name == "memory.db" || name == "cas/eternal.db" || name == "facts.jsonl":
+	case slices.Contains(profileArchiveDatabases, name) || slices.Contains(profileArchiveFiles, name):
+		return local, true
+	case len(parts) == 2 && parts[0] == "soul" && strings.HasSuffix(parts[1], ".json"):
 		return local, true
 	case len(parts) == 2 && parts[0] == "partner_state" && strings.HasSuffix(parts[1], ".json"):
 		return local, true
@@ -82,7 +99,7 @@ func BackupProfileArchive(ctx context.Context, home, destination, passphrase str
 		return err
 	}
 	bytesLeft, filesLeft := maxProfileArchiveBytes, maxProfileArchiveFiles
-	for _, name := range []string{"memory.db", "cas/eternal.db"} {
+	for _, name := range profileArchiveDatabases {
 		local := filepath.FromSlash(name)
 		if name != "memory.db" {
 			info, err := root.Lstat(filepath.Dir(local))
@@ -108,14 +125,15 @@ func BackupProfileArchive(ctx context.Context, home, destination, passphrase str
 		bytesLeft -= size
 		filesLeft--
 	}
-	for _, top := range []string{"attachments", "sessions", "partner_state", "facts.jsonl"} {
+	for _, top := range append([]string{"attachments", "sessions", "partner_state", "soul"}, profileArchiveFiles...) {
 		info, err := root.Lstat(top)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
 			return err
 		}
-		if (top == "facts.jsonl" && !info.Mode().IsRegular()) || (top != "facts.jsonl" && !info.IsDir()) {
+		single := slices.Contains(profileArchiveFiles, top)
+		if (single && !info.Mode().IsRegular()) || (!single && !info.IsDir()) {
 			return fmt.Errorf("unsupported profile entry %q", top)
 		}
 		err = fs.WalkDir(root.FS(), top, func(name string, entry fs.DirEntry, err error) error {
@@ -132,7 +150,7 @@ func BackupProfileArchive(ctx context.Context, home, destination, passphrase str
 				}
 				return nil
 			}
-			if top == "partner_state" && len(parts) >= 2 {
+			if (top == "partner_state" || top == "soul") && len(parts) >= 2 {
 				if entry.IsDir() {
 					return fs.SkipDir
 				}
@@ -262,7 +280,7 @@ func RecoverProfileArchive(ctx context.Context, source, destination, passphrase 
 	if tail != 0 {
 		return errors.New("unexpected data after the profile archive")
 	}
-	for _, name := range []string{"memory.db", "cas/eternal.db"} {
+	for _, name := range profileArchiveDatabases {
 		path := filepath.Join(staging, filepath.FromSlash(name))
 		if _, err := os.Lstat(path); name != "memory.db" && errors.Is(err, os.ErrNotExist) {
 			continue
@@ -302,9 +320,6 @@ func extractProfileArchive(ctx context.Context, archive *tar.Reader, staging str
 		}
 		bytesLeft -= header.Size
 		filesLeft--
-		if (header.Name == "memory.db" || header.Name == "cas/eternal.db") && header.Size > maxEncryptedSnapshot {
-			return errors.New("profile database exceeds the snapshot limit")
-		}
 		foundDatabase = foundDatabase || header.Name == "memory.db"
 		if err := root.MkdirAll(filepath.Dir(local), 0o700); err != nil {
 			return err

@@ -117,7 +117,7 @@ func (r *CognitionTurnRunner) syncModelToolSchemas() {
 // file tools, the shell and its background jobs, the checklist and the
 // hand-off, on top of providers.CodingPackABI.
 var frontierCodingPack = map[string]struct{}{
-	"read": {}, "edit": {}, "write": {}, "glob": {}, "grep": {},
+	"read": {}, "edit": {}, "apply_patch": {}, "write": {}, "glob": {}, "grep": {},
 	"bash": {}, "jobs": {}, "todo": {}, "delegate": {}, "react": {},
 }
 
@@ -819,6 +819,11 @@ func (r *CognitionTurnRunner) turnPolicy(req TurnRequest) cognition.Policy {
 // messenger contact, another bot or a hive daughter without its own budget.
 const untrustedTurnSteps = 200
 
+// untrustedScriptTime is how long one code-mode script may run in such a turn:
+// no one is watching to press Stop, and a loop that calls no tool would
+// otherwise run until the runtime exits.
+const untrustedScriptTime = 10 * time.Minute
+
 func (r *CognitionTurnRunner) turnConfig(req TurnRequest) cognition.Config {
 	cfg := r.Config
 	if cfg.MaxResultChars <= 0 && advancedExplicit(loadHomeConfig(r.HomeDir), "max_result_chars") {
@@ -961,12 +966,34 @@ func (r *CognitionTurnRunner) runEngine(
 	// One gate memory per turn: a reason that already sent her back to work
 	// once does not do it again.
 	gate := &prompt.ContinueState{}
+	bound := r.boundTools(req)
+	policy := r.turnPolicy(req)
+	approve := r.approvalGate(req, safeEmit)
+	turnCfg := r.turnConfig(req)
+	var scriptBudget int64
+	var scriptTime time.Duration
+	if req.MaxIterations > 0 || !OriginIsOwner(req.Origin) {
+		scriptBudget = int64(turnCfg.MaxIterations) * int64(max(1, turnCfg.MaxParallelTools))
+		scriptTime = untrustedScriptTime
+	}
 	engine := cognition.Engine{
-		Model:             model,
-		Tools:             &emittingTools{inner: r.boundTools(req), emit: safeEmit, steerWake: req.SteerWake},
-		Policy:            r.turnPolicy(req),
-		Config:            r.turnConfig(req),
-		ApprovalGate:      r.approvalGate(req, safeEmit),
+		Model: model,
+		// Code mode: a run script's calls go through this same policy, gate
+		// and bound executor, and show in the stream like direct calls.
+		Tools: &emittingTools{inner: &codeModeTools{
+			direct:   bound,
+			nested:   &emittingTools{inner: bound, emit: safeEmit, steerWake: req.SteerWake},
+			policy:   policy,
+			gate:     approve,
+			emit:     safeEmit,
+			registry: r.Registry,
+			ids:      r.codeCatalogIDs(),
+			budget:   scriptBudget,
+			runFor:   scriptTime,
+		}, emit: safeEmit, steerWake: req.SteerWake},
+		Policy:            policy,
+		Config:            turnCfg,
+		ApprovalGate:      approve,
 		SteerBeforeFinish: req.SteerBeforeFinish,
 		DrainGuidance: func() []cognition.Guidance {
 			if req.DrainNudges == nil {
@@ -1588,7 +1615,7 @@ func plainToolApprovalSummary(toolName, preview, boundRoot string) string {
 	}
 	switch {
 	case strings.HasPrefix(name, "workspace.write"), strings.HasPrefix(name, "workspace.edit"),
-		name == "write", name == "edit":
+		name == "write", name == "edit", name == "apply_patch":
 		return "Remedy wants to change a file in your project."
 	case name == "bash" || name == "shell.exec" || name == "shell_exec":
 		if cmd != "" {

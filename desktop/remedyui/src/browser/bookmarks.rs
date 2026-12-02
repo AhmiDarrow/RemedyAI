@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::paths;
-use super::url::{normalize_browser_url, DEFAULT_BROWSER_HOME};
+use super::url::normalize_browser_url;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bookmark {
@@ -99,16 +99,6 @@ pub fn toggle_bookmark(url: &str, title: Option<&str>, list: &[Bookmark]) -> (Ve
     let mut out = vec![next_item];
     out.extend(list.iter().filter(|b| b.url != first_url).cloned());
     (out, true)
-}
-
-/// Seed used when the profile has no bookmarks yet: the Remedy home page.
-pub fn default_home_bookmark() -> Bookmark {
-    Bookmark {
-        id: "bm_home".into(),
-        title: title_from_url(DEFAULT_BROWSER_HOME),
-        url: DEFAULT_BROWSER_HOME.into(),
-        created_at: 0,
-    }
 }
 
 #[cfg(test)]

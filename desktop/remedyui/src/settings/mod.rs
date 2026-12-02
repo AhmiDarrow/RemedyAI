@@ -293,22 +293,6 @@ pub(crate) fn toggle() {
     }
 }
 
-pub(crate) fn rail(ui: &Ui, s: Settings) -> El {
-    let ui_rail = ui.clone();
-    show(
-        ui,
-        move || s.open.try_get().unwrap_or(false),
-        move || open_rail(&ui_rail, s),
-    )
-    .el()
-    .layout(|l| {
-        l.shrink = 1.0;
-        l.min_height = Length::Px(0.0);
-        l.max_height = Length::Percent(1.0);
-        l.height = Length::Percent(1.0);
-    })
-}
-
 fn open_rail(ui: &Ui, s: Settings) -> El {
     w::row(ui)
         .layout(|l| {

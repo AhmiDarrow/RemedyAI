@@ -122,10 +122,6 @@ pub fn section_visible(sec: &Section, category: &str, mode: &str, query: &str) -
     }
 }
 
-pub fn category_label(id: &str) -> &str {
-    CATEGORIES.iter().find(|(k, _, _)| *k == id).map(|(_, n, _)| *n).unwrap_or(id)
-}
-
 pub fn category_hint(id: &str) -> &'static str {
     CATEGORIES.iter().find(|(k, _, _)| *k == id).map(|(_, _, h)| *h).unwrap_or("")
 }
@@ -377,17 +373,6 @@ pub fn filter_connect_addresses(addrs: &[String]) -> Vec<String> {
     }
     lan.extend(loopback);
     lan
-}
-
-/// Keep an explicit current host (even loopback). Otherwise the first LAN
-/// address, else the first remaining address.
-pub fn preferred_connect_bind(addrs: &[String], current: &str) -> String {
-    let cur = current.trim();
-    if !cur.is_empty() {
-        return cur.to_string();
-    }
-    let rows: Vec<String> = addrs.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-    rows.iter().find(|ip| !is_connect_loopback(ip)).cloned().or_else(|| rows.first().cloned()).unwrap_or_default()
 }
 
 /// Approvals stay on. Missing keys take the pane defaults.
@@ -717,6 +702,7 @@ pub struct SaveDraft {
     pub launch_at_login: bool,
     pub start_in_tray: bool,
     pub harness_mode: String,
+    pub tool_surface: String,
     pub harness_min: f64,
     pub harness_max: f64,
     pub thinking_level: String,
@@ -775,6 +761,7 @@ impl Default for SaveDraft {
             launch_at_login: false,
             start_in_tray: false,
             harness_mode: "auto".into(),
+            tool_surface: "code".into(),
             harness_min: 0.75,
             harness_max: 0.92,
             thinking_level: "medium".into(),
@@ -809,11 +796,6 @@ impl Default for SaveDraft {
             assistant: json!({}),
         }
     }
-}
-
-pub fn project_forces_full(_path: &str) -> bool {
-    // Kept so older call sites compile; an unset project no longer implies Full.
-    false
 }
 
 /// Profile home (`USERPROFILE` on Windows, `HOME` elsewhere). Never a hardcoded name.
@@ -874,10 +856,6 @@ pub fn access_scope_choices() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
-pub fn advanced_category_titles() -> &'static [&'static str] {
-    &["Learning", "Logs", "Tone", "Ledger"]
-}
-
 pub fn save_body(d: &SaveDraft) -> Result<Value, String> {
     if sleev_remote_blocked(&d.sleev_url, d.sleev_allow_remote) {
         return Err("Sleev gateway is not on this computer. Turn on “Allow a remote gateway” or use a loopback address.".into());
@@ -927,6 +905,7 @@ pub fn save_body(d: &SaveDraft) -> Result<Value, String> {
     // The desktop's own choice; the runtime keeps a copy for Remedy's tools.
     body.insert("close_to_tray".into(), json!(crate::prefs::DesktopPrefs::load().close_to_tray));
     body.insert("harness_mode".into(), json!(d.harness_mode));
+    body.insert("tool_surface".into(), json!(d.tool_surface));
     body.insert("harness_min_context_pct".into(), json!(d.harness_min));
     let max = d.harness_max.max(d.harness_min + 0.01);
     body.insert("harness_max_context_pct".into(), json!(max));
@@ -1474,8 +1453,6 @@ mod tests {
             "192.168.0.2".into(),
         ]);
         assert_eq!(addrs, vec!["10.0.0.8".to_string(), "192.168.0.2".to_string(), "127.0.0.1".to_string()]);
-        assert_eq!(preferred_connect_bind(&addrs, ""), "10.0.0.8");
-        assert_eq!(preferred_connect_bind(&addrs, "127.0.0.1"), "127.0.0.1");
         let panes = merge_connect_panes(&json!({"approvals": false, "settings_write": true}));
         assert_eq!(panes["approvals"], json!(true));
         assert_eq!(panes["settings_write"], json!(true));
@@ -1609,10 +1586,6 @@ mod tests {
         assert!(is_legacy_access_scope("home"));
         assert!(!is_legacy_access_scope("workspace"));
         assert_eq!(access_scope_choices().len(), 3);
-        assert_eq!(advanced_category_titles(), &["Learning", "Logs", "Tone", "Ledger"]);
-        // Never force Full just because the project path is empty.
-        assert!(!project_forces_full(""));
-        assert!(!project_forces_full("."));
     }
 
 }

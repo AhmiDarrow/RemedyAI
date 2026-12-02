@@ -31,8 +31,6 @@ pub enum RestartOutcome {
     Disabled,
     /// Killed the managed child (if any) and spawned a new one that answered ping.
     Restarted,
-    /// Port was down; a new sidecar came up.
-    Spawned,
     /// A healthy server we did not start is on the port. Leave it alone.
     Foreign,
     /// Spawned, but ping never answered.

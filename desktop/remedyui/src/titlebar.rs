@@ -417,7 +417,6 @@ pub fn menu(ui: &Ui, studio: &Studio, chrome: Chrome) -> El {
 enum Kind {
     Normal,
     Danger,
-    Accent,
 }
 
 fn update_item(ui: &Ui, chrome: Chrome) -> El {
@@ -467,7 +466,6 @@ fn item(
     let colors = ui.theme().colors.clone();
     let fg = match kind {
         Kind::Danger => colors.danger,
-        Kind::Accent => colors.accent,
         Kind::Normal => colors.text,
     };
     let unit = ui.theme().spacing.unit;

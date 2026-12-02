@@ -7,7 +7,6 @@
 //! keys under `[fonts]` in `config.toml`. Widgets go through the theme tokens
 //! (`font_families`, `heading_families`, `mono_families`) so a swap still holds.
 
-use remedy_ui::core::Color;
 use remedy_ui::style::Theme;
 
 /// Default interface family (the RemedySans UI typographic name).
@@ -16,8 +15,6 @@ pub const DEFAULT_UI_FONT: &str = "Remedy Sans UI";
 pub const DEFAULT_CODE_FONT: &str = "AhmiPrint";
 /// Default display / heading family (titles and section labels).
 pub const DEFAULT_DISPLAY_FONT: &str = "Ahmi Pixel";
-/// Older name for [`DEFAULT_DISPLAY_FONT`].
-pub const DEFAULT_HEADING_FONT: &str = DEFAULT_DISPLAY_FONT;
 
 /// Chosen interface, display, and code families.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,10 +113,6 @@ fn unquote(v: &str) -> String {
     v.trim().to_string()
 }
 
-fn hex(s: &str) -> Color {
-    Color::from_hex(s).unwrap_or(Color::BLACK)
-}
-
 /// Applies the desktop type scale and the three font roles to `theme`. Colours
 /// are the theme's own.
 ///
@@ -177,7 +170,6 @@ mod tests {
         assert_eq!(f.ui, "Remedy Sans UI");
         assert_eq!(f.display, "Ahmi Pixel");
         assert_eq!(f.code, "AhmiPrint");
-        assert_eq!(DEFAULT_HEADING_FONT, DEFAULT_DISPLAY_FONT);
     }
 
     #[test]

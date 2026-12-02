@@ -225,6 +225,24 @@ func (s *Server) handleSchedulerCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "status": string(scheduler.Canceled)})
 }
 
+func (s *Server) handleSchedulerRemove(w http.ResponseWriter, r *http.Request) {
+	if s.sched == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "scheduler unavailable"})
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if err := s.sched.Remove(id); err != nil {
+		status := http.StatusConflict
+		if errors.Is(err, scheduler.ErrJobNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	s.persistScheduler()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+}
+
 func (s *Server) handleSchedulerGoalReady(w http.ResponseWriter, r *http.Request) {
 	if s.sched == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "scheduler unavailable"})
@@ -301,8 +319,10 @@ func parseSchedulerTrigger(raw string) (scheduler.Trigger, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "one_shot", "oneshot", "once":
 		return scheduler.OneShot, nil
-	case "recurring", "interval", "cron":
+	case "recurring", "interval":
 		return scheduler.Recurring, nil
+	case "cron":
+		return 0, errors.New("cron expressions are not supported; use trigger \"recurring\" with interval_ms")
 	case "on_event", "event":
 		return scheduler.OnEvent, nil
 	case "on_goal", "goal":

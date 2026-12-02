@@ -62,7 +62,7 @@ func usageOpenGate(path string) *sync.Mutex {
 // A leading PRAGMA busy_timeout Exec is too late: creating the file can
 // already return SQLITE_BUSY.
 func usageDSN(path string) string {
-	return "file:" + filepath.ToSlash(path) + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	return sqliteFileURL(path, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
 }
 
 func openUsageDB(homeDir string) (*sql.DB, error) {

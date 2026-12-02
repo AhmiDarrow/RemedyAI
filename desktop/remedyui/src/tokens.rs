@@ -71,10 +71,9 @@ pub fn size(t: Type) -> f32 {
     t.size * LOOK.with(|l| l.get().0)
 }
 
-/// Corner roles. Edge (square) and Pill (fully round) are shapes, not style.
+/// Corner roles. Pill (fully round) is a shape, not style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Corner {
-    Edge,
     Small,
     Medium,
     Large,
@@ -85,7 +84,6 @@ pub enum Corner {
 pub fn corner(c: Corner) -> f32 {
     let r = LOOK.with(|l| l.get().1);
     match c {
-        Corner::Edge => 0.0,
         Corner::Small => r[0],
         Corner::Medium => r[1],
         Corner::Large => r[2],
@@ -524,18 +522,6 @@ pub fn well_surface(colors: &ColorRoles) -> StylePatch {
         .radius(corner(Corner::Small))
 }
 
-/// Hover: lift the plane and use the earth edge.
-pub fn hover_edge(colors: &ColorRoles) -> StylePatch {
-    let d = depth_for(colors);
-    raised_surface(colors).border(d.earth)
-}
-
-/// Pressed: inset, earth edge, no drop shadow.
-pub fn pressed_surface(colors: &ColorRoles) -> StylePatch {
-    let d = depth_for(colors);
-    well_surface(colors).border(d.earth).shadow(Shadow::NONE)
-}
-
 /// Selected: green accent edge on a raised plane (earth for hover).
 pub fn selected_surface(colors: &ColorRoles) -> StylePatch {
     raised_surface(colors).border(colors.accent)
@@ -619,7 +605,7 @@ mod tests {
         assert!((size(META) - META.size * 1.3).abs() < 0.01, "every role scales with the text size");
         assert!((size(MICRO) - MICRO.size * 1.3).abs() < 0.01);
         assert_eq!((corner(Corner::Small), corner(Corner::Medium), corner(Corner::Large)), (6.0, 10.0, 14.0));
-        assert_eq!((corner(Corner::Edge), corner(Corner::Pill)), (0.0, 999.0));
+        assert_eq!(corner(Corner::Pill), 999.0);
         theme.type_scale.body = base;
         adopt(&theme);
         assert!((size(BODY) - BODY.size).abs() < 0.01);

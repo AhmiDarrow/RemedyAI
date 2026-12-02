@@ -278,17 +278,10 @@ pub enum Overlay {
     Help,
     About,
     Diagnostics,
-    TimeTravel,
     Quit,
     Settings,
     Memory,
     Skills,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Confirm {
-    None,
-    TimeTravel { session: String, message: String },
 }
 
 /// Copy handle for the chrome signals. The values stay on the UI thread.
@@ -318,10 +311,8 @@ pub struct Chrome {
     pub help_query: Signal<String>,
     pub palette_query: Signal<String>,
     pub palette_idx: Signal<usize>,
-    pub confirm: Signal<Confirm>,
     pub diag: Signal<serde_json::Value>,
     pub hive: Signal<serde_json::Value>,
-    pub timeline: Signal<serde_json::Value>,
     usage_win: Signal<Option<crate::usage::UsageWindow>>,
     pub tooltip: Signal<String>,
     app: Signal<Option<App>>,
@@ -362,10 +353,8 @@ impl Chrome {
             help_query: Signal::new(String::new()),
             palette_query: Signal::new(String::new()),
             palette_idx: Signal::new(0),
-            confirm: Signal::new(Confirm::None),
             diag: Signal::new(serde_json::Value::Null),
             hive: Signal::new(serde_json::Value::Null),
-            timeline: Signal::new(serde_json::Value::Null),
             usage_win: Signal::new(None),
             tooltip: Signal::new(String::new()),
             app: Signal::new(None),
@@ -385,7 +374,6 @@ impl Chrome {
         c.overlay.set(overlay);
         c.diag.set(sample_diag());
         c.hive.set(sample_hive());
-        c.timeline.set(sample_timeline());
         c.help_id.set(help_view::default_id().into());
         c
     }
@@ -445,7 +433,6 @@ impl Chrome {
 
     pub fn close_overlay(self) {
         self.overlay.set(Overlay::None);
-        self.confirm.set(Confirm::None);
     }
 
     pub fn toggle(self, overlay: Overlay) {
@@ -499,13 +486,6 @@ impl Chrome {
                 v.drain(0..extra);
             }
         });
-    }
-
-    /// Title-bar download chip. `pct` of `None` (or ≤ 2%) draws the indeterminate fill.
-    /// Packaging (PR #76) can drive this; the chip is already on the bar.
-    pub fn set_download(self, caption: impl Into<String>, pct: Option<f32>) {
-        self.download_caption.set(caption.into());
-        self.download_pct.set(pct);
     }
 
     pub fn request_quit(self) {
@@ -813,40 +793,6 @@ impl Chrome {
         self.usage_win.set(Some(win));
     }
 
-    pub fn load_timeline(self, studio: &Studio) {
-        if self.preview {
-            return;
-        }
-        let Some(client) = studio.client() else {
-            return;
-        };
-        let Some(id) = studio.active.get() else {
-            return;
-        };
-        fetch_slot(
-            &client,
-            &format!("sessions/{}/timeline", path_seg(&id)),
-            self.timeline,
-        );
-    }
-
-    pub fn restore_step(self, studio: &Studio, message: &str) {
-        if self.preview {
-            return;
-        }
-        let Some(client) = studio.client() else {
-            return;
-        };
-        let Some(id) = studio.active.get() else {
-            return;
-        };
-        let body = serde_json::json!({ "message_id": message });
-        let path = format!("sessions/{}/time-travel", path_seg(&id));
-        let c = self;
-        let s = studio.clone();
-        post_then(&client, &path, body, move |_| c.load_timeline(&s));
-    }
-
     pub fn retire_hive(self, studio: &Studio, hive_id: &str) {
         if self.preview {
             return;
@@ -932,13 +878,6 @@ impl Chrome {
             }
             return false;
         }
-        if self.confirm.get() != Confirm::None {
-            if e.key == Key::Escape {
-                self.confirm.set(Confirm::None);
-                return true;
-            }
-            return false;
-        }
         if self.overlay.get() != Overlay::None {
             if self.overlay.get() == Overlay::Palette && self.palette_key(ui, studio, e) {
                 return true;
@@ -968,7 +907,7 @@ impl Chrome {
         if !matches!(e.key, Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End | Key::Enter) {
             return false;
         }
-        let items = palette::filter(&palette::commands(studio, &self), &self.palette_query.get());
+        let items = palette::filter(&palette::commands(studio), &self.palette_query.get());
         let len = items.len();
         match &e.key {
             Key::ArrowUp => {
@@ -1209,18 +1148,6 @@ fn tooltip_from(v: &serde_json::Value) -> Option<String> {
     None
 }
 
-fn path_seg(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 fn sample_diag() -> serde_json::Value {
     serde_json::json!({
         "ok": true,
@@ -1255,20 +1182,6 @@ fn sample_hive() -> serde_json::Value {
         "live_posts": 0,
         "live_foragers": 1,
         "count": 1
-    })
-}
-
-fn sample_timeline() -> serde_json::Value {
-    serde_json::json!({
-        "steps": [{
-            "step": 1,
-            "id": "m1",
-            "kind": "user",
-            "label": "Set the house rules",
-            "preview": "Keep answers short.",
-            "message_id": "m1",
-            "can_restore": true
-        }]
     })
 }
 
@@ -1501,7 +1414,6 @@ fn overlay_slot(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
         let overlay = chrome.overlay.get();
         let menu = chrome.menu_open.get();
         let server = chrome.server_open.get();
-        let confirm = chrome.confirm.get();
         ensure_loaded(chrome, &s, overlay);
         slot.clear();
         // `El::child` takes the handle by value. Clone it; the clone is the same node.
@@ -1531,14 +1443,6 @@ fn overlay_slot(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
                     .clone()
                     .child(overlay_layer(&u, s.clone(), chrome, overlay));
             }
-            if confirm != Confirm::None {
-                let _ = slot.clone().child(modal(
-                    &u,
-                    false,
-                    move || chrome.confirm.set(Confirm::None),
-                    crate::panels::confirm_card(&u, s.clone(), chrome),
-                ));
-            }
         });
     });
     host
@@ -1547,7 +1451,6 @@ fn overlay_slot(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
 fn ensure_loaded(chrome: Chrome, studio: &Studio, overlay: Overlay) {
     match overlay {
         Overlay::Diagnostics if chrome.diag.get().is_null() => chrome.load_diag(studio),
-        Overlay::TimeTravel if chrome.timeline.get().is_null() => chrome.load_timeline(studio),
         _ => {}
     }
 }
@@ -1579,14 +1482,6 @@ fn overlay_layer(ui: &Ui, studio: Studio, chrome: Chrome, overlay: Overlay) -> E
             true,
             false,
             crate::panels::diagnostics_body(ui, studio, chrome),
-            move || chrome.close_overlay(),
-        ),
-        Overlay::TimeTravel => sheet(
-            ui,
-            &messages().text(ui, "time-title"),
-            false,
-            false,
-            crate::panels::timeline_body(ui, studio, chrome),
             move || chrome.close_overlay(),
         ),
         Overlay::Quit => sheet(

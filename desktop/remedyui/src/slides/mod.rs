@@ -8,7 +8,6 @@ mod changes;
 mod chrome;
 mod files;
 pub(crate) mod hostcmd;
-mod nav;
 mod paths;
 mod pty;
 mod scratch;
@@ -21,9 +20,7 @@ use crate::runtime::Client;
 use crate::studio::Studio;
 use automations::AutomationsModel;
 use files::FilesModel;
-use remedy_ui::layout::Length;
 use remedy_ui::reactive::Signal;
-use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui, show};
 use scratch::ScratchModel;
 use std::cell::RefCell;
@@ -74,8 +71,6 @@ pub struct Workspace {
     pub fullscreen: Signal<bool>,
     pub session_id: Signal<Option<String>>,
     pub project_path: Signal<String>,
-    pub client: Signal<Option<Client>>,
-    pub preview: bool,
     pub files: FilesModel,
     pub scratch: ScratchModel,
     pub automations: AutomationsModel,
@@ -83,10 +78,6 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// Live shell. The rail chooses which body is on screen.
-    pub fn live(client: Client) -> Self {
-        Self::build(Signal::new(Some(client)), false, None)
-    }
 
     /// Preview fixtures when the shell is local-only, otherwise the Studio client.
     pub fn for_studio(studio: &Studio) -> Self {
@@ -117,8 +108,6 @@ impl Workspace {
             fullscreen: Signal::new(false),
             session_id: session_id.clone(),
             project_path: project_path.clone(),
-            client: client.clone(),
-            preview,
             files: FilesModel::new(session_id.clone(), client.clone(), preview),
             scratch: ScratchModel::new(session_id.clone(), client.clone(), preview),
             automations: AutomationsModel::new(client.clone(), preview),
@@ -191,16 +180,6 @@ impl Workspace {
         }
     }
 
-    pub fn toggle(&self, id: SlideId) {
-        if self.open.get() == Some(id) {
-            self.hide();
-            if self.popout.get() == Some(id) {
-                self.close_popout();
-            }
-        } else {
-            self.open.set(Some(id));
-        }
-    }
 }
 
 /// Tool panels use the models owned by the shell drawing them.
@@ -231,35 +210,6 @@ pub fn slide_body(ui: &Ui, ws: &Workspace, id: SlideId) -> El {
 /// Frame for the open slide: title, pop-out / fullscreen / hide, then the body.
 pub fn slide_frame(ui: &Ui, ws: &Workspace) -> El {
     chrome::frame(ui, ws)
-}
-
-/// Right-hand column while no rail layout is mounted. Hidden when nothing is
-/// open, and while the open slide is the one popped out.
-pub fn placeholder_column(ui: &Ui, ws: &Workspace) -> El {
-    let gate = ws.clone();
-    let ui_b = ui.clone();
-    let ws_b = ws.clone();
-    show(
-        ui,
-        move || match gate.open.get() {
-            Some(id) => gate.popout.get() != Some(id),
-            None => false,
-        },
-        move || {
-            w::row(&ui_b)
-                .layout(|l| {
-                    l.height = Length::Percent(1.0);
-                    l.shrink = 0.0;
-                })
-                .child(w::divider(&ui_b, true))
-                .child(slide_frame(&ui_b, &ws_b).layout(|l| {
-                    l.width = Length::Px(360.0);
-                    l.height = Length::Percent(1.0);
-                    l.shrink = 0.0;
-                }))
-        },
-    )
-    .el()
 }
 
 /// Overlay for the popped-out slide. Call once per window, not once per frame.
@@ -310,14 +260,6 @@ pub fn scratch_preview(ui: &Ui) -> El {
 /// Background tasks with the fixture roster.
 pub fn automations_preview(ui: &Ui) -> El {
     preview(ui, SlideId::Automations)
-}
-
-/// Terminal already popped out, windowed, so tests can drive Esc and fullscreen.
-pub fn terminal_popout_preview(ui: &Ui) -> El {
-    let ws = Workspace::preview_slide(SlideId::Terminal);
-    ws.pop_out(SlideId::Terminal);
-    mount_popout(ui, &ws);
-    slide_frame(ui, &ws)
 }
 
 fn preview(ui: &Ui, id: SlideId) -> El {

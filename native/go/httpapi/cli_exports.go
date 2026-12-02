@@ -32,7 +32,7 @@ func GatewaySessionCounts(dbPath string) (sessions, messenger int, err error) {
 	if _, statErr := os.Stat(dbPath); statErr != nil {
 		return 0, 0, nil
 	}
-	db, err := sql.Open("sqlite", "file:"+dbPath+"?mode=ro")
+	db, err := sql.Open("sqlite", sqliteFileURL(dbPath, "mode=ro"))
 	if err != nil {
 		return 0, 0, err
 	}

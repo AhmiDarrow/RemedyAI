@@ -211,8 +211,12 @@ func (s *Server) handlePartnerHeartbeatPut(w http.ResponseWriter, r *http.Reques
 		hb.QuietEnd = strings.TrimSpace(*body.QuietEnd)
 	}
 	out := *hb
-	h.saveLocked()
+	err := h.saveLocked()
 	h.mu.Unlock()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "detail": err.Error()})
+		return
+	}
 	h.poke()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "heartbeat": out})
 }
@@ -283,6 +287,20 @@ func (s *Server) handlePartnerRoutinePatch(w http.ResponseWriter, r *http.Reques
 		partnerFail(w, http.StatusNotFound, "routine not found")
 		return
 	}
+	// A schedule that never runs again is refused before anything changes,
+	// the same as when a routine is created: "ok" with no next run would be
+	// a routine that silently never fires.
+	willRun := rt.Enabled
+	if body.Enabled != nil {
+		willRun = *body.Enabled
+	}
+	if body.Schedule != nil && willRun {
+		if nextRunAfter(sched, h.now(), time.Local).IsZero() {
+			h.mu.Unlock()
+			partnerFail(w, http.StatusBadRequest, "that schedule never runs (is the time in the past?)")
+			return
+		}
+	}
 	if t := strings.TrimSpace(body.Title); t != "" {
 		rt.Title = truncateRunes(t, 120)
 	}
@@ -315,8 +333,12 @@ func (s *Server) handlePartnerRoutinePatch(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	out := *rt
-	h.saveLocked()
+	err := h.saveLocked()
 	h.mu.Unlock()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "detail": err.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "routine": routinePublic(out)})
 }
 
@@ -489,7 +511,10 @@ func (s *Server) handlePartnerChannelPut(w http.ResponseWriter, r *http.Request)
 	chat := strings.TrimSpace(body.ChatID)
 	if ch == "" && chat == "" {
 		h.st.OwnerChannel = nil
-		h.saveLocked()
+		if err := h.saveLocked(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "detail": err.Error()})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "owner": nil})
 		return
 	}
@@ -498,7 +523,10 @@ func (s *Server) handlePartnerChannelPut(w http.ResponseWriter, r *http.Request)
 			cp := rc
 			h.st.OwnerChannel = &cp
 			h.recordLocked(partnerActivity{Kind: "system", Title: "Updates will also go to " + channelDisplayName(ch), Channel: ch})
-			h.saveLocked()
+			if err := h.saveLocked(); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "detail": err.Error()})
+				return
+			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "owner": cp})
 			return
 		}

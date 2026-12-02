@@ -112,12 +112,6 @@ func (s *Server) partnerSpawnChild(spec childSpec) (partnerChild, error) {
 	if spec.Label == "" {
 		spec.Label = truncateRunes(spec.Task, 40)
 	}
-	h.mu.Lock()
-	live := h.liveChildrenLocked()
-	h.mu.Unlock()
-	if live >= partnerLiveChildrenMax {
-		return partnerChild{}, errors.New("Remedy already has the most children she can look after — let some finish or stop them first")
-	}
 	parent := strings.TrimSpace(spec.ParentSessionID)
 	if parent == "" {
 		sid, err := s.partnerEnsureHeadSession()
@@ -386,7 +380,10 @@ func (s *Server) partnerSetAutopilot(goalID string, on bool, everyMinutes int) (
 	}
 	h.recordLocked(partnerActivity{Kind: "autopilot", Title: title, GoalID: l.GoalID, SessionID: l.SessionID})
 	out := *l
-	h.saveLocked()
+	if err := h.saveLocked(); err != nil {
+		h.mu.Unlock()
+		return partnerGoalLink{}, err
+	}
 	h.mu.Unlock()
 	if on {
 		// Turning it on is the owner asking for movement: take the first

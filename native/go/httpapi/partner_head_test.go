@@ -443,7 +443,7 @@ func TestChildrenListBriefScopedToConversation(t *testing.T) {
 	t.Fatal("default list omitted task details")
 }
 
-func TestPartnerQueueDedupesAndCaps(t *testing.T) {
+func TestPartnerQueueDedupes(t *testing.T) {
 	s := newHeadTestServer(t, &stubRunner{})
 	h := s.partner
 	if ok, _, _ := h.enqueue(partnerRunRequest{Key: "goal:a", SessionID: "s1"}); !ok {
@@ -456,11 +456,26 @@ func TestPartnerQueueDedupesAndCaps(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("same key queued %d times", n)
 	}
-	for i := 0; i < partnerQueueMax+5; i++ {
-		h.enqueue(partnerRunRequest{Key: "k" + string(rune('a'+i)), SessionID: "s"})
+}
+
+// Work that was waiting when the runtime stopped runs after the next start.
+func TestPartnerQueueSurvivesARestart(t *testing.T) {
+	s := newHeadTestServer(t, &stubRunner{})
+	h := s.partner
+	h.mu.Lock()
+	h.st.Children["c1"] = &partnerChild{SessionID: "c1", State: partnerStateQueued}
+	h.mu.Unlock()
+	if ok, _, _ := h.enqueue(partnerRunRequest{Key: "child:c1", Kind: "child", SessionID: "c1", Prompt: "go"}); !ok {
+		t.Fatal("enqueue")
 	}
-	if ok, _, reason := h.enqueue(partnerRunRequest{Key: "overflow"}); ok || reason == "" {
-		t.Fatal("a full queue must refuse with a reason")
+	again := newPartnerHub(s.homeDir)
+	again.mu.Lock()
+	defer again.mu.Unlock()
+	if len(again.queue) != 1 || again.queue[0].Key != "child:c1" {
+		t.Fatalf("the queued run must survive a restart: %+v", again.queue)
+	}
+	if again.st.Children["c1"].State != partnerStateQueued {
+		t.Fatalf("its child stays queued: %s", again.st.Children["c1"].State)
 	}
 }
 

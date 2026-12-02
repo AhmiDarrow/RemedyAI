@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -35,12 +37,12 @@ const (
 	partnerStateError   = "error"
 )
 
+// How much background work runs at once is sized from the PC's free capacity
+// (partner_governor.go), so the queue, children and routines have no fixed
+// limit of their own.
 const (
-	partnerActivityMax     = 200
-	partnerQueueMax        = 24
-	partnerLiveChildrenMax = 12
-	partnerRoutinesMax     = 40
-	partnerRunTimeout      = 45 * time.Minute
+	partnerActivityMax = 200
+	partnerRunTimeout  = 45 * time.Minute
 )
 
 type partnerHeartbeat struct {
@@ -122,6 +124,10 @@ type partnerState struct {
 	ActivitySeen  string                      `json:"activity_seen,omitempty"`
 	OwnerChannel  *partnerChannel             `json:"owner_channel,omitempty"`
 	RecentChats   []partnerChannel            `json:"recent_chats,omitempty"`
+	// Pending is the background work not yet finished when this was saved:
+	// runs cut short by a shutdown, runs in progress and queued runs, in that
+	// order. A restart picks them up again instead of losing them.
+	Pending []partnerRunRequest `json:"pending,omitempty"`
 }
 
 func defaultPartnerState() partnerState {
@@ -174,6 +180,9 @@ type partnerHub struct {
 	readRes func() sysres.Snapshot
 	// lastTick is when the scheduler loop last looked for due work.
 	lastTick time.Time
+	// interrupted are runs a shutdown cut short; they stay pending so the
+	// next start runs them again.
+	interrupted []partnerRunRequest
 }
 
 func newPartnerHub(home string) *partnerHub {
@@ -214,27 +223,82 @@ func (h *partnerHub) load() {
 	if st.Heartbeat.EveryMinutes <= 0 {
 		st.Heartbeat.EveryMinutes = 60
 	}
-	// A crash mid-run leaves "working" / "queued" on disk; nothing is running
-	// in a fresh process, so say so instead of showing a spinner forever.
+	// Work that was waiting or running when the runtime stopped is queued
+	// again. Anything still marked working or queued without such a run was
+	// lost to a crash before it was saved: say so instead of showing a
+	// spinner forever.
+	pendingFor := map[string]bool{}
+	seen := map[string]bool{}
+	for _, req := range st.Pending {
+		if req.Key != "" {
+			if seen[req.Key] {
+				continue
+			}
+			seen[req.Key] = true
+		}
+		h.queue = append(h.queue, req)
+		pendingFor[req.SessionID] = true
+		if req.RoutineID != "" {
+			pendingFor["routine:"+req.RoutineID] = true
+		}
+	}
+	st.Pending = nil
 	for _, c := range st.Children {
 		if c.State == partnerStateWorking || c.State == partnerStateQueued {
-			c.State = partnerStateIdle
+			if pendingFor[c.SessionID] {
+				c.State = partnerStateQueued
+			} else {
+				c.State = partnerStateIdle
+			}
 		}
 	}
 	for _, g := range st.Goals {
 		if g.State == partnerStateWorking || g.State == partnerStateQueued {
-			g.State = partnerStateIdle
+			if pendingFor[g.SessionID] {
+				g.State = partnerStateQueued
+			} else {
+				g.State = partnerStateIdle
+			}
+		}
+	}
+	for _, r := range st.Routines {
+		if (r.LastState == partnerStateWorking || r.LastState == partnerStateQueued) && !pendingFor["routine:"+r.ID] {
+			r.LastState = partnerStateError
 		}
 	}
 	h.st = st
 }
 
-// saveLocked persists state. Callers hold h.mu.
-func (h *partnerHub) saveLocked() {
-	if h.path == "" {
-		return
+// pendingRunsLocked is the unfinished background work, in the order it
+// should run again. Callers hold h.mu.
+func (h *partnerHub) pendingRunsLocked() []partnerRunRequest {
+	out := append([]partnerRunRequest(nil), h.interrupted...)
+	running := make([]*partnerRunning, 0, len(h.running))
+	for _, r := range h.running {
+		running = append(running, r)
 	}
-	_ = writeJSONAtomic(h.path, h.st)
+	sort.Slice(running, func(i, j int) bool { return running[i].StartedAt.Before(running[j].StartedAt) })
+	for _, r := range running {
+		out = append(out, r.Req)
+	}
+	return append(out, h.queue...)
+}
+
+// saveLocked persists state, unfinished work included. Callers hold h.mu.
+// A failed write is returned, and logged, so a change the owner was told
+// about is never silently gone after a restart.
+func (h *partnerHub) saveLocked() error {
+	if h.path == "" {
+		return nil
+	}
+	h.st.Pending = h.pendingRunsLocked()
+	err := writeJSONAtomic(h.path, h.st)
+	h.st.Pending = nil
+	if err != nil {
+		log.Printf("partner: could not save %s: %v", h.path, err)
+		return fmt.Errorf("could not save Remedy's background work: %w", err)
+	}
+	return nil
 }
 
 func (h *partnerHub) nowISO() string {
@@ -285,10 +349,8 @@ func (h *partnerHub) enqueue(req partnerRunRequest) (accepted bool, position int
 			}
 		}
 	}
-	if len(h.queue) >= partnerQueueMax {
-		return false, 0, "the queue is full — let some work finish first"
-	}
 	h.queue = append(h.queue, req)
+	h.saveLocked()
 	h.poke()
 	return true, len(h.queue), ""
 }

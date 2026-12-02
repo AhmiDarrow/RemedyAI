@@ -367,19 +367,6 @@ func TestParseSSEFlushesToolCallsOnDoneWithoutFinish(t *testing.T) {
 	}
 }
 
-func TestParseSSEScannerErrorIsIncomplete(t *testing.T) {
-	huge := `data: {"choices":[{"delta":{"content":"` + strings.Repeat("x", 1100*1024) + `"},"finish_reason":"stop"}]}` + "\n\n"
-	evs := collectSSE(t, `data: {"choices":[{"delta":{"content":"start"}}]}`+"\n\n"+huge+"data: [DONE]\n\n")
-	if len(evs) != 1 || evs[0].Text != "start" {
-		t.Fatalf("events=%#v", evs)
-	}
-	for _, ev := range evs {
-		if ev.Done {
-			t.Fatal("oversized frame must not complete the round")
-		}
-	}
-}
-
 func TestParseSSEReasoningContentBecomesThinking(t *testing.T) {
 	body := `data: {"choices":[{"delta":{"reasoning_content":"let me "}}]}` + "\n\n" +
 		`data: {"choices":[{"delta":{"reasoning":"think"}}]}` + "\n\n" +

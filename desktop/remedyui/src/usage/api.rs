@@ -269,7 +269,7 @@ fn system_downloads() -> Option<std::path::PathBuf> {
 }
 
 /// Reads `XDG_DOWNLOAD_DIR="$HOME/Name"`. A folder set to the home itself means none.
-#[cfg(any(not(windows), test))]
+#[cfg(not(windows))]
 fn xdg_download_dir(text: &str, home: &std::path::Path) -> Option<std::path::PathBuf> {
     let value = text.lines().find_map(|l| l.trim().strip_prefix("XDG_DOWNLOAD_DIR="))?;
     let value = value.trim().trim_matches('"');
@@ -541,24 +541,6 @@ pub(crate) fn format_number(n: f64) -> String {
     format!("{n}")
 }
 
-/// CSS `text-transform: capitalize`: the first letter of each word, the rest unchanged.
-pub(crate) fn capitalize_words(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut cap = true;
-    for ch in s.chars() {
-        if ch.is_whitespace() {
-            cap = true;
-            out.push(ch);
-        } else if cap {
-            out.extend(ch.to_uppercase());
-            cap = false;
-        } else {
-            out.push(ch);
-        }
-    }
-    out
-}
-
 pub(crate) fn fill_label(fill: Option<f64>) -> String {
     match fill.filter(|n| n.is_finite()) {
         Some(n) => format!("{}%", (n * 100.0).round() as i64),
@@ -670,10 +652,6 @@ fn text(v: Option<&Value>) -> String {
 fn nonempty(v: Option<&Value>) -> Option<String> {
     let s = v?.as_str()?.trim();
     if s.is_empty() { None } else { Some(s.to_string()) }
-}
-
-fn token_str(v: Option<&Value>, fallback: &str) -> String {
-    nonempty(v).unwrap_or_else(|| fallback.to_string())
 }
 
 /// `Number#toFixed` for a finite value: half away from zero, padded with zeros.

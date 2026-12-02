@@ -8,7 +8,6 @@ use remedy_ui::style::StylePatch;
 use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui, show};
 
-use super::model::{self, STEP_LABELS};
 
 pub fn when(ui: &Ui, on: impl Fn() -> bool + 'static, body: impl Fn() -> El + 'static) -> El {
     let u = ui.clone();
@@ -56,60 +55,6 @@ pub fn progress_bar(ui: &Ui, fraction: Signal<Option<f32>>) -> El {
     w::progress(ui, "Setup progress", fraction).layout(|l| {
         l.width = Length::Percent(1.0);
         l.height = Length::Px(8.0);
-    })
-}
-
-/// Two chip rows. The active step is filled; earlier steps are quiet.
-pub fn step_chips(ui: &Ui, step: Signal<usize>) -> El {
-    let unit = ui.theme().spacing.unit;
-    let mut col = w::column(ui)
-        .gap(unit)
-        .layout(|l| l.width = Length::Percent(1.0));
-    for (row_i, range) in [(0usize, 4usize), (4, 7)].into_iter().enumerate() {
-        let mut row = w::row(ui)
-            .gap(unit)
-            .align(Align::Center)
-            .layout(|l| l.width = Length::Percent(1.0));
-        for i in range.0..range.1 {
-            row = row.child(chip(ui, STEP_LABELS[i], i, step.clone()));
-        }
-        let _ = row_i;
-        col = col.child(row);
-    }
-    col
-}
-
-fn chip(ui: &Ui, label: &'static str, index: usize, step: Signal<usize>) -> El {
-    let colors = ui.theme().colors.clone();
-    let el = w::text(ui, label).variant("muted");
-    let el2 = el.clone();
-    let unit = ui.theme().spacing.unit;
-    let wrapped = el
-        .padding(Insets {
-            top: unit * 0.4,
-            end: unit * 1.2,
-            bottom: unit * 0.4,
-            start: unit * 1.2,
-        })
-        .style(StylePatch::new().radius(ui.theme().radii.small));
-    let wrapped2 = wrapped.clone();
-    let radius = ui.theme().radii.small;
-    wrapped.bind(move || {
-        let cur = step.get();
-        let (bg, fg) = if index == cur {
-            (colors.accent, colors.on_accent)
-        } else if index < cur {
-            (colors.accent.mix_oklab(colors.bg, 0.75), colors.text)
-        } else {
-            (colors.panel, colors.muted)
-        };
-        wrapped2.clone().style(
-            StylePatch::new()
-                .background(bg)
-                .foreground(fg)
-                .radius(radius),
-        );
-        let _ = &el2;
     })
 }
 
@@ -212,11 +157,3 @@ pub fn error_text(ui: &Ui, text: Signal<String>) -> El {
     )
 }
 
-/// Fraction signal kept in step with the wizard index.
-pub fn track_progress(step: Signal<usize>) -> Signal<Option<f32>> {
-    let pct = Signal::new(Some(model::progress_fraction(step.get(), false)));
-    let pct2 = pct.clone();
-    // The caller binds the view; this just seeds the value. Live updates happen in the view.
-    let _ = pct2;
-    pct
-}

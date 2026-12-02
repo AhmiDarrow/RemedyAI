@@ -34,7 +34,7 @@ use super::scripts::{
 };
 use super::shield;
 use super::ua::{self, RailPrefs, rail_user_agent, set_engine_major, ua_override_params};
-use super::url::{self, normalize_url, resolve_browser_address_bar, resolve_browser_home};
+use super::url::{normalize_url, resolve_browser_address_bar, resolve_browser_home};
 use crate::studio::Studio;
 
 thread_local! {

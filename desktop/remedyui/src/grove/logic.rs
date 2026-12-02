@@ -711,15 +711,6 @@ fn parse_local_minute(s: &str) -> Option<i64> {
     parse_rfc3339_ms(&with_sec)
 }
 
-/// Poll fast while the child works, slow otherwise.
-pub fn child_poll_ms(state: &str) -> u64 {
-    if state == "working" || state == "queued" {
-        2_000
-    } else {
-        10_000
-    }
-}
-
 /// The words that reach Remedy when the owner types in a child's room.
 pub fn about_child(label: &str, text: &str) -> String {
     format!("About the side job “{label}”: {}", text.trim())
@@ -1642,45 +1633,6 @@ mod tests {
     }
 
     #[test]
-    fn child_room_words_and_poll() {
-        assert_eq!(
-            about_child("Flights", "  cheaper please "),
-            "About the side job “Flights”: cheaper please"
-        );
-        assert!(child_poll_ms("working") < child_poll_ms("done"));
-        assert_eq!(child_poll_ms("queued"), child_poll_ms("working"));
-        assert_eq!(child_poll_ms("waiting"), child_poll_ms("done"));
-        let thread = vec![
-            msg("a", "user", "old"),
-            msg("b", "assistant", "old reply"),
-            msg("c", "user", "About the side job “F”: hi"),
-            msg("d", "tool", "ignored"),
-            msg("e", "assistant", "   "),
-            msg("f", "assistant", "Sure — on it"),
-        ];
-        let slice = bubble_slice(&thread, "b");
-        assert_eq!(
-            slice.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-            vec!["c", "f"]
-        );
-        assert_eq!(slice[0].text, "hi");
-        assert_eq!(
-            bubble_slice(&thread, "")
-                .iter()
-                .map(|m| m.id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["a", "b", "c", "f"]
-        );
-        assert_eq!(
-            bubble_slice(&thread, "gone")
-                .iter()
-                .map(|m| m.id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["a", "b", "c", "f"]
-        );
-    }
-
-    #[test]
     fn bubble_stays_on_screen() {
         assert_eq!(
             clamp_bubble(BubblePos { x: -50.0, y: -50.0 }, 1200.0, 800.0),
@@ -1837,5 +1789,41 @@ mod tests {
             "https://github.com/AhmiDarrow/RemedyAI"
         );
         assert!(resolve_address("weekend trip ideas").starts_with("https://duckduckgo.com/?q="));
+    }
+
+    #[test]
+    fn child_room_words_and_bubbles() {
+        assert_eq!(
+            about_child("Flights", "  cheaper please "),
+            "About the side job “Flights”: cheaper please"
+        );
+        let thread = vec![
+            msg("a", "user", "old"),
+            msg("b", "assistant", "old reply"),
+            msg("c", "user", "About the side job “F”: hi"),
+            msg("d", "tool", "ignored"),
+            msg("e", "assistant", "   "),
+            msg("f", "assistant", "Sure — on it"),
+        ];
+        let slice = bubble_slice(&thread, "b");
+        assert_eq!(
+            slice.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            vec!["c", "f"]
+        );
+        assert_eq!(slice[0].text, "hi");
+        assert_eq!(
+            bubble_slice(&thread, "")
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a", "b", "c", "f"]
+        );
+        assert_eq!(
+            bubble_slice(&thread, "gone")
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a", "b", "c", "f"]
+        );
     }
 }

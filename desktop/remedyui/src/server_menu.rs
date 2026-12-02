@@ -395,7 +395,7 @@ fn restart(studio: &Studio, chrome: Chrome, ui: &Ui) {
 fn finish_restart(chrome: Chrome, client: Option<runtime::Client>, outcome: runtime::RestartOutcome) {
     let (key, line) = match outcome {
         runtime::RestartOutcome::Disabled => ("toast-restartOff", "restart skipped"),
-        runtime::RestartOutcome::Restarted | runtime::RestartOutcome::Spawned => {
+        runtime::RestartOutcome::Restarted => {
             ("toast-restartOk", "sidecar restarted")
         }
         runtime::RestartOutcome::Foreign => ("toast-restartForeign", "foreign server left running"),

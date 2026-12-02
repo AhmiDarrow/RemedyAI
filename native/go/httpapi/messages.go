@@ -748,6 +748,29 @@ func (s *sessionStore) UpsertDraftMessage(
 	toolCalls, toolResults any,
 	model *string,
 ) (ChatMessage, error) {
+	return s.upsertDraftMessage(sessionID, requestID, role, content, thinking, toolCalls, toolResults, model, true)
+}
+
+// UpsertDraftContent is UpsertDraftMessage for a draft whose tool ledger is
+// already saved: an existing row gets only its text and thinking rewritten,
+// so a long turn's tool results are not rewritten every few seconds. A new
+// row is inserted whole.
+func (s *sessionStore) UpsertDraftContent(
+	sessionID, requestID, role, content string,
+	thinking *string,
+	toolCalls, toolResults any,
+	model *string,
+) (ChatMessage, error) {
+	return s.upsertDraftMessage(sessionID, requestID, role, content, thinking, toolCalls, toolResults, model, false)
+}
+
+func (s *sessionStore) upsertDraftMessage(
+	sessionID, requestID, role, content string,
+	thinking *string,
+	toolCalls, toolResults any,
+	model *string,
+	writeTools bool,
+) (ChatMessage, error) {
 	requestID = strings.TrimSpace(requestID)
 	if requestID == "" {
 		return ChatMessage{}, errors.New("request_id required for a draft row")
@@ -769,12 +792,20 @@ func (s *sessionStore) UpsertDraftMessage(
 	now := nowISO()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.Exec(
-		`UPDATE chat_messages
-		 SET content = ?, thinking = ?, tool_calls = ?, tool_results = ?, draft = 1
-		 WHERE id = ?`,
-		content, nullStr(thinking), tcJSON, trJSON, id,
-	); err != nil {
+	if writeTools {
+		_, err = s.db.Exec(
+			`UPDATE chat_messages
+			 SET content = ?, thinking = ?, tool_calls = ?, tool_results = ?, draft = 1
+			 WHERE id = ?`,
+			content, nullStr(thinking), tcJSON, trJSON, id,
+		)
+	} else {
+		_, err = s.db.Exec(
+			`UPDATE chat_messages SET content = ?, thinking = ?, draft = 1 WHERE id = ?`,
+			content, nullStr(thinking), id,
+		)
+	}
+	if err != nil {
 		return ChatMessage{}, err
 	}
 	if _, err := s.db.Exec(

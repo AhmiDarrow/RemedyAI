@@ -26,16 +26,8 @@ pub fn get(client: &Client, path: &str, done: impl FnOnce(Result<Value, String>)
     call(client, Request::get(path), done);
 }
 
-pub fn post(client: &Client, path: &str, body: &Value, done: impl FnOnce(Result<Value, String>) + Send + 'static) {
-    call(client, Request::post(path).json(body), done);
-}
-
 pub fn put(client: &Client, path: &str, body: &Value, done: impl FnOnce(Result<Value, String>) + Send + 'static) {
     call(client, Request::put(path).json(body), done);
-}
-
-pub fn delete(client: &Client, path: &str, done: impl FnOnce(Result<Value, String>) + Send + 'static) {
-    call(client, Request::delete(path), done);
 }
 
 /// Runs `done` on the UI thread. Drops the result if the UI is gone.

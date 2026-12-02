@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use remedy_ui::a11y::{Role, Semantics};
 use remedy_ui::core::{Insets, Size, Vec2};
 use remedy_ui::input::{Buttons, Key, PointerPhase};
-use remedy_ui::layout::{AUTO, Align, Justify, Length, Position};
+use remedy_ui::layout::{Align, Justify, Length, Position};
 use remedy_ui::reactive::Signal;
 use remedy_ui::style::{BorderEdge, BorderSide, StylePatch};
 use remedy_ui::widgets as w;
@@ -67,15 +67,6 @@ pub struct FloatStage {
     pub pane: MobilePane,
     pub kind: FloatKind,
     pub resume: Option<FloatKind>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FloatFrame {
-    pub top: f32,
-    pub start: f32,
-    pub width: f32,
-    pub height: f32,
-    pub fills: bool,
 }
 
 pub fn open_float(_current: Option<FloatStage>, pane: MobilePane, kind: FloatKind) -> Option<FloatStage> {
@@ -348,46 +339,6 @@ impl FloatCtl {
         });
         *self.pop.borrow_mut() = Some(win);
     }
-}
-
-/// Geometry for Pop out / PiP / Fullscreen inside a well. Must fit 400 / 700 / 1180.
-pub fn float_frame(kind: FloatKind, well: Size) -> FloatFrame {
-    let w = well.width.max(0.0);
-    let h = well.height.max(0.0);
-    match kind {
-        FloatKind::Fullscreen => FloatFrame {
-            top: 0.0,
-            start: 0.0,
-            width: w,
-            height: h,
-            fills: true,
-        },
-        FloatKind::PopOut => {
-            let width = (w * 0.76).clamp(0.0, w);
-            let height = (h * 0.80).clamp(0.0, h);
-            FloatFrame {
-                top: h * 0.08,
-                start: w * 0.12,
-                width,
-                height,
-                fills: false,
-            }
-        }
-    }
-}
-
-pub fn float_frame_fits(kind: FloatKind, well: Size) -> bool {
-    let f = float_frame(kind, well);
-    f.width <= w_plus(well.width)
-        && f.height <= w_plus(well.height)
-        && f.start >= -0.01
-        && f.top >= -0.01
-        && f.start + f.width <= w_plus(well.width)
-        && f.top + f.height <= w_plus(well.height)
-}
-
-fn w_plus(v: f32) -> f32 {
-    v + 0.51
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -1112,127 +1063,6 @@ fn float_tools_row(
         }),
     ));
     row
-}
-
-fn float_host(
-    ui: &Ui,
-    studio: Studio,
-    prefs: Signal<ChatSplit>,
-    float: Signal<Option<FloatStage>>,
-    well: Signal<Size>,
-    narrow: Signal<bool>,
-) -> El {
-    let u = ui.clone();
-    let st = studio;
-    let pr = prefs;
-    let fl = float.clone();
-    let n = narrow;
-    show(
-        ui,
-        move || fl.get().is_some(),
-        move || {
-            let stage = fl.get().expect("float host visible");
-            float_layer(&u, st.clone(), pr.clone(), fl.clone(), well.clone(), n.get(), stage)
-        },
-    )
-    .el()
-}
-
-fn float_layer(
-    ui: &Ui,
-    studio: Studio,
-    prefs: Signal<ChatSplit>,
-    float: Signal<Option<FloatStage>>,
-    well: Signal<Size>,
-    stacked: bool,
-    stage: FloatStage,
-) -> El {
-    let colors = ui.theme().colors.clone();
-    let frame = float_frame(stage.kind, well.get());
-    let is_actions = stage.pane == MobilePane::Actions;
-    let body = if is_actions {
-        actions_column(ui, studio, prefs, float.clone(), stacked, true)
-    } else {
-        chat_column(ui, studio, prefs, float.clone(), stacked, true)
-    };
-    let mut skin = tokens::overlay_surface(&colors);
-    if stage.kind == FloatKind::Fullscreen {
-        skin = skin.radius(0.0);
-    }
-    let title_key = if is_actions {
-        "chat-split-actions-kicker"
-    } else {
-        "chat-split-chat-kicker"
-    };
-    let layer = ui
-        .el("pane-float")
-        .column()
-        .clip()
-        .focusable(true)
-        .layout(move |l| {
-            l.position = Position::Absolute;
-            let size = well.get();
-            let frame = float_frame(stage.kind, size);
-            if frame.fills || size.width <= 0.0 || size.height <= 0.0 {
-                l.inset = Insets::ZERO;
-                l.width = Length::Percent(1.0);
-                l.height = Length::Percent(1.0);
-            } else {
-                l.inset = Insets {
-                    top: frame.top,
-                    start: frame.start,
-                    end: AUTO,
-                    bottom: AUTO,
-                };
-                l.width = Length::Px(frame.width);
-                l.height = Length::Px(frame.height);
-            }
-            l.min_width = Length::Px(0.0);
-            l.min_height = Length::Px(0.0);
-        })
-        .style(skin)
-        .semantics({
-            let u = ui.clone();
-            move || Semantics::new(Role::Dialog).label(messages().text(&u, title_key)).modal(true)
-        })
-        .on_key({
-            let float = float.clone();
-            move |e| {
-                if e.composing || !e.pressed || e.key != Key::Escape {
-                    return false;
-                }
-                float.set(escape_float(float.get()));
-                true
-            }
-        })
-        .child(body);
-    let layer_b = layer.clone();
-    let well_b = well;
-    let layer = layer.bind(move || {
-        let size = well_b.get();
-        let frame = float_frame(stage.kind, size);
-        let _ = layer_b.clone().layout(move |l| {
-            l.position = Position::Absolute;
-            if frame.fills || size.width <= 0.0 || size.height <= 0.0 {
-                l.inset = Insets::ZERO;
-                l.width = Length::Percent(1.0);
-                l.height = Length::Percent(1.0);
-            } else {
-                l.inset = Insets {
-                    top: frame.top,
-                    start: frame.start,
-                    end: AUTO,
-                    bottom: AUTO,
-                };
-                l.width = Length::Px(frame.width);
-                l.height = Length::Px(frame.height);
-            }
-            l.min_width = Length::Px(0.0);
-            l.min_height = Length::Px(0.0);
-        });
-    });
-    let _ = frame;
-    layer
 }
 
 fn resize_handle(
@@ -2567,18 +2397,6 @@ mod tests {
         assert!(escape_float(Some(pop)).is_none());
         let full_direct = float_to_fullscreen(None, MobilePane::Chat).unwrap();
         assert!(escape_float(Some(full_direct)).is_none());
-    }
-
-    #[test]
-    fn pane_float_frames_fit_narrow_and_wide_wells() {
-        for (w, h) in [(400.0, 1000.0), (700.0, 1000.0), (1180.0, 1000.0)] {
-            let well = Size { width: w, height: h };
-            assert!(
-                float_frame_fits(FloatKind::Fullscreen, well),
-                "fullscreen must fit a {w}x{h} well, got {:?}",
-                float_frame(FloatKind::Fullscreen, well)
-            );
-        }
     }
 
     #[test]

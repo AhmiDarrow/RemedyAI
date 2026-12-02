@@ -148,7 +148,7 @@ func TestApprovalFingerprintUsesABIIdOverSSE(t *testing.T) {
 	if item.ToolName != "computer.click" {
 		t.Fatalf("enqueued name=%q want ABI id computer.click", item.ToolName)
 	}
-	if _, resumed := q.resolve(item.ID, true, "session"); !resumed {
+	if _, resumed, _ := q.resolve(item.ID, true, "session"); !resumed {
 		t.Fatal("approve did not resume a waiting turn")
 	}
 	select {
@@ -629,7 +629,7 @@ func TestHistoryIsNotAlsoRenderedIntoThePrompt(t *testing.T) {
 func TestCodingPackSwitchKeepsTheCloudContextWindow(t *testing.T) {
 	// Mid-build the runner narrows the advertised schemas. That must not turn a
 	// cloud model into a 16k local one: the transcript is the model's memory.
-	r := NewCognitionTurnRunner(&cognition.ScriptedModel{})
+	r := directSurfaceRunner(t)
 	cloud := &providers.OpenAICompat{BaseURL: "https://api.example.com/v1", Model: "x"}
 	r.advertiseToolSurface(cloud, false)
 	full := len(cloud.Tools)

@@ -89,6 +89,13 @@ claimidx_public_ledger = false
 # approval_mode = "auto"    # ask | auto (in-project) | full (warn, jail off except auth)
 # trust_profile = "balanced"  # conservative | balanced | autonomous (mail/pay never skipped)
 # thinking_level = "high"   # off | low | medium | high
+# How tools are offered to the model. "code": the file tools (read, edit,
+# write, glob, grep), bash, jobs, todo and delegate directly, and one "run"
+# tool whose JavaScript calls every other tool, so chained steps happen in one
+# call and only the script's result enters the context. Every call a script
+# makes is checked and approved exactly like a direct call. "direct": one tool
+# definition per action, as before.
+# tool_surface = "code"     # code | direct
 # --- Reasoning and context (unset = each provider's default) ---
 # reasoning_effort = "medium"       # none | minimal | low | medium | high | xhigh
 # thinking_budget_tokens = 8000     # Anthropic budget thinking / Gemini thinking budget (1024-128000)

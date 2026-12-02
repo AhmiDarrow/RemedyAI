@@ -1449,6 +1449,7 @@ pub(crate) fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+#[cfg(test)]
 struct Walk {
     headings: Vec<String>,
     links: Vec<String>,
@@ -1457,6 +1458,7 @@ struct Walk {
     tasks: usize,
 }
 
+#[cfg(test)]
 fn walk(blocks: &[Block], acc: &mut Walk) {
     for block in blocks {
         match block {
@@ -1485,6 +1487,7 @@ fn walk(blocks: &[Block], acc: &mut Walk) {
     }
 }
 
+#[cfg(test)]
 fn walk_inlines(nodes: &[Inline], acc: &mut Walk) {
     for node in nodes {
         match node {
@@ -1499,6 +1502,7 @@ fn walk_inlines(nodes: &[Inline], acc: &mut Walk) {
     }
 }
 
+#[cfg(test)]
 fn nested_lists(blocks: &[Block], depth: usize) -> usize {
     let mut n = 0;
     for block in blocks {

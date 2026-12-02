@@ -107,12 +107,6 @@ impl NamePrompt {
     }
 }
 
-pub fn name_layer(ui: &Ui, prompt: NamePrompt) -> El {
-    let open = prompt.open.clone();
-    let ui_body = ui.clone();
-    chrome::when(ui, move || open.get(), move || card(&ui_body, prompt.clone()))
-}
-
 /// Overlay with no fallback, so a closed prompt does not cover the studio.
 pub fn name_overlay(ui: &Ui, prompt: NamePrompt) -> El {
     let open = prompt.open.clone();

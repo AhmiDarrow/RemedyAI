@@ -66,6 +66,17 @@ Long chats fill the model context window. The harness:
 | **Manual** | Only when you ask for it |
 | **Off** | No harness compression |
 
+## How Remedy's tools are offered (code mode)
+
+By default Remedy works in **code mode**. The model gets her file tools (read, edit, write, glob, grep), the shell and its background jobs, the checklist and hand-off directly, plus one **`run`** tool. `run` takes a short JavaScript script that calls every other tool as a function: sessions, children, goals, routines, calendar and mail, computer control, the clipboard, the local model, settings, memory, skills, web search and your connectors.
+
+- **Fewer steps, smaller context.** "Find my sessions about the invoice, read the newest three and tell me what was decided" is one script instead of six tool calls, and only what the script returns goes into the conversation.
+- **The same checks.** Every call a script makes goes through the same approval mode, safeguards, hooks and project jail as a direct call, and shows in the chat as its own tool card. If you decline a call, the script stops there.
+- **Stop works at once.** Stop ends a script mid-run, including a loop.
+- **File editing and commands stay direct tools,** because writing file contents inside code makes models worse, and every change stays a step you can see on its own. Scripts can still read, list and search files. Each model also gets the edit format it was trained on: GPT, o-series and Codex models edit with patches (`apply_patch`); Claude, Gemini and local models replace exact text (`edit`). Both keep a file's line endings and write atomically.
+
+To go back to one tool per action, set **Settings → Memory harness → Tools** to **One per action**, or `tool_surface = "direct"` in `config.toml`.
+
 ## Continuity quality
 
 During a long tool sequence, mid-turn guidance stays in the active transcript

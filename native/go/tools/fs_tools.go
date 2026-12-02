@@ -140,6 +140,39 @@ func RegisterFileTools(registry *Registry) error {
 	}
 
 	if err := registry.Register(Descriptor{
+		ID:      "apply_patch",
+		Version: 1,
+		Description: "Edit files with a patch: add, delete, update or move one or more files in one call. " +
+			"Format: *** Begin Patch, then per file *** Add File: path (every line +), *** Delete File: path, or " +
+			"*** Update File: path (optionally *** Move to: path) with hunks: an optional @@ line to find first, " +
+			"then lines starting with space (context), - (remove) or + (add); *** End Patch closes it. " +
+			"Give about 3 lines of context around each change. Nothing is written unless every hunk applies; " +
+			"BOM and CRLF/LF line endings are preserved.",
+		Runtime:      RuntimeGo,
+		Risk:         RiskMutation,
+		Capabilities: []string{"filesystem.write"},
+		InputSchema: json.RawMessage(`{
+			"type":"object",
+			"required":["input"],
+			"properties":{
+				"input":{"type":"string","minLength":1,"description":"The whole patch, from *** Begin Patch to *** End Patch. Paths are relative to the workspace root or absolute inside it."},
+				` + propWorkspaceRoot + `
+			},
+			"additionalProperties":false
+		}`),
+		OutputSchema: json.RawMessage(`{
+			"type":"object",
+			"required":["files"],
+			"properties":{
+				"files":{"type":"array","items":{"type":"object"}}
+			},
+			"additionalProperties":false
+		}`),
+	}, ExecutorFunc(executeApplyPatch)); err != nil {
+		return err
+	}
+
+	if err := registry.Register(Descriptor{
 		ID:           "write",
 		Version:      1,
 		Description:  "Create or overwrite a UTF-8 text file under the workspace root. Parent directories are created; the write is atomic.",

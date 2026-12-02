@@ -82,10 +82,6 @@ pub fn xai_status(client: &Client, session_id: &str) -> Result<Value, String> {
     get_json(client, &format!("auth/xai/login/status?session_id={session_id}"))
 }
 
-pub fn vision_status(client: &Client) -> Result<Value, String> {
-    get_json(client, "vision/status")
-}
-
 pub fn vision_install(client: &Client) -> Result<Value, String> {
     post_json(client, "vision/install", &json!({ "prefer_cuda": true }))
 }

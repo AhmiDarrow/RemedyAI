@@ -29,6 +29,8 @@ export function SettingsSections_rest(p: SettingsFormProps): ReactNode {
     sectionProps,
     harnessMode,
     setHarnessMode,
+    toolSurface,
+    setToolSurface,
     harnessMinPct,
     setHarnessMinPct,
     harnessMaxPct,
@@ -93,6 +95,16 @@ export function SettingsSections_rest(p: SettingsFormProps): ReactNode {
           Keeps long chats lean without deleting your transcript. Use{' '}
           <code style={{ color: 'var(--accent)' }}>/compact</code> or{' '}
           <code style={{ color: 'var(--accent)' }}>/harness</code>.
+        </FormHint>
+        <FormLabel>Tools</FormLabel>
+        <FormSelect value={toolSurface} onChange={setToolSurface} className="mb-1">
+          <option value="code">Code mode — file tools + one script tool</option>
+          <option value="direct">One tool per action</option>
+        </FormSelect>
+        <FormHint>
+          Code mode gives her the file tools directly and one script tool that calls everything
+          else, so several steps take one call and only the result fills the context. Every call is
+          still checked and approved as usual.
         </FormHint>
         <FormLabel>
           Auto min context % ({Math.round(harnessMinPct * 100)}%)

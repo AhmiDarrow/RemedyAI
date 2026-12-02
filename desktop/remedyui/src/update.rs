@@ -23,19 +23,14 @@ use crate::tokens::{typo, META, space};
 /// First RemedyUI ship. Must stay greater than the last Tauri build, 0.70.5.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[cfg(any(test, target_os = "macos"))]
 pub const BUNDLE_ID: &str = "com.remedy.desktop";
-pub const PRODUCT_NAME: &str = "Remedy Desktop";
 
 pub const FEED_URL: &str =
     "https://github.com/AhmiDarrow/RemedyAI/releases/latest/download/latest.json";
 
 /// Minisign public key, the `RW` line. `Trust::Minisign` wants this, not the blob.
 pub const MINISIGN_PUBKEY: &str = "RWTgvKzjXQwB1gQ5itS9iH5TjbPetoDAi4OLolIxjPrNnmRyd3qJJ4u6";
-
-/// Same key, Tauri's base64 wrapping (`untrusted comment` + the RW line).
-pub const MINISIGN_PUBKEY_B64: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2MDEwQzVERTNBQ0JDRTAKUldUZ3ZLempYUXdCMWdRNWl0UzlpSDVUamJQZXRvREFpNE9Mb2xJeGpQck5ubVJ5ZDNxSko0dTYK";
-
-pub const RELEASE_BASE: &str = "https://github.com/AhmiDarrow/RemedyAI/releases/download";
 
 /// Marker the NSIS POSTINSTALL hook consumes so it does not also start the app.
 pub const OWNS_RELAUNCH_FLAG: &str = "RemedyDesktop-UpdaterOwnsRelaunch.flag";
@@ -130,130 +125,18 @@ pub fn updater_config() -> UpdateConfig {
     UpdateConfig::new(APP_VERSION, Feed::Json(FEED_URL.to_string()), MINISIGN_PUBKEY)
 }
 
-pub fn windows_setup_name(version: &str) -> String {
-    format!("Remedy.Desktop_{version}_x64-setup.exe")
-}
-
-pub fn linux_appimage_name(version: &str) -> String {
-    format!("Remedy.Desktop_{version}_amd64.AppImage")
-}
-
-pub fn linux_deb_name(version: &str) -> String {
-    format!("Remedy.Desktop_{version}_amd64.deb")
-}
-
-pub fn macos_dmg_name(version: &str, arch: &str) -> String {
-    format!("Remedy.Desktop_{version}_{arch}.dmg")
-}
-
-pub fn macos_tar_name(version: &str, arch: &str) -> String {
-    format!("Remedy.Desktop_{version}_{arch}.app.tar.gz")
-}
-
-pub fn windows_download_url(version: &str) -> String {
-    format!("{RELEASE_BASE}/v{version}/{}", windows_setup_name(version))
-}
-
-pub fn linux_download_url(version: &str) -> String {
-    format!("{RELEASE_BASE}/v{version}/{}", linux_appimage_name(version))
-}
-
-/// macOS updater bytes live on the `runtime-v{version}` companion, same as 0.69+.
-pub fn darwin_download_url(version: &str, arch: &str) -> String {
-    format!("{RELEASE_BASE}/runtime-v{version}/{}", macos_tar_name(version, arch))
-}
-
-/// `/D=` is last and unquoted. NSIS ignores it in any other position.
-pub fn windows_silent_args(prior_dir: Option<&str>) -> Vec<String> {
-    let mut args = vec![
-        "/S".to_string(),
-        "/NCRC".to_string(),
-        "/UPDATE".to_string(),
-        "/NOAUTOLAUNCH".to_string(),
-    ];
-    if let Some(dir) = prior_dir.map(str::trim).filter(|s| !s.is_empty()) {
-        args.push(format!("/D={dir}"));
-    }
-    args
-}
-
 pub fn trusted_download(url: &str) -> bool {
     let url = url.trim();
     url.starts_with("https://github.com/AhmiDarrow/RemedyAI/releases/download/")
         || url.starts_with("https://github.com/AhmiDarrow/RemedyAI/releases/latest/download/")
 }
 
-/// `1.0.0` is newer than `0.70.5`. A leading `v` is ignored. Pre-release tags compare equal
-/// on the numeric triple only; the shipped check uses RemedyUI's semver parser.
-pub fn release_is_newer(candidate: &str, current: &str) -> bool {
-    match (parse_triple(candidate), parse_triple(current)) {
-        (Some(a), Some(b)) => a > b,
-        _ => false,
-    }
-}
-
-fn parse_triple(v: &str) -> Option<(u64, u64, u64)> {
-    let v = v.trim().trim_start_matches('v');
-    let mut parts = v.split('.');
-    let major = parts.next()?.split(['-', '+']).next()?.parse().ok()?;
-    let minor = parts.next()?.split(['-', '+']).next()?.parse().ok()?;
-    let patch = parts.next()?.split(['-', '+']).next()?.parse().ok()?;
-    Some((major, minor, patch))
-}
-
-pub fn pubkey_line_from_blob(b64: &str) -> Option<String> {
-    let raw = base64_decode(b64.trim())?;
-    let text = String::from_utf8(raw).ok()?;
-    text.lines()
-        .map(str::trim)
-        .find(|l| l.starts_with("RW"))
-        .map(str::to_string)
-}
-
-fn base64_decode(input: &str) -> Option<Vec<u8>> {
-    const TABLE: &[u8; 128] = &{
-        let mut t = [0xffu8; 128];
-        let mut i = 0u8;
-        while i < 26 {
-            t[(b'A' + i) as usize] = i;
-            t[(b'a' + i) as usize] = i + 26;
-            i += 1;
-        }
-        i = 0;
-        while i < 10 {
-            t[(b'0' + i) as usize] = i + 52;
-            i += 1;
-        }
-        t[b'+' as usize] = 62;
-        t[b'/' as usize] = 63;
-        t
-    };
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
-    let mut buf = 0u32;
-    let mut bits = 0u32;
-    for &b in bytes {
-        if b == b'=' || b.is_ascii_whitespace() {
-            continue;
-        }
-        if b >= 128 || TABLE[b as usize] == 0xff {
-            return None;
-        }
-        buf = (buf << 6) | TABLE[b as usize] as u32;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buf >> bits) as u8);
-            buf &= (1 << bits) - 1;
-        }
-    }
-    Some(out)
-}
-
+#[cfg(any(test, target_os = "macos"))]
 pub fn gzip_magic(bytes: &[u8]) -> bool {
     bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b
 }
 
+#[cfg(any(test, target_os = "linux"))]
 pub fn elf_magic(bytes: &[u8]) -> bool {
     bytes.len() >= 4 && bytes[..4] == *b"\x7fELF"
 }
@@ -262,6 +145,7 @@ pub fn pe_magic(bytes: &[u8]) -> bool {
     bytes.len() >= 2 && bytes[0] == b'M' && bytes[1] == b'Z'
 }
 
+#[cfg(any(test, target_os = "linux"))]
 /// Stage the new AppImage beside the running one so `rename` stays on that volume.
 pub fn appimage_stage_path(dest: &Path, pid: u32) -> PathBuf {
     let parent = dest.parent().unwrap_or(Path::new("."));
@@ -269,6 +153,7 @@ pub fn appimage_stage_path(dest: &Path, pid: u32) -> PathBuf {
     parent.join(format!(".{name}.{pid}.partial"))
 }
 
+#[cfg(any(test, target_os = "macos"))]
 /// A tar entry that stays under the directory it is extracted into.
 pub fn archive_entry_is_safe(entry: &str) -> bool {
     let entry = entry.trim();
@@ -281,6 +166,7 @@ pub fn archive_entry_is_safe(entry: &str) -> bool {
     !entry.split(['/', '\\']).any(|part| part == "..")
 }
 
+#[cfg(any(test, target_os = "macos"))]
 /// The archive's only top-level name, which must be one `.app`.
 pub fn archive_top_level_app(entries: &[String]) -> Result<String, String> {
     if entries.is_empty() {
@@ -1279,79 +1165,6 @@ mod tests {
     }
 
     #[test]
-    fn one_oh_is_newer_than_last_tauri() {
-        assert!(release_is_newer(APP_VERSION, "0.70.5"));
-        assert!(release_is_newer("1.0.0", "0.70.5"));
-        assert!(release_is_newer("v1.0.0", "v0.70.5"));
-        assert!(!release_is_newer("0.70.5", "1.0.0"));
-        assert!(!release_is_newer("1.0.0", "1.0.0"));
-    }
-
-    #[test]
-    fn asset_names_match_the_tauri_release() {
-        assert_eq!(windows_setup_name("1.0.0"), "Remedy.Desktop_1.0.0_x64-setup.exe");
-        assert_eq!(linux_appimage_name("1.0.0"), "Remedy.Desktop_1.0.0_amd64.AppImage");
-        assert_eq!(linux_deb_name("1.0.0"), "Remedy.Desktop_1.0.0_amd64.deb");
-        assert_eq!(macos_dmg_name("1.0.0", "aarch64"), "Remedy.Desktop_1.0.0_aarch64.dmg");
-        assert_eq!(macos_dmg_name("1.0.0", "x64"), "Remedy.Desktop_1.0.0_x64.dmg");
-        assert_eq!(macos_tar_name("1.0.0", "aarch64"), "Remedy.Desktop_1.0.0_aarch64.app.tar.gz");
-        assert_eq!(macos_tar_name("1.0.0", "x64"), "Remedy.Desktop_1.0.0_x64.app.tar.gz");
-        assert!(windows_download_url("1.0.0").ends_with("/v1.0.0/Remedy.Desktop_1.0.0_x64-setup.exe"));
-        assert!(linux_download_url("1.0.0").contains("/v1.0.0/Remedy.Desktop_1.0.0_amd64.AppImage"));
-        assert!(darwin_download_url("1.0.0", "aarch64").contains("/runtime-v1.0.0/Remedy.Desktop_1.0.0_aarch64.app.tar.gz"));
-        assert!(darwin_download_url("1.0.0", "x64").contains("/runtime-v1.0.0/"));
-        assert!(!windows_setup_name("1.0.0").contains("Remedy_Desktop_"));
-    }
-
-    #[test]
-    fn silent_update_args_keep_d_last() {
-        let args = windows_silent_args(Some(r"C:\Users\A\AppData\Local\Remedy Desktop"));
-        assert_eq!(&args[..4], ["/S", "/NCRC", "/UPDATE", "/NOAUTOLAUNCH"]);
-        assert_eq!(args[4], r"/D=C:\Users\A\AppData\Local\Remedy Desktop");
-        assert_eq!(args.len(), 5);
-        assert!(!args[4].contains('"'));
-        assert_eq!(
-            windows_silent_args(None),
-            vec!["/S", "/NCRC", "/UPDATE", "/NOAUTOLAUNCH"]
-        );
-    }
-
-    #[test]
-    fn pubkey_is_the_existing_tauri_key() {
-        let conf = include_str!("../../src-tauri/tauri.conf.json");
-        let signing = include_str!("../../../docs/WINDOWS_SIGNING.md");
-        assert!(conf.contains(MINISIGN_PUBKEY_B64));
-        assert!(signing.contains(MINISIGN_PUBKEY_B64));
-        assert_eq!(pubkey_line_from_blob(MINISIGN_PUBKEY_B64).as_deref(), Some(MINISIGN_PUBKEY));
-        let cfg = updater_config();
-        assert_eq!(cfg.current, APP_VERSION);
-        match cfg.trust {
-            remedy_ui::update::Trust::Minisign(key) => assert_eq!(key, MINISIGN_PUBKEY),
-            other => panic!("expected minisign trust, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn feed_template_uses_the_same_shape() {
-        let raw = include_str!("../packaging/latest.json");
-        let v: serde_json::Value = serde_json::from_str(raw).unwrap();
-        assert_eq!(v["version"], format!("v{APP_VERSION}"));
-        for (key, url_end) in [
-            ("windows-x86_64", format!("/v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_x64-setup.exe")),
-            ("linux-x86_64", format!("/v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_amd64.AppImage")),
-            ("darwin-aarch64", format!("/runtime-v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_aarch64.app.tar.gz")),
-            ("darwin-x86_64", format!("/runtime-v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_x64.app.tar.gz")),
-        ] {
-            let url = v["platforms"][key]["url"].as_str().unwrap();
-            assert!(url.ends_with(&url_end), "{key} url {url}");
-            assert!(v["platforms"][key].get("signature").is_some());
-        }
-        assert_eq!(FEED_URL, "https://github.com/AhmiDarrow/RemedyAI/releases/latest/download/latest.json");
-        assert_eq!(BUNDLE_ID, "com.remedy.desktop");
-        assert_eq!(PRODUCT_NAME, "Remedy Desktop");
-    }
-
-    #[test]
     fn nsis_keeps_silent_update_and_user_data() {
         let nsi = include_str!("../packaging/windows/installer.nsi");
         let hooks = include_str!("../packaging/windows/hooks.nsh");
@@ -1437,16 +1250,6 @@ mod tests {
         assert!(archive_top_level_app(&["../x".into()]).is_err());
         assert!(pe_magic(b"MZ"));
         assert!(!pe_magic(b"\x7fELF"));
-    }
-
-    #[test]
-    fn download_urls_must_be_this_repos_releases() {
-        assert!(trusted_download(&windows_download_url("1.0.0")));
-        assert!(trusted_download(FEED_URL));
-        assert!(!trusted_download("https://example.com/Remedy.Desktop_1.0.0_x64-setup.exe"));
-        assert!(!trusted_download("http://github.com/AhmiDarrow/RemedyAI/releases/download/v1.0.0/x.exe"));
-        assert!(gzip_magic(&[0x1f, 0x8b, 0x08]));
-        assert!(elf_magic(b"\x7fELF"));
     }
 
     #[test]
@@ -1560,5 +1363,46 @@ mod install_flow_tests {
         finish_download(staged(), || installs.set(installs.get() + 1));
         assert_eq!(installs.get(), 1, "a failed request must not arm a later restart");
         STAGED.with(|s| *s.borrow_mut() = None);
+    }
+
+    #[test]
+    fn updater_trusts_the_release_key() {
+        let cfg = updater_config();
+        assert_eq!(cfg.current, APP_VERSION);
+        match cfg.trust {
+            remedy_ui::update::Trust::Minisign(key) => assert_eq!(key, MINISIGN_PUBKEY),
+            other => panic!("expected minisign trust, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn feed_template_uses_the_same_shape() {
+        let raw = include_str!("../packaging/latest.json");
+        let v: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(v["version"], format!("v{APP_VERSION}"));
+        for (key, url_end) in [
+            ("windows-x86_64", format!("/v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_x64-setup.exe")),
+            ("linux-x86_64", format!("/v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_amd64.AppImage")),
+            ("darwin-aarch64", format!("/runtime-v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_aarch64.app.tar.gz")),
+            ("darwin-x86_64", format!("/runtime-v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_x64.app.tar.gz")),
+        ] {
+            let url = v["platforms"][key]["url"].as_str().unwrap();
+            assert!(url.ends_with(&url_end), "{key} url {url}");
+            assert!(v["platforms"][key].get("signature").is_some());
+        }
+        assert_eq!(FEED_URL, "https://github.com/AhmiDarrow/RemedyAI/releases/latest/download/latest.json");
+        assert_eq!(BUNDLE_ID, "com.remedy.desktop");
+    }
+
+    #[test]
+    fn download_urls_must_be_this_repos_releases() {
+        assert!(trusted_download(
+            "https://github.com/AhmiDarrow/RemedyAI/releases/download/v1.0.0/Remedy.Desktop_1.0.0_x64-setup.exe"
+        ));
+        assert!(trusted_download(FEED_URL));
+        assert!(!trusted_download("https://example.com/Remedy.Desktop_1.0.0_x64-setup.exe"));
+        assert!(!trusted_download("http://github.com/AhmiDarrow/RemedyAI/releases/download/v1.0.0/x.exe"));
+        assert!(gzip_magic(&[0x1f, 0x8b, 0x08]));
+        assert!(elf_magic(b"\x7fELF"));
     }
 }

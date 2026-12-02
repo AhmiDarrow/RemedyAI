@@ -13,8 +13,6 @@ pub enum PlotMark {
     Trip,
     Resume,
     Usuals,
-    /// A small pine, used where a plant or growth cue is needed.
-    Pine,
 }
 
 pub fn mark(ui: &Ui, kind: PlotMark, size: f32) -> El {
@@ -38,7 +36,6 @@ pub fn mark(ui: &Ui, kind: PlotMark, size: f32) -> El {
         PlotMark::Trip => trip(ui, &host, scale, line, ink),
         PlotMark::Resume => resume(ui, &host, scale, line, ink),
         PlotMark::Usuals => usuals(ui, &host, scale, line, ink),
-        PlotMark::Pine => pine(ui, &host, scale, ink),
     }
     host
 }
@@ -92,17 +89,6 @@ fn usuals(ui: &Ui, host: &El, scale: f32, line: Color, ink: Color) {
     // Stepped sides, hairline only.
     px(ui, host, 5.0, 15.0, 1.0, 1.0, scale, line);
     px(ui, host, 18.0, 15.0, 1.0, 1.0, scale, line);
-}
-
-fn pine(ui: &Ui, host: &El, scale: f32, color: Color) {
-    px(ui, host, 11.0, 3.0, 2.0, 1.0, scale, color);
-    px(ui, host, 9.0, 4.0, 6.0, 1.0, scale, color);
-    px(ui, host, 7.0, 5.0, 10.0, 1.0, scale, color);
-    px(ui, host, 9.0, 6.0, 6.0, 1.0, scale, color);
-    px(ui, host, 6.0, 7.0, 12.0, 1.0, scale, color);
-    px(ui, host, 8.0, 8.0, 8.0, 1.0, scale, color);
-    px(ui, host, 4.0, 9.0, 16.0, 1.0, scale, color);
-    px(ui, host, 11.0, 10.0, 2.0, 6.0, scale, color);
 }
 
 fn rect(ui: &Ui, host: &El, x: f32, y: f32, w: f32, h: f32, scale: f32, color: Color) {

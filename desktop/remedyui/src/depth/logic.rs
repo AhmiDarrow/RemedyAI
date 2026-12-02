@@ -6,7 +6,6 @@
 use crate::studio::{ChatMessage, Filter, Project, Session};
 
 pub const PROMPT_HISTORY_MAX: usize = 80;
-pub const NEAR_PX: f32 = 48.0;
 pub const SOFT_BADGE_AT: usize = 2;
 pub const CONFIRM_AT: usize = 3;
 pub const PINNED_GROUP_KEY: &str = "__pinned__";
@@ -405,10 +404,6 @@ pub const REACTIONS: &[(&str, &str)] = &[
     ("💔", "Broken heart"),
 ];
 
-pub fn is_reaction(emoji: &str) -> bool {
-    REACTIONS.iter().any(|(e, _)| *e == emoji)
-}
-
 pub fn reaction_label(emoji: &str) -> &str {
     REACTIONS.iter().find(|(e, _)| *e == emoji).map(|(_, l)| *l).unwrap_or(emoji)
 }
@@ -448,118 +443,6 @@ pub fn adopt_active_session(active: Option<&str>, ids: &[String]) -> SessionAdop
 pub fn is_missing_session_error(message: &str) -> bool {
     let m = message.to_ascii_lowercase();
     m.contains("session not found")
-}
-
-// --- follow (followController.ts) ---
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ScrollMetrics {
-    pub scroll_top: f32,
-    pub scroll_height: f32,
-    pub client_height: f32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FollowState {
-    pub stuck: bool,
-    pub expected_top: Option<f32>,
-    pub lock_until: u64,
-    pub instant_until: u64,
-    pub anchoring: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum FollowEvent {
-    Scroll { metrics: ScrollMetrics, now: u64 },
-    Wheel { delta_y: f32, can_scroll: bool },
-    Key { key: String, can_scroll: bool },
-    Pinned { top: f32, now: u64, instant: bool, smooth_ms: u64 },
-    Attach,
-    Detach,
-    AnchorStart,
-    AnchorEnd { metrics: ScrollMetrics, top: f32 },
-}
-
-pub const INSTANT_SETTLE_MS: u64 = 280;
-
-pub fn initial_follow(start_at_bottom: bool) -> FollowState {
-    FollowState {
-        stuck: start_at_bottom,
-        expected_top: None,
-        lock_until: 0,
-        instant_until: 0,
-        anchoring: false,
-    }
-}
-
-pub fn distance_from_bottom(m: ScrollMetrics) -> f32 {
-    m.scroll_height - m.scroll_top - m.client_height
-}
-
-pub fn is_near_bottom(m: ScrollMetrics) -> bool {
-    distance_from_bottom(m) <= NEAR_PX
-}
-
-pub fn can_scroll(m: ScrollMetrics) -> bool {
-    m.scroll_height - m.client_height > 1.0
-}
-
-pub fn reduce_follow(s: FollowState, e: FollowEvent) -> FollowState {
-    match e {
-        FollowEvent::Scroll { metrics, now } => {
-            if s.anchoring || now < s.lock_until {
-                return s;
-            }
-            if s.expected_top.is_some_and(|t| (metrics.scroll_top - t).abs() <= 1.0) {
-                return s;
-            }
-            let near = is_near_bottom(metrics);
-            if now < s.instant_until && near {
-                return s;
-            }
-            FollowState { expected_top: None, stuck: near, ..s }
-        }
-        FollowEvent::Wheel { delta_y, can_scroll } => {
-            if delta_y < 0.0 && can_scroll && s.stuck {
-                FollowState { stuck: false, ..s }
-            } else {
-                s
-            }
-        }
-        FollowEvent::Key { key, can_scroll } => {
-            if !can_scroll {
-                return s;
-            }
-            if matches!(key.as_str(), "ArrowUp" | "PageUp" | "Home") && s.stuck {
-                FollowState { stuck: false, ..s }
-            } else {
-                s
-            }
-        }
-        FollowEvent::Pinned { top, now, instant, smooth_ms } => FollowState {
-            expected_top: Some(top),
-            lock_until: if smooth_ms > 0 { now + smooth_ms } else { s.lock_until },
-            instant_until: if instant { now + INSTANT_SETTLE_MS } else { s.instant_until },
-            ..s
-        },
-        FollowEvent::Attach => {
-            if s.stuck { s } else { FollowState { stuck: true, ..s } }
-        }
-        FollowEvent::Detach => {
-            if s.stuck { FollowState { stuck: false, ..s } } else { s }
-        }
-        FollowEvent::AnchorStart => FollowState { anchoring: true, ..s },
-        FollowEvent::AnchorEnd { metrics, top } => FollowState {
-            anchoring: false,
-            expected_top: Some(top),
-            stuck: is_near_bottom(metrics),
-            ..s
-        },
-    }
-}
-
-pub fn should_pin(s: FollowState) -> bool {
-    s.stuck && !s.anchoring
 }
 
 // --- reattach ---
@@ -1541,21 +1424,6 @@ mod tests {
     }
 
     #[test]
-    fn follow_pauses_when_the_reader_leaves_the_floor() {
-        let s = initial_follow(true);
-        let up = reduce_follow(s, FollowEvent::Wheel { delta_y: -1.0, can_scroll: true });
-        assert!(!up.stuck);
-        let back = reduce_follow(
-            up,
-            FollowEvent::Scroll {
-                metrics: ScrollMetrics { scroll_top: 100.0, scroll_height: 140.0, client_height: 40.0 },
-                now: 10,
-            },
-        );
-        assert!(back.stuck);
-    }
-
-    #[test]
     fn reattach_matches_the_tauri_rule() {
         assert_eq!(reattach_plan(false, None, false, None), ReattachPlan::Idle);
         assert_eq!(reattach_plan(true, None, false, None), ReattachPlan::Working);
@@ -1724,6 +1592,7 @@ mod tests {
         assert_eq!(filter_skills(&rows, SKILL_FILTER_ALL).len(), 5);
     }
 
+    #[test]
     fn message_copy_prefers_the_body_then_falls_back_to_beats() {
         assert_eq!(message_copy_text("hello\n", &["beat".into()]), "hello\n");
         assert_eq!(message_copy_text("   ", &["one".into(), "".into(), "two".into()]), "one\n\ntwo");
@@ -1731,6 +1600,7 @@ mod tests {
         assert!(message_copy_text("  ", &["\n".into()]).is_empty());
     }
 
+    #[test]
     fn clean_resend_strips_the_attachment_block() {
         let raw = "please review\n\n📎 Attachments:\n- notes.txt (12 B)";
         assert_eq!(clean_resend_text(raw), "please review");

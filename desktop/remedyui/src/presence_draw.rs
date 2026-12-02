@@ -354,18 +354,6 @@ fn bead_band(ui: &Ui, host: &El, x: f32, y: f32, n: i32, scale: f32, a: Color, b
     }
 }
 
-fn chevron_right(ui: &Ui, host: &El, x: f32, y: f32, scale: f32, color: Color) {
-    px(ui, host, x, y, 1.0, 1.0, scale, color);
-    px(ui, host, x + 1.0, y + 1.0, 1.0, 1.0, scale, color);
-    px(ui, host, x, y + 2.0, 1.0, 1.0, scale, color);
-}
-
-fn chevron_left(ui: &Ui, host: &El, x: f32, y: f32, scale: f32, color: Color) {
-    px(ui, host, x, y, 1.0, 1.0, scale, color);
-    px(ui, host, x - 1.0, y + 1.0, 1.0, 1.0, scale, color);
-    px(ui, host, x, y + 2.0, 1.0, 1.0, scale, color);
-}
-
 fn px(ui: &Ui, host: &El, x: f32, y: f32, w: f32, h: f32, scale: f32, color: Color) {
     let _ = host.clone().child(px_el(ui, x, y, w, h, scale, color));
 }

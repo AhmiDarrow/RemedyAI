@@ -459,6 +459,27 @@ pub fn closePipe(handle: u64, which: PipeWhich) Error!void {
     }
 }
 
+/// Ends the session without freeing it: stop the process, close the pseudo
+/// console (which ends its output, so a reader blocked in `read` returns EOF)
+/// and the input pipe. The output pipe and the session memory stay until
+/// `close`, so a reader still inside `read` never touches freed memory; the
+/// caller waits for its readers, then calls `close`.
+pub fn shutdown(handle: u64) Error!void {
+    const session = try sessionFrom(handle);
+    if (session.process) |process| {
+        _ = TerminateProcess(process, 1);
+        if (session.exit_code == null) session.exit_code = 1;
+    }
+    if (session.pc) |pc| {
+        if (loadApi()) |api| api.close(pc);
+        session.pc = null;
+    }
+    if (session.stdin_write) |h| {
+        _ = CloseHandle(h);
+        session.stdin_write = null;
+    }
+}
+
 pub fn close(handle: u64) Error!void {
     const session = try sessionFrom(handle);
     if (session.stdin_write) |h| {

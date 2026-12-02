@@ -21,7 +21,8 @@ var partnerToolPrefixes = []string{"children.", "routines.", "goals.", "owner.",
 func isPartnerTool(name string) bool {
 	n := toolNameDotted(strings.TrimSpace(name))
 	for _, p := range partnerToolPrefixes {
-		if strings.HasPrefix(n, p) {
+		// Both sides dotted: "local_model." is "local.model." here.
+		if strings.HasPrefix(n, toolNameDotted(p)) {
 			return true
 		}
 	}
@@ -524,6 +525,13 @@ func toolGoalsAdd(s *Server, in partnerToolInput) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Adding can also refresh an existing goal's words (a title match), so
+	// an outside caller marks whichever goal it wrote, before autopilot runs.
+	if !OriginIsOwner(in.CallerOrigin) {
+		if err := s.markGoalOutside(g.ID); err != nil {
+			return nil, err
+		}
+	}
 	out := map[string]any{"goal": g.toPublic()}
 	if in.Autopilot != nil && *in.Autopilot {
 		link, err := s.partnerSetAutopilot(g.ID, true, 0)
@@ -540,6 +548,11 @@ func toolGoalsUpdate(s *Server, in partnerToolInput) (any, error) {
 	g, ok := s.findLifeGoal(in.GoalID)
 	if !ok {
 		return nil, errors.New("no goal with that id — check goals.list")
+	}
+	if !OriginIsOwner(in.CallerOrigin) {
+		if err := s.markGoalOutside(g.ID); err != nil {
+			return nil, err
+		}
 	}
 	fields := map[string]any{}
 	if st := strings.TrimSpace(in.Status); st != "" {
@@ -664,16 +677,21 @@ func partnerApprovalSummary(name, preview string) string {
 	case "goals.update":
 		switch {
 		case in.Autopilot != nil && *in.Autopilot:
+			if step := strings.TrimSpace(in.NextAction); step != "" {
+				return "Remedy wants to keep working on one of your goals on her own, starting with" + quote(step, 140) + "."
+			}
 			return "Remedy wants to keep working on one of your goals on her own."
+		case strings.TrimSpace(in.NextAction) != "":
+			return "Remedy wants to set the next step of one of your goals to" + quote(in.NextAction, 140) + "."
 		case strings.TrimSpace(in.Status) != "":
 			return "Remedy wants to mark one of your goals as " + strings.TrimSpace(in.Status) + "."
 		}
 		return "Remedy wants to update one of your goals."
-	case "local_model.start":
+	case "local.model.start": // toolNameDotted form of local_model.start
 		return "Remedy wants to start the local model on this PC."
-	case "local_model.stop":
+	case "local.model.stop": // toolNameDotted form of local_model.stop
 		return "Remedy wants to stop the local model and free its memory."
-	case "local_model.use":
+	case "local.model.use": // toolNameDotted form of local_model.use
 		return "Remedy wants to switch the local model to" + quote(filepath.Base(in.Target), 80) + "."
 	case "projects.file":
 		if strings.TrimSpace(in.ProjectPath) == "" {

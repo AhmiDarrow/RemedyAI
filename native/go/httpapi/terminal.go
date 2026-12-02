@@ -252,37 +252,63 @@ type conptyProc struct {
 	handle     uint64
 	returnCode *int
 	mu         sync.Mutex
-	// closed stops new calls; users counts write/resize/poll calls in flight,
-	// and Kill waits for them before the core frees the session the handle
-	// points at (a resize during a close used to touch freed memory).
-	closed bool
-	users  sync.WaitGroup
+	// Kill closes in three steps so nothing touches the session after it is
+	// freed and nothing waits on a read that cannot end:
+	//  1. closing stops new short calls (write, resize, poll); Kill waits for
+	//     the ones in flight, so none races the shutdown.
+	//  2. The core shuts the console down while the reader keeps draining it
+	//     (before Windows 11 24H2, ClosePseudoConsole waits until its last
+	//     output has been read). The shutdown ends the read with EOF.
+	//  3. freeing stops new reads; Kill waits for the last one, then frees.
+	closing bool
+	freeing bool
+	calls   sync.WaitGroup // short calls in flight
+	reads   sync.WaitGroup // the blocking read in flight
 }
 
-// use returns the live handle for a short call, or false once the terminal is
-// closing. The caller must call p.users.Done when its call returns.
-func (p *conptyProc) use() (uint64, bool) {
+// useCall returns the live handle for a short call, or false once the terminal
+// is closing. The caller must call p.calls.Done when its call returns.
+func (p *conptyProc) useCall() (uint64, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.closed || p.handle == 0 {
+	if p.closing || p.handle == 0 {
 		return 0, false
 	}
-	p.users.Add(1)
+	p.calls.Add(1)
+	return p.handle, true
+}
+
+// useRead is useCall for the blocking read, which keeps going while the
+// console shuts down and stops only once the session is about to be freed.
+func (p *conptyProc) useRead() (uint64, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.freeing || p.handle == 0 {
+		return 0, false
+	}
+	p.reads.Add(1)
 	return p.handle, true
 }
 
 func (p *conptyProc) Write(data []byte) error {
-	h, ok := p.use()
+	h, ok := p.useCall()
 	if !ok {
 		return errors.New("terminal has exited")
 	}
-	defer p.users.Done()
+	defer p.calls.Done()
 	_, err := core.ConptyWrite(h, data)
 	return err
 }
 
+// ReadSync blocks until output arrives, or returns EOF once the console has
+// been shut down.
 func (p *conptyProc) ReadSync(n int) ([]byte, error) {
-	return core.ConptyRead(p.handle, n)
+	h, ok := p.useRead()
+	if !ok {
+		return nil, io.EOF
+	}
+	defer p.reads.Done()
+	return core.ConptyRead(h, n)
 }
 
 func (p *conptyProc) Poll() *int {
@@ -293,14 +319,14 @@ func (p *conptyProc) Poll() *int {
 		return rc
 	}
 	p.mu.Unlock()
-	h, ok := p.use()
+	h, ok := p.useCall()
 	if !ok {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return p.returnCode
 	}
 	code, err := core.ConptyPoll(h)
-	p.users.Done()
+	p.calls.Done()
 	if err != nil || code == nil {
 		return nil
 	}
@@ -315,21 +341,34 @@ func (p *conptyProc) Poll() *int {
 
 func (p *conptyProc) Kill() {
 	p.mu.Lock()
-	if p.closed || p.handle == 0 {
+	if p.closing || p.handle == 0 {
 		p.mu.Unlock()
 		return
 	}
-	p.closed = true
+	p.closing = true
 	h := p.handle
 	if p.returnCode == nil {
 		c := 1
 		p.returnCode = &c
 	}
 	p.mu.Unlock()
-	_ = core.ConptyKill(h)
-	_ = core.ConptyClosePipe(h, core.ConptyPipeStdin)
-	_ = core.ConptyClosePipe(h, core.ConptyPipeStdout)
-	p.users.Wait() // no write/resize/poll is still inside the core
+	p.calls.Wait()
+	if err := core.ConptyShutdown(h); err != nil {
+		// A core older than this runtime cannot end a blocked read without
+		// freeing the memory that read is using. Stop the shell and keep the
+		// session allocated rather than free it under the reader.
+		// shortcut: leaks one console session per close on a mismatched core; the core and runtime ship together, so this only happens on a broken install.
+		_ = core.ConptyKill(h)
+		_ = core.ConptyClosePipe(h, core.ConptyPipeStdin)
+		p.mu.Lock()
+		p.freeing, p.handle = true, 0
+		p.mu.Unlock()
+		return
+	}
+	p.mu.Lock()
+	p.freeing = true
+	p.mu.Unlock()
+	p.reads.Wait()
 	_ = core.ConptyClose(h)
 	p.mu.Lock()
 	p.handle = 0
@@ -337,11 +376,11 @@ func (p *conptyProc) Kill() {
 }
 
 func (p *conptyProc) Resize(cols, rows int) error {
-	h, ok := p.use()
+	h, ok := p.useCall()
 	if !ok {
 		return errors.New("terminal has exited")
 	}
-	defer p.users.Done()
+	defer p.calls.Done()
 	return core.ConptyResize(h, uint16(clampTermSide(cols, 20)), uint16(clampTermSide(rows, 5)))
 }
 
@@ -358,13 +397,10 @@ func terminalMax(cfg ConfigMap) int {
 }
 
 func (s *terminalSession) pump() {
+	// Read until EOF even after close: Kill ends the read, and a reader that
+	// stops early can leave the pseudo console unable to flush while it closes.
+	// push drops the output once the session is closed.
 	for {
-		s.mu.Lock()
-		closed := s.closed
-		s.mu.Unlock()
-		if closed {
-			break
-		}
 		data, err := s.proc.ReadSync(readChunk)
 		if err != nil || len(data) == 0 {
 			break

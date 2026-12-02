@@ -31,14 +31,6 @@ pub fn is_theme_id(id: &str) -> bool {
     )
 }
 
-/// True when `config.toml` has not already recorded an appearance theme.
-pub fn should_import(config_toml: &str) -> bool {
-    match crate::settings::logic::table_string(config_toml, "appearance", "theme") {
-        Some(v) => v.trim().is_empty(),
-        None => true,
-    }
-}
-
 /// The saved theme from a decoded localStorage, if it is a known id.
 pub fn theme_from_storage(saved: &LocalStorage) -> Option<String> {
     let id = saved.get(STORAGE_KEY)?.trim();
@@ -145,12 +137,4 @@ mod tests {
         assert!(filing_from_json("[1,2]").is_empty());
     }
 
-    #[test]
-    fn import_only_when_config_has_no_theme() {
-        assert!(should_import(""));
-        assert!(should_import("[appearance]\ndensity = \"cozy\"\n"));
-        assert!(should_import("[appearance]\ntheme = \"\"\n"));
-        assert!(!should_import("[appearance]\ntheme = \"forest\"\n"));
-        assert!(!should_import("[appearance]\ntheme = \"light\"\n"));
-    }
 }

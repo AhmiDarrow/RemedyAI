@@ -5,12 +5,11 @@
 use super::api;
 use super::files::flash_status;
 use super::hostcmd;
-use super::nav;
 use super::paths::encode_query;
 use crate::runtime::{self, Client};
 use remedy_ui::a11y::{Action, Role, Semantics};
 use remedy_ui::input::Key;
-use remedy_ui::layout::{Align, Length};
+use remedy_ui::layout::Length;
 use remedy_ui::net::Request;
 use remedy_ui::reactive::Signal;
 use remedy_ui::style::StylePatch;
@@ -340,17 +339,6 @@ pub fn body(ui: &Ui, model: &ScratchModel) -> El {
         m.text.set(String::new());
         m.load(sid);
     });
-
-    let m = model.clone();
-    let guard = nav::on_scratch_reload(move || {
-        if m.timer.get() != 0 {
-            return;
-        }
-        let revision = m.revision.get();
-        m.load(m.session_id.get());
-        let _ = revision;
-    });
-    let _ = root.clone().on_removed(move || drop(guard));
 
     let m = model.clone();
     let _ = root.clone().on_key_capture(move |e| {

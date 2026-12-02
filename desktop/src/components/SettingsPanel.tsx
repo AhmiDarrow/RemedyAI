@@ -195,6 +195,7 @@ export function SettingsPanel({
     'conservative' | 'balanced' | 'autonomous'
   >('balanced')
   const [harnessMode, setHarnessMode] = useState('auto')
+  const [toolSurface, setToolSurface] = useState('code')
   const [harnessMinPct, setHarnessMinPct] = useState(0.75)
   const [harnessMaxPct, setHarnessMaxPct] = useState(0.92)
   const [thinkingLevel, setThinkingLevel] = useState<'off' | 'low' | 'medium' | 'high'>('high')
@@ -464,6 +465,7 @@ export function SettingsPanel({
         setPrivacyShield(null)
       }
       setHarnessMode(s.harness_mode || 'auto')
+      setToolSurface(s.tool_surface === 'direct' ? 'direct' : 'code')
       {
         const mn = Number(s.harness_min_context_pct)
         setHarnessMinPct(Number.isFinite(mn) ? Math.min(0.95, Math.max(0.05, mn)) : 0.75)
@@ -776,6 +778,7 @@ export function SettingsPanel({
       // Title-bar ✕ always hides to tray (product rule).
       close_to_tray: true,
       harness_mode: harnessMode,
+      tool_surface: toolSurface,
       harness_min_context_pct: harnessMinPct,
       harness_max_context_pct: Math.max(harnessMaxPct, harnessMinPct + 0.01),
       thinking_level: thinkingLevel,
@@ -1374,6 +1377,8 @@ export function SettingsPanel({
               setTrustProfile={setTrustProfile}
               harnessMode={harnessMode}
               setHarnessMode={setHarnessMode}
+              toolSurface={toolSurface}
+              setToolSurface={setToolSurface}
               harnessMinPct={harnessMinPct}
               setHarnessMinPct={setHarnessMinPct}
               harnessMaxPct={harnessMaxPct}

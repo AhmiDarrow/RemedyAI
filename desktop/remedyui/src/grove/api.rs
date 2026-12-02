@@ -4,7 +4,7 @@
 //! with `origin_channel: "grove"` so the Studio list (which already drops that
 //! channel) never shows them.
 
-use remedy_ui::net::{Http, Request};
+use remedy_ui::net::Request;
 use remedy_ui::reactive::Cancel;
 use serde_json::{Map, Value};
 
@@ -270,17 +270,6 @@ pub struct Attachment {
     pub is_text: bool,
 }
 
-/// One build-checklist row.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Todo {
-    /// Id.
-    pub id: String,
-    /// Words.
-    pub content: String,
-    /// `pending`, `in_progress`, `completed`, or `cancelled`.
-    pub status: String,
-}
-
 /// The life-task card Grove docks above the board.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct LifeTask {
@@ -302,14 +291,6 @@ pub struct LifeTask {
     pub choices: Vec<String>,
     /// Approval id, if this card is also a checkpoint.
     pub approval_id: String,
-}
-
-/// The runtime HTTP client. Grove stays on the same bearer and base.
-///
-/// [`Http`] cloning shares the cookie jar, so this is the same client Studio
-/// and Settings use.
-pub(crate) fn http(client: &Client) -> Http {
-    client.http()
 }
 
 fn send(client: &Client, req: Request) -> Result<Value, String> {

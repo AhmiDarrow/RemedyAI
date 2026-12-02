@@ -75,6 +75,7 @@ import { useTheme } from './hooks/useTheme'
 import { loadUiMode, saveUiMode, type UiMode } from './utils/uiMode'
 import { loadSurface, saveSurface, type AppSurface } from './utils/surface'
 import { GroveApp } from './grove/GroveApp'
+import { APPROVALS_CHANGED_EVENT } from './api/partner'
 import './grove/grove.css'
 import { takeAppCommand } from './api/appControl'
 import { browserStackSet } from './utils/browserStack'
@@ -850,6 +851,11 @@ export default function App() {
         onEvent: (ev) => {
           if (ev.type === 'projects_updated') {
             void import('./sidebar/layoutSync').then(({ pullLayout }) => pullLayout())
+            return
+          }
+          if (ev.type === 'approvals_changed') {
+            // Grove's banner refreshes now instead of on its next board poll.
+            window.dispatchEvent(new Event(APPROVALS_CHANGED_EVENT))
             return
           }
           if (ev.type === 'settings_updated') {

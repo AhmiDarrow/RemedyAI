@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/cognition"
@@ -10,7 +11,7 @@ import (
 
 func TestAdvertiseToolSurfaceReachesBothAdapters(t *testing.T) {
 	r := NewCognitionTurnRunner(&cognition.ScriptedModel{})
-	want := len(r.ModelVisibleToolIDs())
+	want := len(r.shapeToolSurface(nil, r.registryToolSurface(false)))
 	if want == 0 {
 		t.Fatalf("registry advertises no model-visible tools")
 	}
@@ -32,7 +33,7 @@ func TestAdvertiseToolSurfaceReachesBothAdapters(t *testing.T) {
 }
 
 func TestAdvertiseToolSurfaceKeepsCloudWindowOnCodingPack(t *testing.T) {
-	r := NewCognitionTurnRunner(&cognition.ScriptedModel{})
+	r := directSurfaceRunner(t)
 	cloud := &providers.OpenAICompat{BaseURL: "https://api.example.com/v1", Model: "x"}
 	r.advertiseToolSurface(cloud, false)
 	full := len(cloud.Tools)
@@ -121,4 +122,17 @@ func TestNonCompatToolNamesSurviveTheResolvingModel(t *testing.T) {
 	if call == nil || call.Name != "workspace.read" || call.Advertised != "workspace_read" {
 		t.Fatalf("tool identity mangled: %+v", call)
 	}
+}
+
+// directSurfaceRunner is a runner whose owner chose one tool per action
+// (tool_surface = "direct"), the surface the coding pack narrows.
+func directSurfaceRunner(t *testing.T) *CognitionTurnRunner {
+	t.Helper()
+	home := t.TempDir()
+	if err := os.WriteFile(DefaultConfigPath(home), []byte("tool_surface = \"direct\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := NewCognitionTurnRunner(&cognition.ScriptedModel{})
+	r.HomeDir = home
+	return r
 }

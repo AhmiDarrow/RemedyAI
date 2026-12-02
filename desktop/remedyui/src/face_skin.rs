@@ -3,8 +3,7 @@
 //! A theme pack picks a skin by id (`[layout.presence] skin`). Each skin is a
 //! TOML file that names its colors, geometry, mood poses, motion, and growth
 //! stages. Bundled skins live in `theme/faces/`. A file at
-//! `$REMEDY_HOME/theme/faces/{id}.toml` overrides the bundled one. RemedyLua
-//! can later register a skin with [`register`]. A bad or partial file never
+//! `$REMEDY_HOME/theme/faces/{id}.toml` overrides the bundled one. A bad or partial file never
 //! takes down the shell — we fall back to the bundled Square.
 
 use std::collections::BTreeMap;
@@ -30,7 +29,6 @@ static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
 
 struct Registry {
     bundled: BTreeMap<String, FaceSkin>,
-    extra: BTreeMap<String, FaceSkin>,
 }
 
 fn registry() -> &'static Mutex<Registry> {
@@ -46,10 +44,7 @@ fn registry() -> &'static Mutex<Registry> {
                 }
             }
         }
-        Mutex::new(Registry {
-            bundled,
-            extra: BTreeMap::new(),
-        })
+        Mutex::new(Registry { bundled })
     })
 }
 
@@ -58,15 +53,7 @@ pub fn parse(src: &str) -> Result<FaceSkin, String> {
     toml::from_str::<FaceSkin>(src).map_err(|e| e.to_string())
 }
 
-/// Register (or replace) a skin at runtime. Safe to call from an extension.
-pub fn register(skin: FaceSkin) {
-    let id = skin.id.clone();
-    if let Ok(mut reg) = registry().lock() {
-        reg.extra.insert(id, skin);
-    }
-}
-
-/// Load a skin by id. User files win, then registered, then bundled, then Square.
+/// Load a skin by id. User files win, then bundled, then Square.
 pub fn load(id: &str) -> FaceSkin {
     let user = user_path(id);
     if user.exists() {
@@ -83,9 +70,6 @@ pub fn load(id: &str) -> FaceSkin {
         }
     }
     if let Ok(reg) = registry().lock() {
-        if let Some(s) = reg.extra.get(id) {
-            return s.clone();
-        }
         if let Some(s) = reg.bundled.get(id) {
             return s.clone();
         }
@@ -106,25 +90,13 @@ fn user_path(id: &str) -> PathBuf {
 fn fallback_square() -> FaceSkin {
     parse(include_str!("../theme/faces/square.toml")).unwrap_or_else(|_| FaceSkin {
         id: "square".into(),
-        name: "Square".into(),
-        blurb: "A living square face.".into(),
         ..FaceSkin::default()
     })
-}
-
-fn default_grid() -> u32 {
-    24
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct FaceSkin {
     pub id: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub blurb: String,
-    #[serde(default = "default_grid")]
-    pub grid: u32,
     /// `"legacy"` draws with the older packed painters (bundled optional skins).
     /// Anything else is drawn from this file's parts.
     #[serde(default)]
@@ -183,13 +155,7 @@ pub struct MoodPose {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct GrowthStage {
     #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub label: String,
-    #[serde(default)]
     pub stage: u8,
-    #[serde(default)]
-    pub when: String,
     #[serde(default)]
     pub parts: Vec<Part>,
 }
@@ -252,14 +218,13 @@ pub struct Rect {
 
 /// A resolved pose: base parts, with same-named mood parts replacing them,
 /// plus every growth layer up to the current stage.
-pub struct Resolved<'a> {
-    pub skin: &'a FaceSkin,
+pub struct Resolved {
     pub pose: MoodPose,
     pub parts: Vec<Part>,
 }
 
 impl FaceSkin {
-    pub fn resolve(&self, mood: &str, stage: u8) -> Resolved<'_> {
+    pub fn resolve(&self, mood: &str, stage: u8) -> Resolved {
         let key = resolve_mood_key(self, mood);
         let pose = self.moods.get(&key).cloned().unwrap_or_default();
         let mut parts: Vec<Part> = self.parts.clone();
@@ -277,7 +242,6 @@ impl FaceSkin {
             upsert(&mut parts, p.clone());
         }
         Resolved {
-            skin: self,
             pose,
             parts,
         }
@@ -393,27 +357,6 @@ pub fn seed() -> Option<u64> {
     let path = crate::grove::remedy_home().join("face.seed");
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
-/// Growth stage 0..=3 from existing Studio / Grove facts.
-///
-/// - New: default
-/// - Familiar: at least 8 messages, or 3 sessions, or 1 planted goal
-/// - Companion: at least 40 messages, or 12 sessions, or 21 days
-/// - Seasoned: 200 messages and 60 days, or 40 sessions, or 180 days
-pub fn stage_from(facts: Facts) -> u8 {
-    if (facts.messages >= 200 && facts.days >= 60)
-        || facts.sessions >= 40
-        || facts.days >= 180
-    {
-        return 3;
-    }
-    if facts.messages >= 40 || facts.sessions >= 12 || facts.days >= 21 {
-        return 2;
-    }
-    if facts.messages >= 8 || facts.sessions >= 3 || facts.goals >= 1 {
-        return 1;
-    }
-    0
-}
 
 fn days_since(stamp: Option<&str>) -> Option<u32> {
     let raw = stamp?;
@@ -491,7 +434,6 @@ mod tests {
     fn square_skin_parses_and_has_every_mood() {
         let skin = parse(include_str!("../theme/faces/square.toml")).expect("square");
         assert_eq!(skin.id, "square");
-        assert_eq!(skin.grid, 24);
         for mood in [
             "idle",
             "listening",
@@ -534,45 +476,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn growth_thresholds() {
-        assert_eq!(stage_from(Facts::default()), 0);
-        assert_eq!(
-            stage_from(Facts {
-                messages: 8,
-                ..Facts::default()
-            }),
-            1
-        );
-        assert_eq!(
-            stage_from(Facts {
-                sessions: 3,
-                ..Facts::default()
-            }),
-            1
-        );
-        assert_eq!(
-            stage_from(Facts {
-                messages: 40,
-                ..Facts::default()
-            }),
-            2
-        );
-        assert_eq!(
-            stage_from(Facts {
-                messages: 200,
-                days: 60,
-                ..Facts::default()
-            }),
-            3
-        );
-        assert_eq!(
-            stage_from(Facts {
-                messages: 200,
-                days: 10,
-                ..Facts::default()
-            }),
-            2
-        );
-    }
 }

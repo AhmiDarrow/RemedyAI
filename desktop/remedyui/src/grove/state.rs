@@ -1783,13 +1783,15 @@ impl Grove {
     fn launch(&self, job: SendJob) {
         let Some(client) = self.client.get() else {
             self.attach_error
-                .set("The mind is not connected.".into());
+                .set("The mind is not connected, so nothing was sent. Your message is back in the box.".into());
             self.streaming.set(false);
+            self.give_back(&job.text, job.attachments.clone());
             self.release_busy();
             return;
         };
         let Ok(wake) = waker() else {
             self.streaming.set(false);
+            self.give_back(&job.text, job.attachments.clone());
             self.release_busy();
             return;
         };

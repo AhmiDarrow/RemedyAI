@@ -129,41 +129,6 @@ pub fn rewrite_oauth_navigation(raw: &str) -> Option<String> {
     None
 }
 
-/// Path and query heuristics for an auth hop. No product host list.
-pub fn looks_like_auth_url_str(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    if lower.contains("ux_mode=")
-        || lower.contains("response_type=")
-        || lower.contains("client_id=")
-        || lower.contains("redirect_uri=")
-    {
-        return true;
-    }
-    for token in [
-        "/oauth",
-        "/oauth2",
-        "/oidc",
-        "/saml",
-        "/sso/",
-        "/authorize",
-        "/signin",
-        "/sign-in",
-        "/sign_in",
-        "/login",
-        "/log-in",
-        "/log_in",
-        "/auth/",
-        "/session",
-        "/connect/",
-        "/gsi/",
-    ] {
-        if lower.contains(token) {
-            return true;
-        }
-    }
-    false
-}
-
 /// Identity-provider document. Filter lists must not cancel these hops.
 pub fn is_identity_provider_url(url: &str) -> bool {
     let Ok(parsed) = Url::parse(url) else {
@@ -229,20 +194,6 @@ pub fn is_identity_provider_url(url: &str) -> bool {
 
 pub fn is_gsi_transformer_url(url: &str) -> bool {
     url.to_ascii_lowercase().contains("/gsi/transform")
-}
-
-/// A new window the Tauri host would allow. RemedyUI never opens one; the
-/// same-window script and this predicate decide when to follow the URL here.
-pub fn should_allow_oauth_popup(url: &str) -> bool {
-    let s = url.trim();
-    let lower = s.to_ascii_lowercase();
-    if s.is_empty() || lower == "about:blank" || lower.starts_with("about:blank") || lower.starts_with("about:") {
-        return true;
-    }
-    if lower.contains("/gsi/") {
-        return true;
-    }
-    is_identity_provider_url(s) || looks_like_auth_url_str(s)
 }
 
 pub fn should_remember_oauth_return(prev: &str, next: &str) -> bool {
@@ -327,15 +278,6 @@ mod tests {
     }
 
     #[test]
-    fn native_popup_allowed_for_gis_and_blank() {
-        assert!(should_allow_oauth_popup("about:blank"));
-        assert!(should_allow_oauth_popup(""));
-        assert!(should_allow_oauth_popup("https://accounts.google.com/gsi/select?client_id=x"));
-        assert!(should_allow_oauth_popup("https://accounts.google.com/gsi/transform"));
-        assert!(!should_allow_oauth_popup("https://example.com/shop"));
-    }
-
-    #[test]
     fn remembers_site_when_entering_idp() {
         assert!(should_remember_oauth_return(
             "https://github.com/login",
@@ -368,12 +310,6 @@ mod tests {
     }
 
     #[test]
-    fn gsi_path_looks_like_auth() {
-        assert!(looks_like_auth_url_str("https://accounts.google.com/gsi/transform"));
-        assert!(is_identity_provider_url("https://login.example.com/start"));
-    }
-
-    #[test]
     fn same_host_redirect_settles_a_navigate() {
         assert!(navigate_load_matches(
             "https://www.walmart.com/search?q=milk",
@@ -385,5 +321,10 @@ mod tests {
             "https://www.walmart.com/search?q=milk",
             "https://www.walmart.com/"
         ));
+    }
+
+    #[test]
+    fn identity_provider_hosts_are_recognised() {
+        assert!(is_identity_provider_url("https://login.example.com/start"));
     }
 }

@@ -493,23 +493,6 @@ fn offer_slot(ui: &Ui, offer: Option<crate::setup::Offer>) -> El {
     }
 }
 
-fn brand(ui: &Ui, grove: Grove) -> El {
-    let unit = ui.theme().spacing.unit;
-    // Do not shrink the name at ordinary window widths; ellipsize only when
-    // the bar itself is narrower than the word plus the monogram.
-    let name = w::text(ui, "")
-        .variant("strong")
-        .nowrap()
-        .text(move || grove.partner())
-        .layout(|l| l.shrink = 0.0);
-    w::row(ui)
-        .align(Align::Center)
-        .gap(unit)
-        .layout(|l| l.shrink = 0.0)
-        .child(crate::logo::mark(ui, 18.0))
-        .child(name)
-}
-
 fn home_tabs(ui: &Ui, grove: Grove) -> El {
     let unit = ui.theme().spacing.unit;
     if grove.phone {
@@ -607,21 +590,6 @@ fn place_tab(
                 .weight(if selected { 600.0 } else { 500.0 }),
         );
     })
-}
-
-fn chip_style(colors: &remedy_ui::style::ColorRoles, on: bool) -> StylePatch {
-    if on {
-        StylePatch::new()
-            .foreground(colors.accent)
-            .background(colors.accent.mix_oklab(colors.card, 0.88))
-            .border(colors.accent)
-            .border_width(1.0)
-    } else {
-        StylePatch::new()
-            .foreground(colors.text)
-            .border(colors.line.unwrap_or(colors.muted))
-            .border_width(1.0)
-    }
 }
 
 
@@ -835,20 +803,6 @@ fn space_kicker(ui: &Ui) -> El {
                 start: unit * 3.0,
             };
         })
-}
-
-fn intro_line(grove: &Grove) -> String {
-    let n = grove.goals.get().len();
-    if n == 0 {
-        return "Bring a goal, a question, or something you’d like a hand with.".into();
-    }
-    let word = if n == 1 { "goal" } else { "goals" };
-    let needs = grove.ordered_decisions().len();
-    if needs > 0 {
-        format!("{n} {word} in progress · {needs} waiting for you")
-    } else {
-        format!("{n} {word} in progress")
-    }
 }
 
 fn away(ui: &Ui, grove: Grove) -> El {

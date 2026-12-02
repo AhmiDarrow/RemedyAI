@@ -154,6 +154,7 @@ pub struct Settings {
     pub sleev_allow_remote: Signal<bool>,
 
     pub harness_mode: Signal<String>,
+    pub tool_surface: Signal<String>,
     pub harness_min: Signal<f64>,
     pub harness_max: Signal<f64>,
 
@@ -305,6 +306,7 @@ impl Settings {
             sleev_url: Signal::new(String::new()),
             sleev_allow_remote: Signal::new(false),
             harness_mode: Signal::new("auto".into()),
+            tool_surface: Signal::new("code".into()),
             harness_min: Signal::new(0.75),
             harness_max: Signal::new(0.92),
             allow_skills: Signal::new(true),
@@ -544,6 +546,7 @@ impl Settings {
         self.launch_at_login.set(jbool(v, "launch_at_login", false));
         self.start_in_tray.set(jbool(v, "start_in_tray", false));
         self.harness_mode.set(jstr(v, "harness_mode", "auto"));
+        self.tool_surface.set(jstr(v, "tool_surface", "code"));
         self.harness_min.set(jnum(v, "harness_min_context_pct", 0.75));
         self.harness_max.set(jnum(v, "harness_max_context_pct", 0.92));
         self.thinking_level.set(jstr(v, "thinking_level", "medium"));
@@ -898,6 +901,7 @@ impl Settings {
         d.launch_at_login = self.launch_at_login.get();
         d.start_in_tray = self.start_in_tray.get();
         d.harness_mode = self.harness_mode.get();
+        d.tool_surface = self.tool_surface.get();
         d.harness_min = self.harness_min.get();
         d.harness_max = self.harness_max.get();
         d.thinking_level = self.thinking_level.get();

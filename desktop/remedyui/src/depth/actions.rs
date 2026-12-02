@@ -285,6 +285,17 @@ fn begin_turn_with(
     if sid.is_empty() {
         return;
     }
+    // Not connected: nothing was sent, so nothing is shown as sent. The text
+    // and files go back to the box, ready for when she is.
+    if studio.local_only || studio.runtime().is_none() {
+        studio.depth.attachments.set(Vec::new());
+        give_back_for(studio, sid, &text, attachments);
+        studio
+            .depth
+            .notice
+            .set("The mind is not connected, so nothing was sent. Your message is back in the box.".into());
+        return;
+    }
     if !text.is_empty() {
         studio.depth.remember_prompt(&text);
     }
@@ -304,13 +315,6 @@ fn begin_turn_with(
         retitle(studio, sid, &text);
     }
     studio.depth.attachments.set(Vec::new());
-    if studio.local_only || studio.runtime().is_none() {
-        push_system(
-            studio,
-            "The mind is not connected. Start this chat once it is.",
-        );
-        return;
-    }
     studio.clear_live();
     studio.streaming.set(true);
     studio.depth.missing_retried.set(false);
@@ -323,7 +327,9 @@ fn begin_turn_with(
         job.outgoing_files = !files.is_empty();
         job.held = files.clone();
     });
-    let client = studio.runtime().unwrap();
+    let Some(client) = studio.runtime() else {
+        return;
+    };
     if attachments.is_empty() {
         stream(studio, &client, sid, &text, Vec::new());
         return;
@@ -464,11 +470,12 @@ fn run_slash(studio: &Studio, text: &str) {
         return;
     }
     let Some(client) = studio.runtime() else {
-        push_user(studio, &ensure_session(studio).unwrap_or_default(), text);
-        push_system(
-            studio,
-            "The mind is not connected. Start this chat once it is.",
-        );
+        // Nothing was sent: the command goes back to the box, not into the chat.
+        give_back_to_composer(studio, text, Vec::new());
+        studio
+            .depth
+            .notice
+            .set("The mind is not connected, so the command was not run. It is back in the box.".into());
         return;
     };
     let sid = ensure_session(studio).unwrap_or_default();
@@ -1149,7 +1156,6 @@ pub fn boot(studio: &Studio) {
     if let Some(id) = studio.active.get() {
         reattach(studio, &id);
     }
-    start_poll(studio);
     start_session_events(studio);
     start_coordination(studio);
     start_tick(studio);
@@ -1398,10 +1404,6 @@ pub fn show_plan(card: &PlanCard, mode: WorkMode) -> bool {
     mode == WorkMode::Plan || matches!(status.as_str(), "draft" | "ready" | "proposed" | "")
 }
 
-fn start_poll(studio: &Studio) {
-    start_poll_every(studio, Duration::from_secs(4));
-}
-
 /// Coordination presence. `studio.active` is a UI-thread signal, so the
 /// worker must not read it (or any other signal) itself. Capture the UI
 /// Waker here and post each poll onto that thread, matching approvals.
@@ -1514,6 +1516,12 @@ fn session_events_loop(studio: Studio, client: Client, wake: remedy_ui::reactive
             move |kind, data| {
                 if kind == "hello" {
                     flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                    // Changes made while the stream was down sent no event.
+                    let studio = studio_ev.clone();
+                    let _ = wake_ev.post(move || {
+                        poll_approvals(&studio);
+                        crate::presence::reload_seed();
+                    });
                     return;
                 }
                 let studio = studio_ev.clone();
@@ -1536,6 +1544,14 @@ fn session_events_loop(studio: Studio, client: Client, wake: remedy_ui::reactive
 }
 
 fn on_session_sync_event(studio: &Studio, kind: &str, data: &str) {
+    if kind == "approvals_changed" {
+        poll_approvals(studio);
+        return;
+    }
+    if kind == "face_changed" {
+        crate::presence::reload_seed();
+        return;
+    }
     if kind == "mood" {
         // The runtime says her mood changed: every face follows at once.
         if let Ok(v) = serde_json::from_str::<Value>(data) {
@@ -1704,40 +1720,10 @@ fn pending_sync_reload() -> std::sync::MutexGuard<'static, PendingSync> {
 }
 
 
-/// Approvals polling. `waker()` is bound to this thread's runtime, so it
-/// must be captured on the UI thread and moved into the worker. The 1.0.0
-/// build called `studio.runtime()` on `remedy-approvals` itself, which
-/// panics (`the signal belongs to another thread's runtime`) about four
-/// seconds after launch.
-fn start_poll_every(studio: &Studio, every: Duration) {
-    if studio
-        .depth
-        .poll_flag()
-        .swap(true, std::sync::atomic::Ordering::Relaxed)
-    {
-        return;
-    }
-    let Ok(wake) = waker() else {
-        studio
-            .depth
-            .poll_flag()
-            .store(false, std::sync::atomic::Ordering::Relaxed);
-        return;
-    };
-    let studio = studio.clone();
-    let _ = std::thread::Builder::new()
-        .name("remedy-approvals".into())
-        .spawn(move || {
-            loop {
-                std::thread::sleep(every);
-                let studio = studio.clone();
-                if wake.post(move || poll_approvals(&studio)).is_err() {
-                    break; // the window is gone
-                }
-            }
-        });
-}
-
+/// Fetch the approval queue. The runtime pushes `approvals_changed` on the
+/// sessions stream for every change, so this runs on that event and on each
+/// (re)connect, never on a timer. Runs on the UI thread: `studio.runtime()`
+/// and `waker()` belong to it.
 fn poll_approvals(studio: &Studio) {
     let Some(client) = studio.runtime() else {
         return;
@@ -3848,9 +3834,8 @@ mod tests {
     }
 
     #[test]
-    fn approvals_poll_reads_the_client_on_the_ui_thread() {
-        // The live app starts this poller after the sidecar is up. Reading
-        // `studio.runtime()` on the worker used to abort the process.
+    fn approvals_event_reads_the_client_on_the_ui_thread() {
+        // Reading `studio.runtime()` off the UI thread used to abort the process.
         unsafe { std::env::set_var("REMEDY_DESKTOP_NO_SPAWN", "1") };
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock");
         let addr = listener.local_addr().expect("addr");
@@ -3895,9 +3880,9 @@ mod tests {
                 ui.root().child(shell(ui, studio.clone()));
             }
         });
-        // The poller thread can only obtain a Waker after the window is up.
+        // The fetch can only obtain a Waker after the window is up.
         app.frames(2);
-        start_poll_every(&studio, Duration::from_millis(10));
+        on_session_sync_event(&studio, "approvals_changed", "{}");
         let start = Instant::now();
         let mut saw = false;
         while start.elapsed() < Duration::from_secs(3) {
@@ -3910,7 +3895,7 @@ mod tests {
         }
         assert!(
             saw,
-            "the approvals poller must post the list onto the UI thread without panicking"
+            "an approvals_changed event must fetch the list and post it onto the UI thread"
         );
     }
 

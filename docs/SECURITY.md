@@ -103,6 +103,18 @@ Hooks are commands you write that run before or after Remedy's tool calls, with 
 
 Only you set them. Remedy's settings tools cannot change `hooks`, and the phone cannot either. Her file tools are confined to the project folder in the default scope, so writing `~/.remedy/config.toml` takes the access you would have to grant for any other lasting change (full scope, or a shell command you approve). Read a hook before you add it, as you would a script.
 
+### How tools are offered: `tool_surface`
+
+`code` (the default) lets Remedy run short JavaScript scripts through her `run` tool; `direct` offers one tool per action. A script runs inside the runtime in an interpreter with no file, network or process access of its own: it can only call Remedy's tools, and every call goes through the same approval mode, safeguards, hooks and project jail as a direct call. Declining a call stops the script; Stop ends it at once.
+
+A script cannot edit files, run shell commands, start background jobs or hand work off: those stay direct tool calls, so every change is a step you can see on its own. Scripts may read, list and search files.
+
+Limits:
+- **Your own chats:** a script has no time limit, so a script that loops without calling a tool runs until you press Stop.
+- **Turns from outside your own chat** (a messenger contact, another agent, a hive helper): these already stop after a set number of steps. Calls made inside scripts count toward that limit, and one script may run for at most 10 minutes, since nobody is there to press Stop.
+- **Memory:** a script shares the runtime's memory. The runtime stops a script if this PC runs nearly out of memory (under 5% free) while the script is the one growing.
+- **What's recorded:** calls a script makes appear in the chat and the turn log, but the conversation keeps only the script and its result.
+
 ## Protections with no off switch
 
 - **Remedy's own secrets** (`.remedy/auth`): file tools never open them and searches never walk into them, including when your project folder is your home folder, in full access scope, and through Windows short names and alternate spellings.
@@ -124,7 +136,7 @@ We would rather you read these here than find them out.
 
 ## Encrypted database backups
 
-Run `remedy memory backup` for a passphrase-protected snapshot of saved chats and memory. It uses SQLite's online backup API and writes encrypted output without a plaintext staging file. The snapshot size limit is 256 MiB. Attachments and other profile files live separately.
+Run `remedy memory backup` for a passphrase-protected snapshot of saved chats and memory. It uses SQLite's online backup API and writes encrypted output without a plaintext staging file. The snapshot is held in memory while it is encrypted, so it may use up to half of the memory this PC has free; a larger database asks you to free some memory first. Restoring streams straight to the new file and has no size limit. Attachments and other profile files live separately.
 
 Run `remedy memory recover <backup.db.age> <new.db>` to recover to a new plaintext SQLite file. Recovery authenticates the backup, checks SQLite integrity in a private staging file, and publishes the verified copy atomically. Choose a fresh filename with no existing database or SQLite sidecars. Keep the passphrase separately from the backup. For existing scripts that explicitly need the legacy format, `remedy memory backup --plaintext` writes an unencrypted snapshot.
 

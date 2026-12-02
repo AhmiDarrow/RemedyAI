@@ -22,7 +22,7 @@ use remedy_ui::{El, Ui};
 use crate::layout::{
     self, LayoutPatch, NARROW_MAX, RAIL_WIDTH_DEFAULT, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RailMode,
     Side, SlideId, WorkspaceLayout, clamp_rail_width, layout_open_browser,
-    layout_open_browser_beside_settings, layout_open_settings, layout_open_slide, layout_patch,
+    layout_open_browser_beside_settings, layout_patch,
     layout_swap, layout_toggle_settings, normalize,
 };
 use crate::{messages, sidebar, slides::Workspace, studio::Studio};
@@ -229,18 +229,6 @@ impl WorkspaceChrome {
         }
     }
 
-    /// Command palette: Settings on the right, and a thin left rail becomes icons.
-    pub fn open_settings(&self) {
-        let prev = self.layout.get();
-        self.commit(layout_open_settings(&prev));
-    }
-
-    /// Sessions on the left. Anything else on the right. Browser uses [`Self::open_browser`].
-    pub fn open_slide(&self, id: SlideId) {
-        let prev = self.layout.get();
-        self.commit(layout_open_slide(&prev, id));
-    }
-
     /// Browser on the right, never on both sides.
     pub fn open_browser(&self) {
         let prev = self.layout.get();
@@ -308,10 +296,6 @@ impl WorkspaceChrome {
         *self.previous.borrow_mut() = layout;
     }
 
-    /// Live shells write the layout. Previews use [`Self::fixed`] and must not.
-    pub fn persists(&self) -> bool {
-        self.persist.is_some()
-    }
 }
 
 thread_local! {
@@ -363,6 +347,7 @@ pub fn restore_rails(left: RailMode, right: RailMode) {
     }
 }
 
+#[cfg(test)]
 pub fn chrome_bound() -> bool {
     LIVE_CHROME.with(|slot| slot.borrow().is_some())
 }

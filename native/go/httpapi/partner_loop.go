@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -40,6 +41,50 @@ func (s *Server) partnerRunDueRoutines(now time.Time) {
 	}
 }
 
+// partnerRoutineChildRun queues a routine's run in the child conversation it
+// already has. reused is false when there is none to use (first run, or the
+// owner stopped or removed it); the caller then starts a new child.
+func (s *Server) partnerRoutineChildRun(r partnerRoutine) (string, error, bool) {
+	h := s.partner
+	h.mu.Lock()
+	sid := ""
+	if _, live := h.findRoutineLocked(r.ID); live != nil {
+		sid = live.ChildSessionID
+	}
+	c := h.st.Children[sid]
+	if sid == "" || c == nil || c.State == partnerStateStopped {
+		h.mu.Unlock()
+		return "", nil, false
+	}
+	c.Outside = c.Outside || r.Outside
+	c.State = partnerStateQueued
+	c.UpdatedAt = h.nowISO()
+	label, mode, parent, outside := c.Label, c.Mode, c.ParentSessionID, c.Outside
+	h.saveLocked()
+	h.mu.Unlock()
+	if parent == "" {
+		parent = "head"
+	}
+	ok, _, reason := h.enqueue(partnerRunRequest{
+		Key:       "routine:" + r.ID,
+		Kind:      "child",
+		SessionID: sid,
+		Prompt: "⏰ Routine “" + r.Title + "” (" + describeSchedule(r.Schedule) + "), next run:\n\n" + r.Prompt +
+			"\n\n" + partnerFrugalRule + "\nEnd with one line: STATUS: done|waiting|blocked — <one short sentence>.",
+		Shown:     "⏰ " + r.Title + " — " + truncateRunes(r.Prompt, 300),
+		Origin:    partnerOrigin("child", parent, outside),
+		Label:     label,
+		RoutineID: r.ID,
+		Deliver:   r.Deliver,
+		Mode:      mode,
+	})
+	if !ok {
+		h.record(partnerActivity{Kind: "routine", Title: r.Title, Detail: "Couldn't run: " + reason, State: partnerStateError, RoutineID: r.ID})
+		return "", errors.New(reason), true
+	}
+	return sid, nil, true
+}
+
 // partnerFireRoutine runs one routine now. A reminder is posted directly —
 // no model. A task is queued for Remedy (or a fresh child, or a goal).
 func (s *Server) partnerFireRoutine(r partnerRoutine) (string, error) {
@@ -64,6 +109,9 @@ func (s *Server) partnerFireRoutine(r partnerRoutine) (string, error) {
 	target := r.Target
 	switch {
 	case target == "child":
+		if sid, err, reused := s.partnerRoutineChildRun(r); reused {
+			return sid, err
+		}
 		child, err := s.partnerSpawnChild(childSpec{
 			Label: r.Title, Task: r.Prompt, Origin: partnerOrigin("routine", r.ID, r.Outside), RoutineID: r.ID, Deliver: r.Deliver,
 		})
@@ -71,6 +119,12 @@ func (s *Server) partnerFireRoutine(r partnerRoutine) (string, error) {
 			h.record(partnerActivity{Kind: "routine", Title: r.Title, Detail: "Couldn't start: " + err.Error(), State: partnerStateError, RoutineID: r.ID})
 			return "", err
 		}
+		h.mu.Lock()
+		if _, live := h.findRoutineLocked(r.ID); live != nil {
+			live.ChildSessionID = child.SessionID
+			h.saveLocked()
+		}
+		h.mu.Unlock()
 		return child.SessionID, nil
 	case strings.HasPrefix(target, "goal:"):
 		link, err := s.partnerEnsureGoalSession(strings.TrimPrefix(target, "goal:"))
@@ -377,7 +431,7 @@ func (s *Server) partnerQueueGoalRun(g lifeGoal, sessionID string) (bool, string
 		SessionID: sessionID,
 		Prompt:    b.String(),
 		Shown:     "🌿 Keep going on “" + g.Title + "”",
-		Origin:    "partner:goal:" + g.ID,
+		Origin:    partnerOrigin("goal", g.ID, g.Outside),
 		Label:     g.Title,
 		GoalID:    g.ID,
 	})

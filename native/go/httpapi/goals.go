@@ -27,6 +27,11 @@ type lifeGoal struct {
 	Source        string   `json:"source"`
 	CreatedAt     string   `json:"created_at"`
 	UpdatedAt     string   `json:"updated_at"`
+	// Outside is set, for good, once someone other than the owner (a
+	// messenger sender, another agent, outside background work) wrote any of
+	// this goal's words. Its autopilot then runs as outside work: it asks
+	// before every change and reads only what an outside turn may read.
+	Outside bool `json:"outside,omitempty"`
 }
 
 type lifeGoalsFile struct {
@@ -158,10 +163,8 @@ func (s *Server) loadLifeGoalsFile() lifeGoalsFile {
 			Source:        truncateRunes(src, 32),
 			CreatedAt:     created,
 			UpdatedAt:     updated,
+			Outside:       m["outside"] == true,
 		})
-		if len(out.Goals) >= 80 {
-			break
-		}
 	}
 	return out
 }
@@ -241,12 +244,12 @@ func (s *Server) addLifeGoal(title, why, horizon, nextAction, doneLooksLike, sou
 	if source == "" {
 		source = "api"
 	}
-	// Refresh existing open match by title.
-	needle := strings.ToLower(t)
+	// The same open goal planted again is refreshed, not duplicated. Only the
+	// same title counts: a shorter title that merely appears inside another
+	// ("tax" in "Do my taxes") is a different goal and must not rewrite it.
 	for i := range f.Goals {
 		g := &f.Goals[i]
-		if (g.Status == "open" || g.Status == "active") &&
-			(strings.Contains(strings.ToLower(g.Title), needle) || strings.EqualFold(g.Title, t)) {
+		if (g.Status == "open" || g.Status == "active") && strings.EqualFold(strings.TrimSpace(g.Title), t) {
 			if why != "" && g.Why == "" {
 				g.Why = truncateRunes(why, 400)
 			}
@@ -257,7 +260,9 @@ func (s *Server) addLifeGoal(title, why, horizon, nextAction, doneLooksLike, sou
 				g.DoneLooksLike = truncateRunes(doneLooksLike, 280)
 			}
 			g.UpdatedAt = utcNowISO()
-			_ = s.saveLifeGoalsFile(f)
+			if err := s.saveLifeGoalsFile(f); err != nil {
+				return lifeGoal{}, fmt.Errorf("could not save the goal: %w", err)
+			}
 			return *g, nil
 		}
 	}
@@ -288,10 +293,9 @@ func (s *Server) addLifeGoal(title, why, horizon, nextAction, doneLooksLike, sou
 		g.NextAction = inventNextAction(g.Title)
 	}
 	f.Goals = append([]lifeGoal{g}, f.Goals...)
-	if len(f.Goals) > 80 {
-		f.Goals = f.Goals[:80]
+	if err := s.saveLifeGoalsFile(f); err != nil {
+		return lifeGoal{}, fmt.Errorf("could not save the goal: %w", err)
 	}
-	_ = s.saveLifeGoalsFile(f)
 	return g, nil
 }
 
@@ -300,6 +304,23 @@ type goalError string
 func (e goalError) Error() string { return string(e) }
 
 const errTitleRequired goalError = "title required"
+
+// markGoalOutside records that someone other than the owner wrote this goal.
+func (s *Server) markGoalOutside(id string) error {
+	lifeGoalMu.Lock()
+	defer lifeGoalMu.Unlock()
+	f := s.loadLifeGoalsFile()
+	for i := range f.Goals {
+		if strings.EqualFold(f.Goals[i].ID, strings.TrimSpace(id)) {
+			if f.Goals[i].Outside {
+				return nil
+			}
+			f.Goals[i].Outside = true
+			return s.saveLifeGoalsFile(f)
+		}
+	}
+	return errors.New("goal not found")
+}
 
 func (s *Server) patchLifeGoal(id string, fields map[string]any) (*lifeGoal, bool) {
 	lifeGoalMu.Lock()

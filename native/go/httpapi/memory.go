@@ -627,7 +627,7 @@ func wipeCASPersonhood(home string) (int, error) {
 		return 0, nil
 	}
 	// busy_timeout: the soul writer may hold the file for a moment.
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(dbPath)+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", sqliteFileURL(dbPath, "_pragma=busy_timeout(5000)"))
 	if err != nil {
 		return 0, err
 	}

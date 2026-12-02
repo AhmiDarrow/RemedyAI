@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use remedy_ui::a11y::{Action, Role, Semantics};
-use remedy_ui::core::{Color, Insets, Vec2};
+use remedy_ui::core::{Insets, Vec2};
 use remedy_ui::input::{Key, PointerPhase};
 use remedy_ui::layout::{Align, Justify, Length};
 use remedy_ui::reactive::{Signal, untrack};

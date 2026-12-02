@@ -115,6 +115,8 @@ export interface SettingsFormProps {
   setTrustProfile: Dispatch<SetStateAction<'conservative' | 'balanced' | 'autonomous'>>
   harnessMode: string
   setHarnessMode: Dispatch<SetStateAction<string>>
+  toolSurface: string
+  setToolSurface: Dispatch<SetStateAction<string>>
   harnessMinPct: number
   setHarnessMinPct: Dispatch<SetStateAction<number>>
   harnessMaxPct: number

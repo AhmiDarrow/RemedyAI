@@ -3,7 +3,6 @@
 //! a fixed screen and never spawn a process.
 
 use super::api;
-use super::nav;
 use super::paths::encode_query;
 use super::pty::PtyHost;
 use crate::fonts::Fonts;
@@ -204,11 +203,6 @@ impl TerminalModel {
     }
 
     fn resolve_cwd(&self) {
-        if let Some(pending) = nav::take_pending_terminal_cwd() {
-            *self.cwd_lock.borrow_mut() = Some(pending.clone());
-            self.set_cwd(pending);
-            return;
-        }
         *self.cwd_lock.borrow_mut() = None;
         if self.preview {
             let path = self.project_path.get();
@@ -550,14 +544,6 @@ pub fn body(ui: &Ui, model: &TerminalModel) -> El {
         let _ = m.cwd.get();
         m.note_cwd();
     });
-
-    let m = model.clone();
-    let guard = nav::on_terminal_cwd(move |folder| {
-        let _ = nav::take_pending_terminal_cwd();
-        *m.cwd_lock.borrow_mut() = Some(folder.to_string());
-        m.set_cwd(folder.to_string());
-    });
-    let _ = root.clone().on_removed(move || drop(guard));
 
     let screen = term.element();
     let term_keys = term.clone();

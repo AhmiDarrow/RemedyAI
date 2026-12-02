@@ -27,6 +27,9 @@ thread_local! {
     /// The one stored face of this install, once the app has asked for it
     /// (`keep_one_face`). Previews and tests leave it unset.
     static FACE: Cell<Option<Face>> = const { Cell::new(None) };
+    /// Bumped when the runtime draws or restores a face; painters read it so
+    /// every face on screen repaints with the new seed at once.
+    static SEED_GEN: Signal<u32> = Signal::new(0);
     /// The session count the shared use was last counted at.
     static COUNTED: Cell<u32> = const { Cell::new(u32::MAX) };
     static HOUR_OVERRIDE: Cell<Option<u32>> = const { Cell::new(None) };
@@ -42,8 +45,6 @@ struct Face {
     seed: u64,
     facts: face_skin::Facts,
     inner: u32,
-    /// When the seed file was last read (a new seed is how she is made again).
-    seen: std::time::Instant,
 }
 
 fn face_file() -> std::path::PathBuf {
@@ -55,7 +56,6 @@ fn read_face() -> Face {
         seed: face_skin::seed().unwrap_or(DESIGN_SEED),
         facts: face_skin::Facts::default(),
         inner: 0,
-        seen: std::time::Instant::now(),
     };
     if let Ok(text) = std::fs::read_to_string(face_file()) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
@@ -82,21 +82,30 @@ pub fn keep_one_face() {
     FACE.with(|c| c.set(Some(read_face())));
 }
 
-/// The stored face, with a new seed picked up within a few seconds of the
-/// runtime writing one. None in previews and tests.
+/// The stored face. None in previews and tests.
 fn stored_face() -> Option<Face> {
-    let mut face = FACE.with(|c| c.get())?;
-    if face.seen.elapsed() > std::time::Duration::from_secs(5) {
-        face.seen = std::time::Instant::now();
-        if let Some(seed) = face_skin::seed() {
-            face.seed = seed;
-        }
+    FACE.with(|c| c.get())
+}
+
+/// The runtime made her again (`face_changed` on the sessions stream, or a
+/// reconnect that may have missed it): take the seed it wrote. Never polled.
+pub fn reload_seed() {
+    let Some(mut face) = FACE.with(|c| c.get()) else {
+        return;
+    };
+    let Some(seed) = face_skin::seed() else {
+        return;
+    };
+    if seed != face.seed {
+        face.seed = seed;
         FACE.with(|c| c.set(Some(face)));
+        SEED_GEN.with(|g| g.update(|n| *n = n.wrapping_add(1)));
     }
-    Some(face)
 }
 
 fn stored_face_parts() -> (u64, face_skin::Facts, u32) {
+    // Called from the painter: reading the signal repaints it on a new seed.
+    let _ = SEED_GEN.with(|g| g.get());
     let face = stored_face().unwrap_or_else(read_face);
     (face.seed, face.facts, face.inner)
 }
@@ -827,7 +836,7 @@ mod tests {
     #[test]
     fn the_stored_face_only_grows() {
         let facts = |sessions, messages, days, goals| face_skin::Facts { sessions, messages, days, goals };
-        let start = Face { seed: 7, facts: facts(10, 400, 30, 2), inner: 50, seen: std::time::Instant::now() };
+        let start = Face { seed: 7, facts: facts(10, 400, 30, 2), inner: 50 };
         // Opening a short conversation, or deleting old ones, counts less: the face stays.
         let after = grown(start, facts(3, 20, 1, 0), 0);
         assert_eq!((after.facts, after.inner, after.seed), (start.facts, 50, 7));

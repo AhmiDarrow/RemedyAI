@@ -26,22 +26,19 @@ const (
 
 	hiveDefaultBudgetSteps = 8
 	hiveMaxBudgetSteps     = 16
-	hiveDefaultPosts       = 4
-	hiveDefaultLivePulses  = 8
 	hiveMinPulseS          = 30
 	hiveDefaultPostPulseS  = 120
-	hiveRosterCap          = 40
 )
 
 type hivePacket struct {
-	Goal           string   `json:"goal,omitempty"`
-	Done           bool     `json:"done,omitempty"`
-	Outcome        string   `json:"outcome,omitempty"`
-	Evidence       []string `json:"evidence,omitempty"`
-	Artifacts      []string `json:"artifacts,omitempty"`
-	Blockers       []string `json:"blockers,omitempty"`
-	OpenQuestions  []string `json:"open_questions,omitempty"`
-	Confidence     float64  `json:"confidence,omitempty"`
+	Goal          string   `json:"goal,omitempty"`
+	Done          bool     `json:"done,omitempty"`
+	Outcome       string   `json:"outcome,omitempty"`
+	Evidence      []string `json:"evidence,omitempty"`
+	Artifacts     []string `json:"artifacts,omitempty"`
+	Blockers      []string `json:"blockers,omitempty"`
+	OpenQuestions []string `json:"open_questions,omitempty"`
+	Confidence    float64  `json:"confidence,omitempty"`
 }
 
 type hiveDaughter struct {
@@ -110,6 +107,39 @@ func openHiveStore(home string) *hiveStore {
 		_ = os.MkdirAll(filepath.Join(root, sub), 0o700)
 	}
 	return &hiveStore{root: root}
+}
+
+// settleForager marks a forager that can no longer run as blocked, with why,
+// so it stops holding one of the live slots and its parent sees the reason.
+func (h *hiveStore) settleForager(id, why string) {
+	_, _, _ = h.update(id, func(cur *hiveDaughter) bool {
+		if cur.Cadence != hiveCadenceForager || (cur.Status != hiveStatusPending && cur.Status != hiveStatusRunning) {
+			return false
+		}
+		cur.Status = hiveStatusBlocked
+		if cur.Packet == nil {
+			cur.Packet = &hivePacket{Goal: cur.Goal}
+		}
+		cur.Packet.Blockers = append(cur.Packet.Blockers, why)
+		return true
+	})
+}
+
+// settleInterrupted runs once at start: no forager is running in a fresh
+// process, so any still marked pending or running was cut off by the restart.
+func (h *hiveStore) settleInterrupted() {
+	if !h.ready() {
+		return
+	}
+	all, err := h.listAll()
+	if err != nil {
+		return
+	}
+	for _, d := range all {
+		if d.Cadence == hiveCadenceForager && (d.Status == hiveStatusPending || d.Status == hiveStatusRunning) {
+			h.settleForager(d.ID, "Remedy restarted while this was running; start it again to finish.")
+		}
+	}
 }
 
 func (h *hiveStore) ready() bool {
@@ -308,20 +338,6 @@ func (h *hiveStore) listAll() ([]hiveDaughter, error) {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
-	return out, nil
-}
-
-func (h *hiveStore) livePosts() ([]hiveDaughter, error) {
-	all, err := h.listAll()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]hiveDaughter, 0)
-	for _, d := range all {
-		if d.Cadence == hiveCadencePost && d.Status != hiveStatusRetired && d.Status != hiveStatusCancelled {
-			out = append(out, d)
-		}
-	}
 	return out, nil
 }
 

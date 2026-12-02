@@ -314,7 +314,7 @@ func TestApproveResumesPendingToolBatch(t *testing.T) {
 		t.Fatal("timed out waiting for approval waiter")
 	}
 
-	resolved, resumed := q.resolve(item.ID, true, "session")
+	resolved, resumed, _ := q.resolve(item.ID, true, "session")
 	if resolved == nil || resolved.Status != "approved" || !resumed {
 		t.Fatalf("resolve=%#v resumed=%v", resolved, resumed)
 	}

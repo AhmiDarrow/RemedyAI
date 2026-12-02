@@ -311,6 +311,14 @@ func (b *boundFS) atomicWrite(loc located, data []byte) error {
 	return atomicWriteInRoot(b.root, loc.rel, data)
 }
 
+// Remove deletes one file inside the jail (or, with full access, outside it).
+func (b *boundFS) Remove(loc located) error {
+	if loc.usesHost() {
+		return os.Remove(loc.hostAbs)
+	}
+	return b.root.Remove(loc.rel)
+}
+
 func (b *boundFS) searchBase(p string) (located, error) {
 	if strings.TrimSpace(p) == "" {
 		return located{rel: ".", shown: filepath.ToSlash(b.rootAbs)}, nil

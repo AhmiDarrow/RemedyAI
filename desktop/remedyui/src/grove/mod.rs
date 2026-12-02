@@ -16,7 +16,6 @@ mod store;
 mod view;
 
 pub(crate) use logic::StudioKind;
-pub(crate) use marks::PlotMark;
 pub(crate) use state::{Grove, HomeTab, StudioHandoff};
 
 use std::cell::RefCell;
@@ -36,6 +35,7 @@ fn live() -> Option<Grove> {
     LIVE.with(|slot| slot.borrow().clone())
 }
 
+#[cfg(test)]
 pub(crate) fn unbind_live() {
     LIVE.with(|slot| *slot.borrow_mut() = None);
 }
@@ -114,16 +114,6 @@ pub(crate) fn phone(ui: &Ui, grove: Grove, app: Option<App>) -> El {
         let sheet = remedy_ui::themes::sheet(&t);
         theme_ui.set_theme(t, sheet);
     })
-}
-
-/// Morning Grove with the post-update house-rules banner open, for goldens.
-pub(crate) fn preview_home_offer(ui: &Ui) -> El {
-    view::frame(
-        ui,
-        Grove::preview(crate::Studio::preview()),
-        None,
-        Some(crate::setup::Offer::preview()),
-    )
 }
 
 #[cfg(test)]

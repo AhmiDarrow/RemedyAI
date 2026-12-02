@@ -192,6 +192,21 @@ func ConptyKill(handle uint64) error {
 	return lib.check("conpty_kill", int32(status))
 }
 
+// ConptyShutdown ends the child and the pseudo console without freeing the
+// session: a read blocked on the output returns EOF. ConptyClose frees it once
+// no other call on the handle is in flight.
+func ConptyShutdown(handle uint64) error {
+	lib, err := Open()
+	if err != nil {
+		return err
+	}
+	status, err := lib.call("remedy_core_conpty_shutdown", uintptr(handle))
+	if err != nil {
+		return err
+	}
+	return lib.check("conpty_shutdown", int32(status))
+}
+
 // ConptyResize tells the pseudo console its new size. A core built before this
 // export answers with an error, never a silent success.
 func ConptyResize(handle uint64, cols, rows uint16) error {

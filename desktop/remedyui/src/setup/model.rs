@@ -290,10 +290,6 @@ pub const OFFLINE_PROVIDERS: &[ProviderOpt] = &[
     },
 ];
 
-pub fn paid_providers() -> Vec<&'static ProviderOpt> {
-    paid_providers_except(&[])
-}
-
 pub fn paid_providers_except(free_ids: &[String]) -> Vec<&'static ProviderOpt> {
     OFFLINE_PROVIDERS
         .iter()
@@ -517,7 +513,6 @@ pub fn adopt_base_url(new_id: &str, current_url: &str, catalog: &[(&str, &str)])
     }
 }
 
-pub const OFFER_ID: &str = "major-changes-2026-11";
 pub const OFFER_TITLE: &str = "House rules";
 pub const OFFER_BODY: &str = "Remedy now has smarter token saving, local muscle sharing, and talking with other bots (A2A and MCP). It's worth a few minutes to go over the house rules together.";
 pub const OFFER_PRIMARY: &str = "Let's go";
@@ -744,56 +739,6 @@ pub fn update_subtitle(phase: UpdatePhase) -> &'static str {
         UpdatePhase::StartingApp => "Starting Remedy…",
         UpdatePhase::Failed => "Update failed",
     }
-}
-
-/// Map known installer lines. Unknown text is returned unchanged.
-pub fn localize_update_message(raw: &str) -> String {
-    let msg = raw.trim();
-    if msg.is_empty() {
-        return String::new();
-    }
-    if let Some(mb) = downloading_mb(msg) {
-        return format!("Downloading update… {mb} MB");
-    }
-    if msg.starts_with("Download complete") {
-        return "Download complete. Restarting to finish install…".into();
-    }
-    raw.to_string()
-}
-
-fn downloading_mb(msg: &str) -> Option<&str> {
-    let lower = msg.to_ascii_lowercase();
-    let rest = lower.strip_prefix("downloading update...")?;
-    let rest = rest.trim();
-    let mut parts = rest.split_whitespace();
-    let mb = parts.next()?;
-    let unit = parts.next()?;
-    if unit != "mb" || parts.next().is_some() {
-        return None;
-    }
-    if !mb_token(mb) {
-        return None;
-    }
-    // Return the original slice so "12.5" keeps its spelling.
-    let start = msg.len() - rest.len();
-    let original = msg.get(start..)?;
-    let token = original.split_whitespace().next()?;
-    Some(token)
-}
-
-fn mb_token(mb: &str) -> bool {
-    let mut seen_dot = false;
-    let mut digits = 0u32;
-    for c in mb.chars() {
-        if c.is_ascii_digit() {
-            digits += 1;
-        } else if c == '.' && !seen_dot {
-            seen_dot = true;
-        } else {
-            return false;
-        }
-    }
-    digits > 0
 }
 
 pub fn notes_slice(notes: &str) -> String {
@@ -1219,7 +1164,6 @@ pub fn parse_latest(body: &str, keys: &[&str]) -> Option<ReleaseInfo> {
     None
 }
 
-pub const DEMO_BASE: &str = "https://api.llm7.io/v1";
 pub const OLLAMA_HINT: &str = "Requires Ollama installed locally. No cloud API key.";
 pub const WORKSPACE_PLACEHOLDER: &str = "e.g. C:\\Users\\You\\Projects\\MyApp";
 pub const SERVER_UNREACHABLE: &str = "Could not reach the local server to save setup.";
@@ -1228,6 +1172,7 @@ pub const XAI_SAVE_FAILED: &str =
 pub const MIND_ANSWER_FAILED: &str =
     "The mind could not answer. You can retry, or switch to Traditional setup.";
 
+#[cfg(not(windows))]
 /// Tauri's message when this build cannot hand the installer off itself.
 pub const UPDATE_PLATFORM: &str = "In-app updates are available on Windows, Linux AppImage, and macOS. Install from GitHub Releases.";
 
@@ -1609,6 +1554,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn offline_catalog_is_the_full_old_provider_set() {
         let ids: Vec<&str> = OFFLINE_PROVIDERS.iter().map(|p| p.id).collect();
         assert_eq!(

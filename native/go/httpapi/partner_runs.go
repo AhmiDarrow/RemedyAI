@@ -87,15 +87,17 @@ func (s *Server) stopPartnerDispatcher() {
 	h.mu.Lock()
 	cancel := h.cancel
 	h.cancel = nil
+	// The loop first, then the runs: a run that sees the loop already
+	// stopped knows it was cut short and stays pending for the next start.
+	if cancel != nil {
+		cancel()
+	}
 	for _, r := range h.running {
 		if r.Cancel != nil {
 			r.Cancel()
 		}
 	}
 	h.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
 	h.wg.Wait()
 }
 
@@ -151,6 +153,12 @@ func (s *Server) partnerDispatch(ctx context.Context) {
 			s.executePartnerRun(runCtx, epoch, req)
 			h.mu.Lock()
 			delete(h.running, req.SessionID)
+			if ctx.Err() != nil {
+				// The runtime is shutting down: this run was cut short, so
+				// it stays pending and the next start runs it again.
+				h.interrupted = append(h.interrupted, req)
+			}
+			h.saveLocked()
 			h.mu.Unlock()
 			h.poke()
 		}(req, epoch, runCtx, cancel)
@@ -213,6 +221,10 @@ func (s *Server) executePartnerRun(ctx context.Context, epoch int, req partnerRu
 	userMsg, err := s.sessions.AddMessage(sess.ID, "user", shown, nil, nil)
 	if err != nil {
 		s.claims.Release(req.SessionID, &epoch)
+		h.mu.Lock()
+		s.markPartnerStateLocked(req, partnerStateError, "Could not save the request: "+err.Error())
+		h.saveLocked()
+		h.mu.Unlock()
 		return
 	}
 	s.partnerAnnounce(sess.ID, "user")

@@ -9,7 +9,11 @@ use remedy_ui::host::FileDialog;
 use remedy_ui::{App, Window};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
+#[cfg(unix)]
+use std::process::Child;
+#[cfg(all(unix, not(target_os = "macos")))]
+use std::process::Stdio;
 
 thread_local! {
     static HOST: RefCell<Option<(App, Window)>> = const { RefCell::new(None) };
@@ -176,6 +180,7 @@ pub fn is_network_path(raw: &str) -> bool {
     b.len() >= 2 && (b[0] == b'\\' || b[0] == b'/') && (b[1] == b'\\' || b[1] == b'/')
 }
 
+#[cfg(any(test, target_os = "macos"))]
 /// AppleScript that opens Terminal at `dir`. The shell sees one single-quoted word.
 pub fn macos_terminal_cd_script(dir: &str) -> String {
     let shell = format!("cd '{}'", dir.replace('\'', "'\\''"));
@@ -495,10 +500,12 @@ fn open_terminal_unix(dir_s: &str) -> Result<String, String> {
     Err("No terminal emulator found".into())
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
 fn sh_single_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
 /// `$SHELL` when it is a real file and not a WSL interop path, else bash.
 pub fn safe_unix_shell() -> String {
     let raw = std::env::var("SHELL").unwrap_or_default();

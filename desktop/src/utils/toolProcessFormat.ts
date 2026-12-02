@@ -130,6 +130,23 @@ export function stepInlineSummary(
   const obj = tryParseJson(argsText)
 
   if (obj) {
+    // apply_patch: name the files it touches, not the "*** Begin Patch" line.
+    const patch = strField(obj, 'input')
+    if (patch && patch.trimStart().startsWith('*** Begin Patch')) {
+      const heads: Array<[string, string]> = [
+        ['*** Update File: ', 'update'],
+        ['*** Add File: ', 'add'],
+        ['*** Delete File: ', 'delete'],
+      ]
+      const files = patch
+        .split(/\r?\n/)
+        .map((l) => {
+          const hit = heads.find(([head]) => l.startsWith(head))
+          return hit ? `${hit[1]} ${l.slice(hit[0].length).trim()}` : ''
+        })
+        .filter(Boolean)
+      if (files.length) return oneLine(files.join(', '), 160)
+    }
     const path = strField(obj, 'path', 'file', 'filepath', 'file_path', 'directory', 'dir')
     const cmd = strField(obj, 'command', 'cmd', 'shell', 'code')
     const query = strField(obj, 'query', 'q', 'pattern', 'search', 'url', 'prompt', 'title')

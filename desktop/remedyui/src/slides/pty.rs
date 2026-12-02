@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
+#[cfg(test)]
 use std::time::Duration;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -75,6 +76,7 @@ impl PtyHost {
         Self { tx, live }
     }
 
+    #[cfg(test)]
     /// Spawn a shell. Blocks the caller until the worker has opened the PTY
     /// (tests). The UI path is [`Self::open_async`].
     pub fn open(
@@ -115,6 +117,7 @@ impl PtyHost {
         });
     }
 
+    #[cfg(test)]
     pub fn write(&self, id: &str, data: &str) -> Result<(), String> {
         self.write_bytes(id, data.as_bytes())
     }

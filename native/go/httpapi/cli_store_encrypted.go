@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
@@ -15,11 +16,19 @@ import (
 
 	"filippo.io/age"
 	"modernc.org/sqlite"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/sysres"
 )
 
-// Keep the consistent snapshot in RAM so an encrypted backup never creates
-// a plaintext staging file. Bound the memory required by the SQLite copy.
-const maxEncryptedSnapshot = 256 << 20
+// The consistent snapshot is kept in RAM so an encrypted backup never creates
+// a plaintext staging file. How much RAM it may take follows this PC: half of
+// what is free when the backup starts (no limit when that cannot be read).
+func encryptedSnapshotLimit() int64 {
+	if snap := sysres.Read(); snap.Known() {
+		return int64(snap.AvailableBytes / 2)
+	}
+	return 0
+}
 
 func (s *CLIStore) encryptedBackupSnapshot(ctx context.Context) ([]byte, error) {
 	conn, err := s.db.Conn(ctx)
@@ -32,6 +41,7 @@ func (s *CLIStore) encryptedBackupSnapshot(ctx context.Context) ([]byte, error) 
 		return nil, err
 	}
 	var snapshot []byte
+	limit := encryptedSnapshotLimit()
 	err = conn.Raw(func(value any) error {
 		raw, ok := value.(interface {
 			NewBackup(string) (*sqlite.Backup, error)
@@ -49,12 +59,13 @@ func (s *CLIStore) encryptedBackupSnapshot(ctx context.Context) ([]byte, error) 
 				return err
 			}
 			more, err := backup.Step(128)
-			if err != nil || backup.PageCount() > maxEncryptedSnapshot/pageSize {
+			if err != nil || (limit > 0 && int64(backup.PageCount())*int64(pageSize) > limit) {
 				_ = backup.Finish()
 				if err != nil {
 					return err
 				}
-				return errors.New("database exceeds the 256 MiB encrypted snapshot limit")
+				return fmt.Errorf("the database (%d MB) needs more memory than this PC has free for an encrypted backup (%d MB); close some programs and try again",
+					int64(backup.PageCount())*int64(pageSize)>>20, limit>>20)
 			}
 			if !more {
 				break
@@ -137,12 +148,14 @@ func RecoverEncryptedBackup(source, destination, passphrase string) error {
 	if err != nil {
 		return fmt.Errorf("open encrypted backup: %w", err)
 	}
-	plain, err := io.ReadAll(io.LimitReader(reader, maxEncryptedSnapshot+1))
-	defer clear(plain)
-	if err != nil {
-		return fmt.Errorf("authenticate encrypted backup: %w", err)
-	}
-	if len(plain) > maxEncryptedSnapshot || !bytes.HasPrefix(plain, []byte("SQLite format 3\x00")) {
+	// Decrypt straight into the new file: no size limit and no copy in RAM.
+	// age authenticates every chunk as it streams, so a damaged or tampered
+	// backup fails the copy and the partial file is removed.
+	plain := bufio.NewReader(reader)
+	if head, err := plain.Peek(16); err != nil || !bytes.Equal(head, []byte("SQLite format 3\x00")) {
+		if err != nil && !errors.Is(err, io.EOF) {
+			return fmt.Errorf("authenticate encrypted backup: %w", err)
+		}
 		return errors.New("backup is not a supported SQLite snapshot")
 	}
 	destination, err = filepath.Abs(destination)
@@ -158,8 +171,11 @@ func RecoverEncryptedBackup(source, destination, passphrase string) error {
 	}
 	defer os.Remove(out.Name())
 	defer out.Close()
-	_, writeErr := out.Write(plain)
-	if err := errors.Join(writeErr, out.Sync(), out.Close()); err != nil {
+	_, copyErr := io.Copy(out, plain)
+	if copyErr != nil {
+		copyErr = fmt.Errorf("authenticate encrypted backup: %w", copyErr)
+	}
+	if err := errors.Join(copyErr, out.Sync(), out.Close()); err != nil {
 		return err
 	}
 	if err := verifyRecoveredSQLite(out.Name()); err != nil {
@@ -186,15 +202,22 @@ func checkRecoveryDestination(path string) error {
 }
 
 func recoverySQLiteURL(path string, immutable bool) string {
+	query := "mode=ro"
+	if immutable {
+		query += "&immutable=1"
+	}
+	return sqliteFileURL(path, query)
+}
+
+// sqliteFileURL is a SQLite file: URL for path with the given query. The path
+// is escaped: pasted in raw, a '#' or '%' in a folder name makes SQLite open
+// a different, empty database instead of the owner's.
+func sqliteFileURL(path, rawQuery string) string {
 	filePath := filepath.ToSlash(path)
 	if filepath.VolumeName(path) != "" && !strings.HasPrefix(filePath, "/") {
 		filePath = "/" + filePath
 	}
-	dsn := url.URL{Scheme: "file", Path: filePath, RawQuery: "mode=ro"}
-	if immutable {
-		dsn.RawQuery += "&immutable=1"
-	}
-	return dsn.String()
+	return (&url.URL{Scheme: "file", Path: filePath, RawQuery: rawQuery}).String()
 }
 
 func verifyRecoveredSQLite(path string) error {

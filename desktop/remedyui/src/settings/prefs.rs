@@ -381,20 +381,8 @@ pub fn set_theme(s: Settings, id: &str) {
     persist(s);
 }
 
-pub fn set_density(s: Settings, id: &str) {
-    s.density.set(id.to_string());
-    apply(s);
-    persist(s);
-}
-
 pub fn set_scale(s: Settings, id: &str) {
     s.font_scale.set(id.to_string());
-    apply(s);
-    persist(s);
-}
-
-pub fn set_motion(s: Settings, on: bool) {
-    s.reduce_motion.set(on);
     apply(s);
     persist(s);
 }
@@ -402,31 +390,6 @@ pub fn set_motion(s: Settings, on: bool) {
 /// Show Remedy's face, or the R mark in its place.
 pub fn set_presence(s: Settings, on: bool) {
     s.show_presence.set(on);
-    persist(s);
-}
-
-pub fn set_contrast(s: Settings, on: bool) {
-    s.high_contrast.set(on);
-    apply(s);
-    persist(s);
-}
-
-pub fn set_accent(s: Settings, hex: &str) {
-    s.custom_accent.set(hex.trim().to_string());
-    apply(s);
-    persist(s);
-}
-
-pub fn set_font(s: Settings, role: &str, face: &str) {
-    match role {
-        "ui" => s.font_ui.set(face.to_string()),
-        "heading" | "display" => s.font_heading.set(face.to_string()),
-        "reading" => s.font_reading.set(face.to_string()),
-        "accent" => s.font_accent.set(face.to_string()),
-        "code" => s.font_code.set(face.to_string()),
-        _ => return,
-    }
-    apply(s);
     persist(s);
 }
 
@@ -438,14 +401,6 @@ pub fn reset_fonts(s: Settings) {
     s.font_code.set("ahmi-print".into());
     apply(s);
     persist(s);
-}
-
-pub fn fonts_are_default(s: Settings) -> bool {
-    s.font_ui.get() == "remedy-sans-ui"
-        && s.font_heading.get() == "ahmi-pixel"
-        && s.font_reading.get() == "ahmi-print"
-        && s.font_accent.get() == "ahmi-pixel"
-        && s.font_code.get() == "ahmi-print"
 }
 
 #[cfg(test)]

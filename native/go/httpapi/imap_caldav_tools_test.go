@@ -230,7 +230,8 @@ func TestIMAPListQueryRejectsInjection(t *testing.T) {
 	}
 }
 
-func TestIMAPListSearchNoYieldsEmpty(t *testing.T) {
+// A search the server refuses is an error, never "no matching mail".
+func TestIMAPListSearchNoIsAnError(t *testing.T) {
 	cfg := testTLS(t)
 	f := startFakeIMAP(t, cfg, &fakeIMAP{handle: func(cmd string) string {
 		if strings.HasPrefix(cmd, "UID SEARCH") {
@@ -240,8 +241,8 @@ func TestIMAPListSearchNoYieldsEmpty(t *testing.T) {
 	}})
 	home := mailTestHome(t, f.port(), 1, "")
 	out, err := toolMailListIMAP(context.Background(), home, nil)
-	if err != nil || out["ok"] != true || out["count"] != 0 {
-		t.Fatalf("%v %v", out, err)
+	if err == nil || !strings.Contains(err.Error(), "refused the search") {
+		t.Fatalf("a refused search must fail, got %v %v", out, err)
 	}
 }
 

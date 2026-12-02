@@ -47,7 +47,7 @@ func (r *CognitionTurnRunner) configureToolSurface(model cognition.Model, coding
 			}
 		}
 	}
-	adv.SetTools(r.registryToolSurface(useCoding))
+	adv.SetTools(r.shapeToolSurface(model, r.registryToolSurface(useCoding)))
 }
 
 // registryToolSurface is the model-visible Tool ABI surface in registry order.

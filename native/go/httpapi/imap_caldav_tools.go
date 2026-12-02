@@ -412,7 +412,7 @@ func toolMailListIMAP(ctx context.Context, homeDir string, input map[string]any)
 	if err != nil {
 		return nil, err
 	}
-	limit = clampInt(limit, 1, 50)
+	limit = max(1, limit)
 
 	criteria := strings.Join(imapCriteria(query), " ")
 	if strings.ContainsAny(criteria, "\r\n\x00") || !isASCII(criteria) {
@@ -435,8 +435,14 @@ func toolMailListIMAP(ctx context.Context, homeDir string, input map[string]any)
 	if err != nil {
 		return nil, errors.New("Mail error: " + err.Error())
 	}
+	// A refused search is not "no mail": say so, or the owner is told their
+	// inbox has nothing matching when the server never looked.
+	if st != "OK" {
+		return nil, fmt.Errorf("Mail error: the server refused the search %q (%s); try a simpler query", query, st)
+	}
 	rows := []any{}
-	if st == "OK" {
+	unread := 0
+	{
 		var ids []string
 		for _, r := range un {
 			if f := strings.Fields(r.text); len(f) >= 2 && strings.EqualFold(f[0], "*") && strings.EqualFold(f[1], "SEARCH") {
@@ -456,6 +462,7 @@ func toolMailListIMAP(ctx context.Context, homeDir string, input map[string]any)
 				return nil, errors.New("Mail error: " + err.Error())
 			}
 			if st != "OK" {
+				unread++
 				continue
 			}
 			var raw []byte
@@ -466,6 +473,7 @@ func toolMailListIMAP(ctx context.Context, homeDir string, input map[string]any)
 				}
 			}
 			if len(raw) == 0 {
+				unread++
 				continue
 			}
 			hdr, _ := textproto.NewReader(bufio.NewReader(bytes.NewReader(raw))).ReadMIMEHeader()
@@ -478,7 +486,12 @@ func toolMailListIMAP(ctx context.Context, homeDir string, input map[string]any)
 			})
 		}
 	}
-	return map[string]any{"ok": true, "messages": rows, "count": len(rows), "query": query}, nil
+	out := map[string]any{"ok": true, "messages": rows, "count": len(rows), "query": query}
+	if unread > 0 {
+		out["not_read"] = unread
+		out["note"] = fmt.Sprintf("%d matching messages could not be read from the server and are not listed", unread)
+	}
+	return out, nil
 }
 
 func isASCII(s string) bool {

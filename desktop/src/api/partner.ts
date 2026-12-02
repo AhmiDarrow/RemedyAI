@@ -193,6 +193,9 @@ export async function touchPartner(surface: string): Promise<void> {
   })
 }
 
+/** Window event App fires when the runtime says the approval queue changed. */
+export const APPROVALS_CHANGED_EVENT = 'remedy:approvals-changed'
+
 export async function listApprovals(sessionId?: string | null): Promise<PendingApproval[]> {
   const q = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''
   const data = await apiFetch<{ approvals: PendingApproval[] }>(`/approvals${q}`)

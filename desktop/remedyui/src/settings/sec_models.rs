@@ -1138,5 +1138,8 @@ fn harness(ui: &Ui, s: Settings) -> El {
             .child(w::slider(ui, "Harness maximum", s.harness_max, 0.10, 0.99, 0.01))
             .child(w::text(ui, move || format!("{:.0}% of the window", s.harness_max.get() * 100.0)).variant("small"))
             .child(form::hint(ui, "If the floor meets the ceiling, the other side moves so a gap remains."))
+            .child(form::label(ui, "Tools"))
+            .child(bits::choice(ui, "Tools", &[("code", "Code mode"), ("direct", "One per action")], s.tool_surface))
+            .child(form::hint(ui, "Code mode gives her the file tools directly and one script tool that calls everything else, so several steps take one call and only the result fills the context. Every call is still checked and approved as usual."))
     })
 }

@@ -42,6 +42,10 @@ type partnerRoutine struct {
 	LastState   string          `json:"last_state,omitempty"`
 	LastSummary string          `json:"last_summary,omitempty"`
 	Runs        int             `json:"runs"`
+	// ChildSessionID is the child conversation a routine aimed at a child
+	// runs in: each run is its next message, so a routine every 15 minutes
+	// is one conversation, not 96 new ones a day.
+	ChildSessionID string `json:"child_session_id,omitempty"`
 }
 
 const partnerMinEveryMinutes = 15
@@ -278,9 +282,6 @@ func (h *partnerHub) addRoutine(r partnerRoutine) (*partnerRoutine, error) {
 	r.Deliver = normalizeDeliver(r.Deliver)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.st.Routines) >= partnerRoutinesMax {
-		return nil, fmt.Errorf("Remedy already keeps %d routines — retire one first", partnerRoutinesMax)
-	}
 	now := h.now()
 	r.ID = "rt-" + shortHexID(8)
 	r.CreatedAt = now.UTC().Format(time.RFC3339)
@@ -292,8 +293,12 @@ func (h *partnerHub) addRoutine(r partnerRoutine) (*partnerRoutine, error) {
 	}
 	cp := r
 	h.st.Routines = append(h.st.Routines, &cp)
+	if err := h.saveLocked(); err != nil {
+		// Not saved means gone at the next start: do not claim it exists.
+		h.st.Routines = h.st.Routines[:len(h.st.Routines)-1]
+		return nil, err
+	}
 	h.recordLocked(partnerActivity{Kind: "routine", Title: "New routine: " + cp.Title, Detail: describeSchedule(cp.Schedule), RoutineID: cp.ID})
-	h.saveLocked()
 	out := cp
 	return &out, nil
 }

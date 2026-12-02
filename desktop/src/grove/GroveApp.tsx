@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../i18n'
 import {
   getLifeBoard,
+  APPROVALS_CHANGED_EVENT,
   listApprovals,
   createLifeGoal,
   clearLifeActivity,
@@ -313,6 +314,19 @@ export function GroveApp({
     }, someoneWorking ? 5_000 : 12_000)
     return () => clearInterval(t)
   }, [refreshBoard, someoneWorking])
+
+  // The runtime pushes every approval change (App relays it), so a request
+  // shows the moment it is asked, not on the next board poll.
+  useEffect(() => {
+    if (!serverReady) return
+    const onChange = () => {
+      listApprovals()
+        .then(setApprovals)
+        .catch(() => {})
+    }
+    window.addEventListener(APPROVALS_CHANGED_EVENT, onChange)
+    return () => window.removeEventListener(APPROVALS_CHANGED_EVENT, onChange)
+  }, [serverReady])
 
   // One-time move of goal↔conversation links from this browser to Remedy,
   // so routines and autopilot (which run on the PC) find the same rooms.

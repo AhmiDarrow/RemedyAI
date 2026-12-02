@@ -20,7 +20,7 @@ pub(crate) use actions::{
     assign_project, background_title, boot, bulk_assign_project, continue_pending, delete_skill, dismiss_library, edit_user_message,
     export_active, focus_session, import_session, install_library, install_named,
     load_commands, load_memory, load_more_memory, load_skills, move_project_order, move_session_order, on_session_created, open_skill, pick_attachments,
-    apply_picked_project_path, pick_folder, place_session, project_confirm_body, react, regenerate, refresh_banners, remove_project,
+    pick_folder, place_session, project_confirm_body, react, regenerate, refresh_banners, remove_project,
     ask_archive_unused, export_skills_pack, import_skills_pack, archive_unused_skills,
     rename_session, request_plan_changes, resolve_approval, more_library, save_skill, search_library,
     search_memory, send_life, show_plan, speak_reply, submit, toggle_mic,
@@ -228,7 +228,6 @@ pub enum Confirm {
 #[derive(Clone)]
 pub struct Depth {
     pub save_enabled: bool,
-    poll_started: Arc<AtomicBool>,
     session_events_started: Arc<AtomicBool>,
     coordination_started: Arc<AtomicBool>,
     /// Other live sessions from `GET /api/coordination/presence`.
@@ -325,7 +324,6 @@ impl Depth {
         };
         Self {
             save_enabled,
-            poll_started: Arc::new(AtomicBool::new(false)),
             session_events_started: Arc::new(AtomicBool::new(false)),
             coordination_started: Arc::new(AtomicBool::new(false)),
             siblings: Signal::new(Vec::new()),
@@ -511,10 +509,6 @@ impl Depth {
         self.markup.src_name.set(markup::src_name(&src));
         self.lightbox.set(Some(image));
         self.lightbox_gen.update(|n| *n += 1);
-    }
-
-    pub fn poll_flag(&self) -> Arc<AtomicBool> {
-        self.poll_started.clone()
     }
 
     pub fn session_events_flag(&self) -> Arc<AtomicBool> {

@@ -12,7 +12,7 @@ use crate::runtime::Client;
 use crate::studio::WorkMode;
 
 #[derive(Clone, Debug)]
-struct Bubble {
+pub struct Bubble {
     id: String,
     role: String,
     text: String,

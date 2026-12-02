@@ -560,6 +560,9 @@ func (s *Server) runDetachedStream(
 		draftLen         int
 		writeFailed      bool
 		draftAnnounced   bool
+		// draftLedger is how many tool calls + results the saved draft row
+		// holds; a draft write only rewrites the tool columns when it differs.
+		draftLedger int
 		// rowKey names the saved row the reply is being written to. It is the
 		// request id until the owner's mid-turn message is taken in; from
 		// there the reply continues in a new row (see splitAtSteer).
@@ -624,13 +627,19 @@ func (s *Server) runDetachedStream(
 		if strings.TrimSpace(body) == "" && len(collectedToolCalls) == 0 {
 			return
 		}
-		msg, err := s.sessions.UpsertDraftMessage(
+		ledger := len(collectedToolCalls) + len(draftToolResults)
+		upsert := s.sessions.UpsertDraftMessage
+		if ledger == draftLedger {
+			upsert = s.sessions.UpsertDraftContent
+		}
+		msg, err := upsert(
 			sid, rowKey, "assistant", body, thinkingPtr(), calls, results, firstNonEmptyPtr(answeredModel, req.Model),
 		)
 		if err != nil {
 			noteWriteFailure("draft", err)
 			return
 		}
+		draftLedger = ledger
 		if !draftAnnounced && strings.TrimSpace(msg.ID) != "" {
 			draftAnnounced = true
 			ts.signal("draft", map[string]any{"message_id": msg.ID})
@@ -685,7 +694,7 @@ func (s *Server) runDetachedStream(
 		fullResponse.Reset()
 		fullThinking.Reset()
 		collectedToolCalls, collectedToolResults, draftToolResults = nil, nil, nil
-		narrationMark, draftLen, draftAnnounced = 0, 0, false
+		narrationMark, draftLen, draftAnnounced, draftLedger = 0, 0, false, 0
 	}
 
 	persistInterrupted := func() {

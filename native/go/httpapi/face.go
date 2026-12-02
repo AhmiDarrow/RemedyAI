@@ -85,7 +85,14 @@ func (s *Server) drawFace(gen uint64) error {
 	if err := os.WriteFile(cur, []byte(strconv.FormatUint(seed, 10)), 0o600); err != nil {
 		return fmt.Errorf("could not save the new face: %w", err)
 	}
+	s.publishFaceChanged()
 	return nil
+}
+
+// publishFaceChanged tells every window the seed file changed, so faces
+// repaint now and no client has to poll the file.
+func (s *Server) publishFaceChanged() {
+	s.publishSessionEvent(SessionEvent{Type: "face_changed"})
 }
 
 // ensureFace gives Remedy her first face once setup has named the owner.
@@ -123,6 +130,7 @@ func toolFaceRestore(s *Server, _ partnerToolInput) (any, error) {
 	if err := os.WriteFile(cur, old, 0o600); err != nil {
 		return nil, fmt.Errorf("could not bring back the old face: %w", err)
 	}
+	s.publishFaceChanged()
 	return map[string]any{"note": "The earlier face is back."}, nil
 }
 

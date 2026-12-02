@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -865,8 +864,7 @@ func (s *CLIStore) Vacuum() (before, after, reclaimed int64, err error) {
 // Backup is MemoryRepair.backup: <db dir>/backups/memory_backup_<local
 // %Y%m%d_%H%M%S>.db plus a .json manifest beside it. It returns the copy's path.
 func (s *CLIStore) Backup() (string, error) {
-	st, err := os.Stat(s.path)
-	if err != nil {
+	if _, err := os.Stat(s.path); err != nil {
 		return "", fmt.Errorf("Memory database not found: %s", s.path)
 	}
 	dir := filepath.Join(filepath.Dir(s.path), "backups")
@@ -875,16 +873,22 @@ func (s *CLIStore) Backup() (string, error) {
 	}
 	stamp := time.Now().Format("20060102_150405")
 	dst := filepath.Join(dir, "memory_backup_"+stamp+".db")
-	// Fold the WAL into the main file first so the copy is complete.
-	if _, err := s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
-		return "", err
+	// SQLite writes a transaction-consistent copy itself, so a write landing
+	// mid-backup can never leave a torn file the way a byte copy could.
+	if _, err := s.db.Exec(`VACUUM INTO ?`, dst); err != nil {
+		_ = os.Remove(dst)
+		return "", fmt.Errorf("could not copy the memory database: %w", err)
 	}
-	if err := cliStoreCopyFile(s.path, dst, st); err != nil {
-		return "", err
-	}
-	info, err := s.CheckIntegrity()
+	_ = os.Chmod(dst, 0o600)
+	// The manifest describes the copy that was written, checked on the copy.
+	copyDB, err := sql.Open("sqlite", dst)
 	if err != nil {
 		return "", err
+	}
+	info, err := (&CLIStore{db: copyDB, path: dst}).CheckIntegrity()
+	_ = copyDB.Close()
+	if err != nil {
+		return "", fmt.Errorf("the backup copy failed its integrity check: %w", err)
 	}
 	manifest := newCLIStoreObj()
 	manifest.set("backup_path", dst)
@@ -895,29 +899,6 @@ func (s *CLIStore) Backup() (string, error) {
 		return "", err
 	}
 	return dst, nil
-}
-
-// cliStoreCopyFile is shutil.copy2: bytes, permission bits and mtime.
-func cliStoreCopyFile(src, dst string, st os.FileInfo) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, st.Mode().Perm())
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	_ = os.Chmod(dst, st.Mode().Perm())
-	_ = os.Chtimes(dst, st.ModTime(), st.ModTime())
-	return nil
 }
 
 func cliStoreWriteAtomic(path, text string) error {

@@ -44,8 +44,6 @@ pub struct TypeTokens {
     pub small: f32,
     pub body: f32,
     pub title: f32,
-    pub section: f32,
-    pub section_tracking: f32,
 }
 
 /// Spacing grid.
@@ -61,50 +59,29 @@ pub struct SpaceTokens {
 pub struct RadiiTokens {
     pub none: f32,
     pub hair: f32,
-    pub chip: f32,
-    pub pane: f32,
 }
 
 /// Chrome measures that themes may retune.
 #[derive(Clone, Copy, Debug)]
 pub struct ChromeTokens {
-    pub hairline_px: f32,
-    pub select_mark: f32,
     pub elevation_blur: f32,
     pub elevation_offset: f32,
-}
-
-/// How the face is drawn: a geometric pixel mark.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PresenceStyle {
-    /// Stepped frame, square marks, no glow or orb.
-    GeometricPixel,
 }
 
 /// Which bundled face skin the presence draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresenceKind {
     Square,
-    MorningStar,
-    Wolf,
-    Bear,
 }
 
 /// Layout: pane placement, docks, rails, sizes, and the face.
 #[derive(Clone, Copy, Debug)]
 pub struct LayoutSpec {
-    pub actions_width: f32,
-    pub actions_width_min: f32,
-    pub actions_width_max: f32,
-    pub chat_pane_min: f32,
-    pub rail_width: f32,
-    pub status_height: f32,
     pub connected_mark: f32,
     pub presence_home: f32,
     pub presence_avatar: f32,
     pub presence_review: f32,
     pub bubble_max: f32,
-    pub presence_style: PresenceStyle,
     pub presence_kind: PresenceKind,
     pub presence_grid: f32,
     pub presence_enabled_default: bool,
@@ -115,7 +92,6 @@ pub struct LayoutSpec {
 /// One complete theme package.
 #[derive(Clone, Copy, Debug)]
 pub struct ThemePack {
-    pub id: &'static str,
     pub name: &'static str,
     pub colors: ColorTokens,
     pub typo: TypeTokens,
@@ -128,7 +104,6 @@ pub struct ThemePack {
 
 /// The shell package, matching `theme/mecha.toml`.
 pub const MECHA: ThemePack = ThemePack {
-    id: "mecha",
     name: "Mecha",
     colors: ColorTokens {
         bg: "#040a09",
@@ -153,8 +128,6 @@ pub const MECHA: ThemePack = ThemePack {
         small: 12.0,
         body: 15.0,
         title: 16.0,
-        section: 12.0,
-        section_tracking: 0.08,
     },
     space: SpaceTokens {
         unit: 4.0,
@@ -164,28 +137,17 @@ pub const MECHA: ThemePack = ThemePack {
     radii: RadiiTokens {
         none: 0.0,
         hair: 2.0,
-        chip: 0.0,
-        pane: 2.0,
     },
     chrome: ChromeTokens {
-        hairline_px: 1.0,
-        select_mark: 4.0,
         elevation_blur: 0.0,
         elevation_offset: 2.0,
     },
     layout: LayoutSpec {
-        actions_width: 380.0,
-        actions_width_min: 240.0,
-        actions_width_max: 720.0,
-        chat_pane_min: 280.0,
-        rail_width: 44.0,
-        status_height: 44.0,
         connected_mark: 6.0,
         presence_home: 72.0,
         presence_avatar: 24.0,
         presence_review: 72.0,
         bubble_max: 560.0,
-        presence_style: PresenceStyle::GeometricPixel,
         presence_kind: PresenceKind::Square,
         presence_grid: 24.0,
         presence_enabled_default: true,
@@ -204,25 +166,9 @@ pub fn layout() -> &'static LayoutSpec {
     &MECHA.layout
 }
 
-pub fn presence_kind() -> crate::presence::Kind {
-    presence_skin_kind()
-}
-
 pub fn presence_skin() -> &'static str {
     match MECHA.layout.presence_kind {
         PresenceKind::Square => "square",
-        PresenceKind::MorningStar => "morning-star",
-        PresenceKind::Wolf => "wolf",
-        PresenceKind::Bear => "bear",
-    }
-}
-
-pub fn presence_skin_kind() -> crate::presence::Kind {
-    match MECHA.layout.presence_kind {
-        PresenceKind::Square => crate::presence::Kind::Square,
-        PresenceKind::MorningStar => crate::presence::Kind::MorningStar,
-        PresenceKind::Wolf => crate::presence::Kind::Wolf,
-        PresenceKind::Bear => crate::presence::Kind::Bear,
     }
 }
 
@@ -233,11 +179,8 @@ mod tests {
     #[test]
     fn the_shell_pack_is_mecha() {
         let pack = current();
-        assert_eq!(pack.id, "mecha");
         assert_eq!(pack.colors.accent, "#6fdc86");
         assert_eq!(pack.layout.connected_mark, 6.0);
-        assert_eq!(pack.radii.chip, 0.0);
-        assert_eq!(pack.presence_style_is_geometric(), true);
         assert!(pack.layout.presence_enabled_default);
         assert_eq!(pack.depth.raised, "#0b1a17");
         assert_eq!(pack.depth.earth, "#C4A36A");
@@ -257,12 +200,6 @@ mod tests {
                 assert!(picked.colors.muted.contrast(surface) >= 4.5, "{} muted text", palette.id);
             }
         }
-    }
-}
-
-impl ThemePack {
-    fn presence_style_is_geometric(&self) -> bool {
-        self.layout.presence_style == PresenceStyle::GeometricPixel
     }
 }
 

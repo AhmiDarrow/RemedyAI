@@ -553,6 +553,9 @@ fn summary_from_args(args: &Value) -> Option<String> {
     if let Some(list) = obj.get("todos").and_then(Value::as_array) {
         return Some(checklist_line(list));
     }
+    if let Some(files) = obj.get("input").and_then(Value::as_str).and_then(patch_files_line) {
+        return Some(one_line(&files, 160));
+    }
     const PATH_KEYS: &[&str] = &["path", "file", "filepath", "file_path", "directory", "dir"];
     const CMD_KEYS: &[&str] = &["command", "cmd", "shell", "code"];
     const QUERY_KEYS: &[&str] = &[
@@ -575,6 +578,22 @@ fn summary_from_args(args: &Value) -> Option<String> {
         }
     }
     None
+}
+
+/// An apply_patch call, said as the files it touches: "update a.rs, add b.rs".
+fn patch_files_line(patch: &str) -> Option<String> {
+    if !patch.trim_start().starts_with("*** Begin Patch") {
+        return None;
+    }
+    let files: Vec<String> = patch
+        .lines()
+        .filter_map(|l| {
+            [("*** Update File: ", "update"), ("*** Add File: ", "add"), ("*** Delete File: ", "delete")]
+                .iter()
+                .find_map(|(head, verb)| l.strip_prefix(head).map(|p| format!("{verb} {}", p.trim())))
+        })
+        .collect();
+    (!files.is_empty()).then(|| files.join(", "))
 }
 
 fn stringish(v: Option<&Value>) -> Option<String> {
@@ -660,10 +679,6 @@ pub fn group_process_steps(steps: &[WorkStep]) -> Vec<&[WorkStep]> {
         i = j;
     }
     out
-}
-
-fn truncate_arg(s: &str) -> String {
-    truncate_arg_at(s, 56)
 }
 
 fn truncate_arg_at(s: &str, max: usize) -> String {
@@ -891,6 +906,12 @@ pub fn latest_thought(thinking: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_patch_card_names_its_files() {
+        let args = serde_json::json!({"input": "*** Begin Patch\n*** Update File: a.rs\n@@\n-x\n+y\n*** Add File: b.rs\n+z\n*** End Patch"});
+        assert_eq!(summary_from_args(&args).as_deref(), Some("update a.rs, add b.rs"));
+    }
 
     /// Her reply reads in order: words, then the steps they led to.
     #[test]

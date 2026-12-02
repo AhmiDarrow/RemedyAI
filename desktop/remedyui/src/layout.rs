@@ -355,30 +355,6 @@ pub fn layout_swap(prev: &WorkspaceLayout) -> WorkspaceLayout {
     }
 }
 
-/// Open any Studio rail on the right. Sessions stay on the left.
-pub fn layout_open_slide(prev: &WorkspaceLayout, id: SlideId) -> WorkspaceLayout {
-    if id == SlideId::Browser {
-        return layout_open_browser(prev);
-    }
-    if id == SlideId::Sessions {
-        let mut next = *prev;
-        next.left = SlideId::Sessions;
-        next.left_rail = RailMode::Open;
-        next.left_open = true;
-        return next;
-    }
-    let mut next = *prev;
-    next.right = id;
-    next.right_rail = RailMode::Open;
-    next.right_open = true;
-    if next.left == id {
-        next.left = SlideId::Sessions;
-        next.left_rail = RailMode::Open;
-        next.left_open = true;
-    }
-    next
-}
-
 /// Browser takes the right rail and is at least [`OAUTH_BROWSER_MIN`] wide.
 /// A Browser that was on the left becomes Sessions.
 pub fn layout_open_browser(prev: &WorkspaceLayout) -> WorkspaceLayout {
@@ -463,68 +439,6 @@ pub fn layout_toggle_settings(prev: &WorkspaceLayout) -> WorkspaceLayout {
     next
 }
 
-/// What a narrow viewport shows. `narrow` is the viewport, not a preference.
-/// Crossing into or out of narrow clears the temporary side. A layout change
-/// while narrow shows the side that just became open; it does not clear that
-/// side when a rail closes (the rail's own collapse button does).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NarrowRails {
-    /// Viewport is at most [`NARROW_MAX`].
-    pub narrow: bool,
-    /// The one panel temporarily open, if any.
-    pub side: Option<Side>,
-    previous: WorkspaceLayout,
-}
-
-impl NarrowRails {
-    /// Desktop preferences, nothing temporary yet.
-    pub fn new(layout: WorkspaceLayout) -> Self {
-        NarrowRails {
-            narrow: false,
-            side: None,
-            previous: layout,
-        }
-    }
-
-    /// `width` is the viewport in px. Zero means the window has not been
-    /// measured yet and is treated as desktop.
-    pub fn observe(&mut self, width: f32, layout: &WorkspaceLayout) -> (RailMode, RailMode) {
-        let narrow = width > 0.0 && width <= NARROW_MAX;
-        let crossed = narrow != self.narrow;
-        if crossed {
-            self.narrow = narrow;
-            self.side = None;
-        }
-        let old = self.previous;
-        if !crossed && self.narrow && old != *layout {
-            if layout.right_rail == RailMode::Open
-                && (old.right_rail != RailMode::Open || old.right != layout.right)
-            {
-                self.side = Some(Side::Right);
-            } else if layout.left_rail == RailMode::Open
-                && (old.left_rail != RailMode::Open || old.left != layout.left)
-            {
-                self.side = Some(Side::Left);
-            }
-        }
-        self.previous = *layout;
-        (self.mode(Side::Left, layout), self.mode(Side::Right, layout))
-    }
-
-    /// The mode `side` shows right now.
-    pub fn mode(&self, side: Side, layout: &WorkspaceLayout) -> RailMode {
-        if self.narrow {
-            if self.side == Some(side) {
-                RailMode::Open
-            } else {
-                RailMode::Icons
-            }
-        } else {
-            layout.rail(side)
-        }
-    }
-}
-
 /// Directory that holds `workspace-layout.v3.json`.
 pub fn layout_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("REMEDY_LAYOUT_DIR") {
@@ -541,17 +455,7 @@ pub fn layout_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Load the persisted layout, migrating v2 or v1 into v3 when needed.
-pub fn load_workspace_layout() -> WorkspaceLayout {
-    load_workspace_layout_from(&layout_dir())
-}
-
-/// Save `layout` as v3, clamped and coerced the way the current app saves.
-pub fn save_workspace_layout(layout: &WorkspaceLayout) {
-    save_workspace_layout_to(&layout_dir(), layout);
-}
-
-/// [`load_workspace_layout`] against an explicit directory.
+/// Load the persisted layout from `dir`, migrating v2 or v1 into v3 when needed.
 pub fn load_workspace_layout_from(dir: &Path) -> WorkspaceLayout {
     if let Some(v3) = read_layout(dir, FILE_V3) {
         return v3;
@@ -592,7 +496,7 @@ pub fn load_workspace_layout_from(dir: &Path) -> WorkspaceLayout {
     WorkspaceLayout::default()
 }
 
-/// [`save_workspace_layout`] against an explicit directory.
+/// Save `layout` into `dir` as v3, clamped and coerced the way the current app saves.
 pub fn save_workspace_layout_to(dir: &Path, layout: &WorkspaceLayout) {
     let safe = normalize(*layout);
     let text = serde_json::to_string(&layout_json(&safe)).unwrap_or_default();
@@ -952,41 +856,6 @@ mod tests {
     }
 
     #[test]
-    fn opens_terminal_on_the_right_without_duplicating() {
-        let next = layout_open_slide(
-            &WorkspaceLayout {
-                left: SlideId::Terminal,
-                right: SlideId::Settings,
-                left_width: 280,
-                right_width: 300,
-                left_open: true,
-                right_open: false,
-                left_rail: RailMode::Open,
-                right_rail: RailMode::Thin,
-            },
-            SlideId::Terminal,
-        );
-        assert_eq!(next.right, SlideId::Terminal);
-        assert_eq!(next.left, SlideId::Sessions);
-        assert_eq!(next.right_rail, RailMode::Open);
-    }
-
-    #[test]
-    fn sessions_open_on_the_left() {
-        let next = layout_open_slide(
-            &WorkspaceLayout {
-                left: SlideId::Files,
-                left_rail: RailMode::Thin,
-                ..WorkspaceLayout::default()
-            },
-            SlideId::Sessions,
-        );
-        assert_eq!(next.left, SlideId::Sessions);
-        assert_eq!(next.left_rail, RailMode::Open);
-        assert!(next.left_open);
-    }
-
-    #[test]
     fn swap_exchanges_slide_width_and_mode() {
         let next = layout_swap(&WorkspaceLayout::default());
         assert_eq!(next.left, SlideId::Settings);
@@ -1010,28 +879,6 @@ mod tests {
         assert_eq!(shut.right_rail, RailMode::Thin);
         assert!(!shut.right_open);
         assert_eq!(shut.left_rail, RailMode::Open);
-    }
-
-    #[test]
-    fn narrow_keeps_desktop_prefs_and_shows_one_panel() {
-        let saved = WorkspaceLayout::default();
-        let mut rails = NarrowRails::new(saved);
-        let (left, right) = rails.observe(1100.0, &saved);
-        assert_eq!((left, right), (RailMode::Open, RailMode::Thin));
-
-        let (left, right) = rails.observe(700.0, &saved);
-        assert_eq!((left, right), (RailMode::Icons, RailMode::Icons));
-        assert!(rails.narrow);
-
-        let mut opened = saved;
-        opened.right_rail = RailMode::Open;
-        opened.right_open = true;
-        let (left, right) = rails.observe(700.0, &opened);
-        assert_eq!((left, right), (RailMode::Icons, RailMode::Open));
-
-        let (left, right) = rails.observe(1100.0, &opened);
-        assert_eq!((left, right), (RailMode::Open, RailMode::Open));
-        assert_eq!(opened.left_width, saved.left_width);
     }
 
     #[test]

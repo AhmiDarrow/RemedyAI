@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -16,6 +17,12 @@ var (
 	ErrJobExists   = errors.New("job already exists")
 	ErrCycle       = errors.New("job dependency cycle")
 	ErrJobNotFound = errors.New("job not found")
+	// ErrNoInterval: a recurring job with no interval would fire on every tick.
+	ErrNoInterval = errors.New("a recurring job needs an interval greater than zero")
+	// ErrJobRunning: a running job is cancelled before it is removed.
+	ErrJobRunning = errors.New("the job is running; cancel it first")
+	// ErrJobNeeded: another job waits on this one.
+	ErrJobNeeded = errors.New("another job depends on this one")
 )
 
 type Trigger uint8
@@ -96,6 +103,9 @@ func (s *Scheduler) Add(job Job) error {
 	if _, ok := s.jobs[job.ID]; ok {
 		return ErrJobExists
 	}
+	if job.Trigger == Recurring && job.Interval <= 0 {
+		return ErrNoInterval
+	}
 	if job.Status == "" {
 		job.Status = Pending
 	}
@@ -120,6 +130,27 @@ func (s *Scheduler) Cancel(id string) error {
 	}
 	return nil
 }
+
+// Remove forgets a job that is not running and that no other job depends on,
+// so the job list (and its saved file) does not only ever grow.
+func (s *Scheduler) Remove(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.jobs[id] == nil {
+		return ErrJobNotFound
+	}
+	if s.running[id] != nil {
+		return ErrJobRunning
+	}
+	for otherID, other := range s.jobs {
+		if otherID != id && slices.Contains(other.Dependencies, id) {
+			return ErrJobNeeded
+		}
+	}
+	delete(s.jobs, id)
+	return nil
+}
+
 func (s *Scheduler) HandleEvent(event events.Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -192,6 +223,12 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) []Job {
 		} else if runtimeBound && errors.Is(err, context.DeadlineExceeded) {
 			job.Status = Exhausted
 			job.LastError = "runtime budget exhausted"
+		} else if err != nil && job.Trigger == Recurring {
+			// One failed run does not end a recurring job: it records why and
+			// tries again at its next time.
+			job.Status = Pending
+			job.LastError = err.Error()
+			job.NextRun = now.Add(job.Interval)
 		} else if err != nil {
 			job.Status = Failed
 			job.LastError = err.Error()

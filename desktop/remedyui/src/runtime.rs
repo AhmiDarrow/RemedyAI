@@ -495,10 +495,6 @@ fn existing_file(p: &Path) -> Option<PathBuf> {
     None
 }
 
-fn which(name: &str) -> Option<PathBuf> {
-    which_in(name, std::env::var_os("PATH").as_deref())
-}
-
 fn which_in(name: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     let path = path?;
     for dir in std::env::split_paths(path) {
@@ -889,26 +885,6 @@ pub(crate) fn parse_messages(v: &serde_json::Value) -> Vec<ChatMessage> {
         .collect()
 }
 
-/// GET `/api/models` — id strings for the status-bar picker.
-pub fn list_models(
-    client: &Client,
-    done: impl FnOnce(Result<Vec<String>, String>) + Send + 'static,
-) {
-    let http = client.http.clone();
-    std::thread::Builder::new()
-        .name("remedy-models".into())
-        .spawn(move || {
-            let cancel = Cancel::new();
-            let out = http
-                .send_blocking(Request::get("models"), &cancel)
-                .map_err(|e| e.to_string())
-                .and_then(|r| r.json::<serde_json::Value>().map_err(|e| e.to_string()))
-                .map(|v| parse_models(&v));
-            done(out);
-        })
-        .ok();
-}
-
 /// GET a JSON path (`diagnostics`, or a full `https://` address) on a worker thread.
 pub fn get_json(
     client: &Client,
@@ -950,23 +926,6 @@ pub fn post_json(
             done(out);
         })
         .ok();
-}
-
-fn parse_models(v: &serde_json::Value) -> Vec<String> {
-    let arr = v
-        .get("models")
-        .or_else(|| v.as_array().map(|_| v))
-        .and_then(|s| s.as_array())
-        .cloned()
-        .unwrap_or_default();
-    arr.iter()
-        .filter_map(|m| {
-            if let Some(s) = m.as_str() {
-                return Some(s.to_string());
-            }
-            m.get("id").and_then(|i| i.as_str()).map(|s| s.to_string())
-        })
-        .collect()
 }
 
 
@@ -1016,19 +975,6 @@ pub fn list_models_for(
             done(out);
         })
         .ok();
-}
-
-fn encode_query(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
 }
 
 /// Persist a provider/model switch. A live session uses `PUT /api/sessions/{id}/llm`

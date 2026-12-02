@@ -21,7 +21,7 @@ pub struct Command {
     pub category: String,
 }
 
-pub fn commands(studio: &Studio, chrome: &Chrome) -> Vec<Command> {
+pub fn commands(studio: &Studio) -> Vec<Command> {
     let mut items = vec![
         cmd("new", "New Session", "Start a new chat session", "session"),
         cmd("time-travel", "Time Travel", "Timeline: restore chat & files to an earlier step", "session"),
@@ -161,7 +161,7 @@ pub fn panel(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
     let s = studio.clone();
     let u = ui.clone();
     let list = list.bind(move || {
-        let items = filter(&commands(&s, &c), &c.palette_query.get());
+        let items = filter(&commands(&s), &c.palette_query.get());
         let mut idx = c.palette_idx.get();
         if items.is_empty() {
             idx = 0;
@@ -281,14 +281,12 @@ fn ui_chip(ui: &Ui, category: &str, mark: remedy_ui::core::Color) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chrome::Chrome;
     use crate::studio::Studio;
 
     #[test]
     fn palette_lists_every_current_command() {
         let studio = Studio::preview();
-        let chrome = Chrome::preview(Overlay::Palette);
-        let items = commands(&studio, &chrome);
+        let items = commands(&studio);
         let ids: Vec<&str> = items.iter().map(|c| c.id.as_str()).collect();
         for id in [
             "new",

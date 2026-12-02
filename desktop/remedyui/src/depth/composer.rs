@@ -13,7 +13,6 @@ use remedy_ui::input::{Buttons, Key, PointerPhase};
 use remedy_ui::layout::{Align, Length};
 use remedy_ui::net::Request;
 use remedy_ui::reactive::{Signal, waker};
-use remedy_ui::style::StylePatch;
 use remedy_ui::view::Drag;
 use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui, show};

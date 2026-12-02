@@ -459,49 +459,6 @@ fn background(ui: &Ui, studio: Studio) -> El {
     .el()
 }
 
-fn todos(ui: &Ui, studio: Studio) -> El {
-    let st = studio.clone();
-    let u = ui.clone();
-    show(
-        ui,
-        move || !st.depth.todos.get().is_empty(),
-        move || {
-            let title = messages().text(&u, "todos-title");
-            let col = w::column(&u)
-                .gap(crate::tokens::space() * 0.5)
-                .child(w::text(&u, title).variant("strong"));
-            let rows = studio.depth.todos.clone();
-            w::for_each(
-                &col,
-                rows,
-                |item: &super::TodoItem| {
-                    if item.id.is_empty() {
-                        item.content.clone()
-                    } else {
-                        item.id.clone()
-                    }
-                },
-                {
-                    let u = u.clone();
-                    move |item| {
-                        let line = format!("{}  {}", mark(&item.status), item.content);
-                        w::text(&u, line).variant("muted")
-                    }
-                },
-            )
-        },
-    )
-    .el()
-}
-
-fn mark(status: &str) -> &'static str {
-    match status {
-        "done" | "completed" | "complete" => "✓",
-        "doing" | "in_progress" | "active" => "→",
-        _ => "·",
-    }
-}
-
 fn ticker_row(ui: &Ui, studio: Studio) -> El {
     let unit = ui.theme().spacing.unit;
     let run = studio.depth.usage_run.get();

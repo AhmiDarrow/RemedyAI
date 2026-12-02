@@ -59,6 +59,7 @@ export interface Settings {
   /** Skip quit-server warning dialog */
   skip_quit_server_warning?: boolean
   harness_mode?: string
+  tool_surface?: string
   harness_min_context_pct?: number
   harness_max_context_pct?: number
   /** Status bar: off | low | medium | high */
@@ -281,6 +282,7 @@ export interface SettingsUpdate {
   start_in_tray?: boolean
   close_to_tray?: boolean
   harness_mode?: string
+  tool_surface?: string
   harness_min_context_pct?: number
   harness_max_context_pct?: number
   thinking_level?: string

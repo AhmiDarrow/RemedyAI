@@ -98,7 +98,7 @@ struct Palette {
 }
 
 impl Palette {
-    fn new(skin: &FaceSkin, resolved: &Resolved<'_>, colors: &ColorRoles) -> Self {
+    fn new(skin: &FaceSkin, resolved: &Resolved, colors: &ColorRoles) -> Self {
         let mut map = BTreeMap::new();
         let line = tokens::hairline(colors);
         map.insert("bg".into(), colors.bg);

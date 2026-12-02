@@ -66,7 +66,6 @@ pub(crate) struct Hardware {
 /// One cloud or local provider row.
 #[derive(Clone, Debug)]
 pub(crate) struct ProviderLine {
-    pub id: String,
     pub name: String,
     pub connected: bool,
     pub detail: String,
@@ -705,7 +704,6 @@ fn providers_from(providers: Option<&Value>) -> Providers {
             reason.clone()
         };
         let line = ProviderLine {
-            id,
             name,
             connected,
             detail,
@@ -1006,10 +1004,6 @@ fn string_field(v: &Value, key: &str) -> Option<String> {
 
 fn num_field(v: &Value, key: &str) -> Option<String> {
     val(v, key).and_then(as_f64).map(fmt_num)
-}
-
-fn suffixed(v: &Value, key: &str, suffix: &str) -> Option<String> {
-    num_field(v, key).map(|n| format!("{n}{suffix}"))
 }
 
 fn as_text(v: &Value) -> Option<String> {

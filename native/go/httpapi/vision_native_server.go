@@ -542,6 +542,17 @@ func (w *nativeVisionWorker) startServer(ctx context.Context, home string, ngl i
 		binary = abs
 	}
 
+	// Our own server from an earlier start is still loading its model: wait
+	// on it instead of starting a second one (and a second copy of the model
+	// in memory) on another port.
+	if cur := w.getProc(); cur != nil {
+		if _, exited := cur.Exited(); !exited {
+			return w.awaitVisionHealthy(ctx, home, cur, host, port, base, time.Now().Add(wait), state, save)
+		}
+		w.setProc(nil)
+		_ = cur.Kill() // releases the handle of the process that ended
+	}
+
 	// Default port busy with something that is not our server: next free one.
 	if visionPortOpen(host, port) && !nvHealth(base, 350*time.Millisecond) {
 		for p := port + 1; p < port+20; p++ {
@@ -567,43 +578,57 @@ func (w *nativeVisionWorker) startServer(ctx context.Context, home string, ngl i
 			return map[string]any{"ok": false, "error": "Failed to start llama-server: " + err.Error()}, nil
 		}
 		w.setProc(proc)
-		exitedEarly := false
-		for time.Now().Before(deadline) {
-			if ctx.Err() != nil {
-				w.setProc(nil)
-				_ = proc.Kill()
-				return map[string]any{"ok": false, "error": "llama-server start cancelled"}, nil
+		state["pid"] = int(proc.PID)
+		save(state)
+		out, _ := w.awaitVisionHealthy(ctx, home, proc, host, port, base, deadline, state, save)
+		if out["exited"] == true {
+			lastErr = anyString(out["error"])
+			if attempt+1 < len(candidates) {
+				continue // retry with a softer command line
 			}
-			cur := w.getProc()
-			if cur == nil {
-				return map[string]any{"ok": false,
-					"error": "llama-server handle cleared during start (stopped concurrently)"}, nil
-			}
-			if code, ex := cur.Exited(); ex {
-				lastErr = fmt.Sprintf("llama-server exited early (code %d)", code)
-				exitedEarly = true
-				break
-			}
-			if visionPortOpen(host, port) &&
-				(nvHealth(base, 600*time.Millisecond) || time.Now().After(deadline.Add(-2*time.Second))) {
-				state["pid"] = int(cur.PID)
-				save(state)
-				w.NoteUse()
-				w.ensureIdleWatcher(home)
-				return map[string]any{"ok": true, "already_running": false, "base_url": base, "pid": int(cur.PID)}, nil
-			}
-			time.Sleep(nativeVisionPoll)
 		}
-		if exitedEarly && attempt+1 < len(candidates) {
-			continue // retry with a softer command line
+		delete(out, "exited")
+		return out, nil
+	}
+	return map[string]any{"ok": false, "error": firstNonEmpty(lastErr, "llama-server could not be started")}, nil
+}
+
+// awaitVisionHealthy waits for our llama-server to answer its health check.
+// Only a healthy server counts as started. One that is still loading at the
+// deadline stays tracked (and stopped by the idle watcher), so the next start
+// waits on it instead of loading the model a second time.
+func (w *nativeVisionWorker) awaitVisionHealthy(ctx context.Context, home string, proc *visionProc,
+	host string, port int, base string, deadline time.Time, state map[string]any, save func(map[string]any),
+) (map[string]any, error) {
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			w.setProc(nil)
+			_ = proc.Kill()
+			return map[string]any{"ok": false, "error": "llama-server start cancelled"}, nil
 		}
-		break
+		if w.getProc() != proc {
+			return map[string]any{"ok": false,
+				"error": "llama-server handle cleared during start (stopped concurrently)"}, nil
+		}
+		if code, ex := proc.Exited(); ex {
+			w.setProc(nil)
+			_ = proc.Kill() // releases the handle of the process that ended
+			return map[string]any{"ok": false, "exited": true,
+				"error": fmt.Sprintf("llama-server exited early (code %d)", code)}, nil
+		}
+		if visionPortOpen(host, port) && nvHealth(base, 600*time.Millisecond) {
+			state["pid"] = int(proc.PID)
+			save(state)
+			w.NoteUse()
+			w.ensureIdleWatcher(home)
+			return map[string]any{"ok": true, "already_running": false, "base_url": base, "pid": int(proc.PID)}, nil
+		}
+		time.Sleep(nativeVisionPoll)
 	}
-	if lastErr != "" {
-		return map[string]any{"ok": false, "error": lastErr}, nil
-	}
-	return map[string]any{"ok": false,
-		"error": fmt.Sprintf("llama-server did not become healthy within %.1fs", wait.Seconds())}, nil
+	w.NoteUse()
+	w.ensureIdleWatcher(home)
+	return map[string]any{"ok": false, "loading": true, "pid": int(proc.PID),
+		"error": "llama-server is still loading the model; it keeps loading in the background — try again shortly"}, nil
 }
 
 func nvPIDAlive(pid int) bool {

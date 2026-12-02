@@ -14,11 +14,14 @@ import (
 // workspace.* names left a local model with no file or shell tool at all once
 // its context filled.
 var CodingPackABI = []string{
-	"read", "edit", "write", "glob", "grep",
+	"read", "edit", "apply_patch", "write", "glob", "grep",
 	"bash", "jobs", "todo",
 	"memory.search", "memory.save",
 	"skill.search", "skill.activate",
 	"web.fetch", "web.search",
+	// Code mode's script tool: it reaches every other tool, so a slimmed
+	// local request must keep it.
+	"run",
 }
 
 // localDefaultContextWindow is the conservative n_ctx assumed for a loopback

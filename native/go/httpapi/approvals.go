@@ -192,9 +192,9 @@ func (q *approvalQueue) Mode() string {
 func (q *approvalQueue) SetMode(mode string) string {
 	m := normalizeApprovalMode(mode)
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	prev := q.mode
 	q.mode = m
+	var approved []*pendingApproval
 	if (m == "auto" || m == "full") && prev != "auto" && prev != "full" {
 		for _, item := range q.items {
 			if item.Status != "pending" || item.Sensitive {
@@ -204,9 +204,17 @@ func (q *approvalQueue) SetMode(mode string) string {
 			item.resolvedAt = q.now()
 			q.addSessionFPLocked(sessionKey(item.SessionID), item.Fingerprint)
 			q.signalWaiterLocked(item.ID, true)
+			cp := *item
+			approved = append(approved, &cp)
 		}
 	}
-	return q.mode
+	now := q.mode
+	q.mu.Unlock()
+	// The turn log and every window's banner learn what the mode switch approved.
+	for _, item := range approved {
+		q.notify(item, "approved")
+	}
+	return now
 }
 
 func (q *approvalQueue) SyncFromConfig(cfg ConfigMap) string {
@@ -251,13 +259,16 @@ func (q *approvalQueue) Enqueue(toolName, command, reason string, sessionID *str
 }
 
 func (q *approvalQueue) EnqueueOrigin(toolName, command, reason string, sessionID *string, summary, origin string) *pendingApproval {
-	item := q.enqueueItem(toolName, command, reason, sessionID, summary, origin)
-	// Outside the lock: the observer writes to the turn log.
-	q.notify(item, "asked")
+	item, fresh := q.enqueueItem(toolName, command, reason, sessionID, summary, origin)
+	// Outside the lock: the observer writes to the turn log. A call that joins
+	// a card already showing is not asked again.
+	if fresh {
+		q.notify(item, "asked")
+	}
 	return item
 }
 
-func (q *approvalQueue) enqueueItem(toolName, command, reason string, sessionID *string, summary, origin string) *pendingApproval {
+func (q *approvalQueue) enqueueItem(toolName, command, reason string, sessionID *string, summary, origin string) (*pendingApproval, bool) {
 	fp := approvalFingerprint(toolName, command)
 	sensitive := strings.HasPrefix(reason, sensitivePrefix) ||
 		approvalIsSensitive(cognition.ToolCall{Name: toolName, Input: []byte(command)})
@@ -269,7 +280,7 @@ func (q *approvalQueue) enqueueItem(toolName, command, reason string, sessionID 
 	for _, existing := range q.items {
 		if existing.Status == "pending" && existing.Fingerprint == fp && sessionKey(existing.SessionID) == sid {
 			existing.Slots++
-			return existing
+			return existing, false
 		}
 	}
 	item := &pendingApproval{
@@ -287,7 +298,7 @@ func (q *approvalQueue) enqueueItem(toolName, command, reason string, sessionID 
 		Slots:           1,
 	}
 	q.items[item.ID] = item
-	return item
+	return item, true
 }
 
 // pruneLocked drops resolved items past retention and expired one-shot
@@ -339,17 +350,16 @@ func (q *approvalQueue) ListPending(sessionID string) []*pendingApproval {
 }
 
 func (q *approvalQueue) Resolve(id string, approve bool, scope string) *pendingApproval {
-	item, _ := q.resolve(id, approve, scope)
-	decision := "denied"
-	if approve {
-		decision = "approved"
+	item, _, changed := q.resolve(id, approve, scope)
+	if changed {
+		q.notify(item, item.Status)
 	}
-	q.notify(item, decision)
 	return item
 }
 
-// resolve applies approve/deny and reports whether a blocked turn was waiting.
-func (q *approvalQueue) resolve(id string, approve bool, scope string) (*pendingApproval, bool) {
+// resolve applies approve/deny and reports whether a blocked turn was waiting
+// and whether this call decided the card (false when it was already decided).
+func (q *approvalQueue) resolve(id string, approve bool, scope string) (*pendingApproval, bool, bool) {
 	if scope != "session" && scope != "always" && scope != "once" {
 		scope = "session"
 	}
@@ -357,11 +367,11 @@ func (q *approvalQueue) resolve(id string, approve bool, scope string) (*pending
 	defer q.mu.Unlock()
 	item := q.items[id]
 	if item == nil {
-		return nil, false
+		return nil, false, false
 	}
 	if item.Status != "pending" {
 		cp := *item
-		return &cp, false
+		return &cp, false, false
 	}
 	resumed := false
 	if len(q.waiters[id]) > 0 {
@@ -395,13 +405,8 @@ func (q *approvalQueue) resolve(id string, approve bool, scope string) (*pending
 				expires:     now.Add(oneShotGrantTTL),
 			}
 		case scope == "always":
+			// Every "Always" the owner gave stands; a fingerprint is a few bytes.
 			q.approvedFPs[item.Fingerprint] = struct{}{}
-			for len(q.approvedFPs) > 1000 {
-				for k := range q.approvedFPs {
-					delete(q.approvedFPs, k)
-					break
-				}
-			}
 		default:
 			q.addSessionFPLocked(sid, item.Fingerprint)
 		}
@@ -410,7 +415,7 @@ func (q *approvalQueue) resolve(id string, approve bool, scope string) (*pending
 	}
 	q.signalWaiterLocked(id, approve)
 	cp := *item
-	return &cp, resumed
+	return &cp, resumed, true
 }
 
 func (q *approvalQueue) signalWaiterLocked(id string, approve bool) {
@@ -526,9 +531,11 @@ func (q *approvalQueue) removeWaiterLocked(id string, ch chan approvalResolveRes
 
 // denyRemaining marks other still-pending ids in the batch as denied so the
 // banner clears when the owner rejects one tool in a multi-tool Ask batch.
+// Each one is reported like any other decision, so the turn log and every
+// window's banner see it.
 func (q *approvalQueue) denyRemaining(ids []string, except string) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
+	var denied []*pendingApproval
 	for _, id := range ids {
 		if id == except {
 			continue
@@ -540,6 +547,12 @@ func (q *approvalQueue) denyRemaining(ids []string, except string) {
 		item.Status = "denied"
 		item.resolvedAt = q.now()
 		q.signalWaiterLocked(id, false)
+		cp := *item
+		denied = append(denied, &cp)
+	}
+	q.mu.Unlock()
+	for _, item := range denied {
+		q.notify(item, "denied")
 	}
 }
 
@@ -671,7 +684,7 @@ func plainApprovalSummary(item *pendingApproval) string {
 	if tool == "bash_exec" || tool == "shell.exec" {
 		return "Remedy wants to run a command: " + cmd
 	}
-	if tool == "workspace.write" || tool == "workspace.edit" || tool == "write" || tool == "edit" {
+	if tool == "workspace.write" || tool == "workspace.edit" || tool == "write" || tool == "edit" || tool == "apply_patch" {
 		return "Remedy wants to change a file: " + cmd
 	}
 	if tool == "mail_send" || tool == "mail.send" {
@@ -761,16 +774,14 @@ func (s *Server) handleResolveApproval(w http.ResponseWriter, r *http.Request) {
 	if scope == "" {
 		scope = "session"
 	}
-	item, resumed := s.approvals.resolve(id, *req.Approve, scope)
+	item, resumed, changed := s.approvals.resolve(id, *req.Approve, scope)
 	if item == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Approval not found"})
 		return
 	}
-	decision := "denied"
-	if *req.Approve {
-		decision = "approved"
+	if changed {
+		s.approvals.notify(item, item.Status)
 	}
-	s.approvals.notify(item, decision)
 	hint := "Denied — stopped."
 	if item.Status == "approved" {
 		if resumed {

@@ -824,7 +824,7 @@ fn error_view(ui: &Ui, gate: Gate) -> El {
         .justify(Justify::Center)
         .gap(unit * 2.0)
         .padding(remedy_ui::core::Insets::all(unit * 3.0))
-        .style(StylePatch_bg(ui))
+        .style(style_patch_bg(ui))
         .layout(|l| {
             l.width = Length::Percent(1.0);
             l.height = Length::Percent(1.0);
@@ -840,7 +840,7 @@ fn error_view(ui: &Ui, gate: Gate) -> El {
                         msg
                     }
                 })
-                .style(StylePatch_danger(colors.danger))
+                .style(style_patch_danger(colors.danger))
                 .layout(|l| l.max_width = Length::Px(520.0)),
         )
         .child(
@@ -862,10 +862,10 @@ fn error_view(ui: &Ui, gate: Gate) -> El {
         )
 }
 
-fn StylePatch_bg(ui: &Ui) -> remedy_ui::style::StylePatch {
+fn style_patch_bg(ui: &Ui) -> remedy_ui::style::StylePatch {
     remedy_ui::style::StylePatch::new().background(ui.theme().colors.bg)
 }
 
-fn StylePatch_danger(color: remedy_ui::core::Color) -> remedy_ui::style::StylePatch {
+fn style_patch_danger(color: remedy_ui::core::Color) -> remedy_ui::style::StylePatch {
     remedy_ui::style::StylePatch::new().foreground(color)
 }

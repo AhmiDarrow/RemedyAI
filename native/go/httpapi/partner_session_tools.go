@@ -255,10 +255,6 @@ func toolSessionsContinue(s *Server, in partnerToolInput) (any, error) {
 		}
 		now := h.nowISO()
 		h.mu.Lock()
-		if h.liveChildrenLocked() >= partnerLiveChildrenMax {
-			h.mu.Unlock()
-			return nil, errors.New("Remedy already has the most sessions she can look after — let some finish or stop them first")
-		}
 		h.st.Children[sess.ID] = &partnerChild{
 			SessionID: sess.ID, Label: sess.Title, Task: truncateRunes(strings.TrimSpace(in.Text), 4000),
 			ParentSessionID: parent, State: partnerStateQueued, CreatedAt: now, UpdatedAt: now,

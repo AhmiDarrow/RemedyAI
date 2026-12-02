@@ -414,6 +414,11 @@ int32_t remedy_core_conpty_poll(
 /* TerminateProcess(1). Does not free the session — call close. */
 int32_t remedy_core_conpty_kill(uint64_t handle);
 
+/* End the session without freeing it: terminate the process, close the pseudo
+ * console (a blocked conpty_read then returns EOF) and stdin. Call close once
+ * no other call on the handle is in flight. Additive on ABI 7. */
+int32_t remedy_core_conpty_shutdown(uint64_t handle);
+
 /* ResizePseudoConsole to cols x rows (each 1..32767). Additive on ABI 7:
  * an older core lacks the export, which the caller reports as an error. */
 int32_t remedy_core_conpty_resize(uint64_t handle, uint16_t cols, uint16_t rows);

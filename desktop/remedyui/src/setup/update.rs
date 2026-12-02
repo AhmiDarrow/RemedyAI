@@ -70,22 +70,6 @@ impl Updater {
         }
     }
 
-    /// Ready state: notes, Later, Update & Relaunch. Nothing downloads.
-    pub fn preview() -> Self {
-        let u = Self::new();
-        u.to.set("2.1.3".into());
-        u.notes.set(
-            "Smarter token saving, local muscle sharing, talking with other bots (A2A and MCP), and house rules you can go over again after an update."
-                .into(),
-        );
-        u.url.set(
-            "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.1.3/Remedy.Desktop_2.1.3_x64-setup.exe"
-                .into(),
-        );
-        u.signature.set("preview".into());
-        u
-    }
-
     pub fn apply_release(&self, info: ReleaseInfo) {
         self.from.set(model::shell_version().into());
         self.to.set(info.version);
@@ -102,15 +86,6 @@ impl Updater {
 
     pub fn request_close(&self) {
         self.close.set(true);
-    }
-
-    /// The title-bar chip opens the screen and starts the download.
-    pub fn prepare_auto(&self) {
-        self.phase.set(UpdatePhase::Ready);
-        self.started.set(false);
-        self.error.set(String::new());
-        self.message.set(String::new());
-        self.auto_start.set(true);
     }
 
     /// Download, verify, then on Windows spawn `/S /UPDATE`. Safe to call twice.

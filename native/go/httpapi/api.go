@@ -222,12 +222,18 @@ func New(cfg Config) (*Server, error) {
 		interopLive: newInteropLiveCtl(),
 	}
 	_ = s.approvals.SyncFromConfig(LoadConfig(homeDir))
+	s.hiveFS.settleInterrupted()
 	s.ensureFace()
 	// What the owner was asked, and what they decided, belongs in the turn's
 	// evidence alongside the tool calls it gated.
-	s.approvals.SetObserver(s.turns.RecordApproval)
+	// Every change to the queue is also pushed on the sessions stream, so each
+	// window updates its approval banner at once instead of polling for it.
+	s.approvals.SetObserver(func(sessionID, id, tool, summary, decision string) {
+		s.turns.RecordApproval(sessionID, id, tool, summary, decision)
+		s.publishSessionEvent(SessionEvent{Type: "approvals_changed", SessionID: sessionID})
+	})
 	// Partner trust loop: Auto/Full must unlock coding mutations; Ask must
-	// enqueue into the same queue the Desktop banner polls.
+	// enqueue into the same queue the Desktop banner shows.
 	if cr, ok := s.runner.(*CognitionTurnRunner); ok && cr != nil {
 		cr.Approvals = s.approvals
 		if cr.HomeDir == "" {
@@ -357,6 +363,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/scheduler/jobs", s.handleSchedulerList)
 	s.mux.HandleFunc("POST /api/scheduler/jobs", s.handleSchedulerAdd)
 	s.mux.HandleFunc("POST /api/scheduler/jobs/{id}/cancel", s.handleSchedulerCancel)
+	s.mux.HandleFunc("DELETE /api/scheduler/jobs/{id}", s.handleSchedulerRemove)
 	s.mux.HandleFunc("POST /api/scheduler/goals/ready", s.handleSchedulerGoalReady)
 	s.mux.HandleFunc("GET /api/hive/roster", s.handleHiveRoster)
 	s.mux.HandleFunc("POST /api/hive/spawn", s.handleHiveSpawn)

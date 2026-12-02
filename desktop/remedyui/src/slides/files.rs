@@ -3,7 +3,6 @@
 
 use super::api;
 use super::hostcmd;
-use super::nav;
 use super::paths::{absolute_file_path, encode_query, up_target};
 use crate::runtime::Client;
 use remedy_ui::a11y::{Action, Role, Semantics};
@@ -662,7 +661,6 @@ pub fn body(ui: &Ui, model: &FilesModel) -> El {
             return;
         }
         *seen.borrow_mut() = Some(sid);
-        let pending = nav::take_pending_files_path();
         model_load.filter.set(String::new());
         model_load.status.set(String::new());
         model_load.focus.set(-1);
@@ -670,24 +668,10 @@ pub fn body(ui: &Ui, model: &FilesModel) -> El {
             model_load.root.set(String::new());
             model_load.files.set(Vec::new());
         }
-        let start = pending.unwrap_or_else(|| {
-            if model_load.preview {
-                "desktop/src".into()
-            } else {
-                ".".into()
-            }
-        });
+        let start = if model_load.preview { "desktop/src" } else { "." };
         model_load.load(&start);
         let _ = &root_for_load;
     });
-
-    let model_nav = model.clone();
-    let guard = nav::on_files_path(move |folder| {
-        let _ = nav::take_pending_files_path();
-        model_nav.filter.set(String::new());
-        model_nav.go_to(folder);
-    });
-    let _ = root.clone().on_removed(move || drop(guard));
 
     let visible: Signal<Vec<FileEntry>> = Signal::new(visible_rows(model));
     let last_visible: Rc<RefCell<Vec<FileEntry>>> = Rc::new(RefCell::new(visible.get()));

@@ -291,7 +291,7 @@ func (s *Server) deliverReactionSignal(sid, msgID, emoji, content string) (signa
 		approve := emoji == ReactionThumbsUp
 		if len(waiting) == 1 && !(approve && waiting[0].Sensitive) {
 			// "once": a thumbs-up answers this ask; it is not standing consent.
-			item, _ := s.approvals.resolve(waiting[0].ID, approve, "once")
+			item, _, changed := s.approvals.resolve(waiting[0].ID, approve, "once")
 			if item != nil && item.Status != "pending" && item.ID == waiting[0].ID &&
 				((approve && item.Status == "approved") || (!approve && item.Status == "denied")) {
 				decision := "denied"
@@ -300,7 +300,9 @@ func (s *Server) deliverReactionSignal(sid, msgID, emoji, content string) (signa
 				}
 				s.claims.queueReaction(sid, msgID, reactionSignalText(emoji, content)+
 					" The pending confirmation was "+decision+" in the app.")
-				s.approvals.notify(item, decision)
+				if changed {
+					s.approvals.notify(item, decision)
+				}
 				return "confirmation_" + decision, s.approvals.ToPublic(item)
 			}
 		}
