@@ -1397,7 +1397,9 @@ mod install_flow_tests {
         for (key, url_end) in [
             ("windows-x86_64", format!("/v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_x64-setup.exe")),
             ("linux-x86_64", format!("/v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_amd64.AppImage")),
-            ("darwin-aarch64", format!("/runtime-v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_aarch64.app.tar.gz")),
+            // Mac builds are Intel only (free runners): Apple Silicon is served
+            // the Intel app, which runs under Rosetta 2.
+            ("darwin-aarch64", format!("/runtime-v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_x64.app.tar.gz")),
             ("darwin-x86_64", format!("/runtime-v{APP_VERSION}/Remedy.Desktop_{APP_VERSION}_x64.app.tar.gz")),
         ] {
             let url = v["platforms"][key]["url"].as_str().unwrap();
