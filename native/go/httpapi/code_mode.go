@@ -139,8 +139,8 @@ func (r *CognitionTurnRunner) codeRunDescriptor() providers.RegistryTool {
 	desc := "Run JavaScript (modern syntax, async/await) that calls your other tools as functions, so several steps " +
 		"happen in one call and only what you return comes back. Use it for everything except reading and editing " +
 		"files, which have their own tools.\n" +
-		"- Call a tool: `const r = await tools.sessions.search({query: \"x\"})`. It returns the tool's result " +
-		"(parsed JSON) or throws an Error you can catch. Every call is checked and, where needed, approved by the " +
+		"- Call a tool: `const r = await tools.sessions.search({query: \"x\"})` (or just `sessions.search(...)`). It " +
+		"returns the tool's result (parsed JSON) or throws an Error you can catch when the tool fails. Every call is checked and, where needed, approved by the " +
 		"owner exactly like a direct tool call.\n" +
 		"- `help(\"sessions.search\")` returns a tool's full description and argument schema.\n" +
 		"- `print(...)` adds a line to the output; `return` a value to send it back (objects come back as JSON).\n" +
@@ -439,18 +439,33 @@ for (const id of __ids) {
   const fn = (args) => {
     const r = __call(id, JSON.stringify(args === undefined ? {} : args));
     if (!r.ok) throw new Error(id + ": " + r.error);
-    try { return JSON.parse(r.output); } catch (_) { return r.output; }
+    return __value(id, r.output);
   };
   if (node[leaf] !== undefined) Object.assign(fn, node[leaf]);
   node[leaf] = fn;
 }
+// Many tools report a failure as {ok: false, error} rather than as an error:
+// in a script that is a thrown Error too, so try/catch sees every failure.
+function __value(id, output) {
+  let v;
+  try { v = JSON.parse(output); } catch (_) { return output; }
+  if (v && typeof v === "object" && !Array.isArray(v) && v.ok === false && v.error) {
+    throw new Error(id + ": " + v.error);
+  }
+  return v;
+}
 const help = (id) => __help(String(id));
 const print = (...xs) => __print(xs.map((x) => typeof x === "string" ? x : JSON.stringify(x, null, 2)).join(" "));
 const console = { log: print, info: print, warn: print, error: print };
-const parallel = (items) => __parallel(items).map((r) => {
+const parallel = (items) => __parallel(items).map((r, i) => {
   if (!r.ok) return { error: r.error };
-  try { return JSON.parse(r.output); } catch (_) { return r.output; }
+  try { return __value(String(items[i] && items[i].tool), r.output); } catch (e) { return { error: e.message }; }
 });
+// Every tool is also reachable by its plain name (read, goals.list …) unless
+// that would hide something JavaScript already has.
+for (const k of Object.keys(tools)) {
+  if (globalThis[k] === undefined) globalThis[k] = tools[k];
+}
 `
 
 // callTool runs one call from a script through the same gate as a direct

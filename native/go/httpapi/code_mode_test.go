@@ -29,6 +29,8 @@ func (f *fakeExec) Execute(_ context.Context, call cognition.ToolCall) cognition
 			Blocks: []cognition.Block{cognition.ImageBlock("image/png", []byte{1, 2, 3})}}
 	case "broken":
 		return cognition.ToolResult{ID: call.ID, Name: call.Name, Err: "it broke", IsError: true}
+	case "goals.update":
+		return cognition.ToolResult{ID: call.ID, Name: call.Name, Output: []byte(`{"ok":false,"error":"no goal with that id"}`)}
 	}
 	return cognition.ToolResult{ID: call.ID, Name: call.Name, Output: []byte(`"ok"`)}
 }
@@ -50,7 +52,7 @@ func newCodeMode(exec *fakeExec, policy fakePolicy, gate cognition.ApprovalGate)
 	return &codeModeTools{
 		direct: exec, nested: exec, policy: policy, gate: gate,
 		emit: func(s string) { mu.Lock(); emitted = append(emitted, s); mu.Unlock() },
-		ids:  []string{"sessions.search", "computer.screenshot", "broken", "mail.send"},
+		ids:  []string{"sessions.search", "computer.screenshot", "broken", "mail.send", "goals.update"},
 	}
 }
 
@@ -148,5 +150,23 @@ func TestCodeModeSurfaceSize(t *testing.T) {
 		len(direct), size(direct), len(code), size(code), ids)
 	if size(code) >= size(direct) {
 		t.Fatal("code mode must advertise less than the direct surface")
+	}
+}
+
+// Live testing found both: models call tools by their plain names, and many
+// tools report failure as {ok:false, error}, which must reach try/catch.
+func TestCodeModePlainNamesAndSoftFailures(t *testing.T) {
+	c := newCodeMode(&fakeExec{}, fakePolicy{}, nil)
+	res := runScript(t, c, context.Background(), `
+		const r = sessions.search({query: "x"});
+		let caught = "";
+		try { goals.update({goal_id: "nope"}); } catch (e) { caught = e.message; }
+		return {n: r.sessions.length, caught};`)
+	if res.IsError {
+		t.Fatalf("script failed: %s", res.Output)
+	}
+	out := string(res.Output)
+	if !strings.Contains(out, `"n": 2`) || !strings.Contains(out, "goals.update: no goal with that id") {
+		t.Fatalf("plain names must work and {ok:false} must throw: %s", out)
 	}
 }
