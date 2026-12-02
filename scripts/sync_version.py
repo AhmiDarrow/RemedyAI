@@ -172,6 +172,33 @@ def _bump_latest_json(path: Path, ver: str) -> None:
 _SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 
 
+# The owner's manual names the build it describes; the docs test and the
+# in-app help check it against pyproject.
+MANUAL_VERSION_LINES = (
+    (ROOT / "docs" / "manual" / "00-overview.md", r"(\*\*This build\*\* \| \*\*v)[^*]+(\*\*)"),
+    (ROOT / "docs" / "manual" / "13-whats-new.md", r"(This build is \*\*v)[^*]+(\*\*\.)"),
+)
+
+
+def _manual_versions() -> list[tuple[str, str]]:
+    rows = []
+    for path, pattern in MANUAL_VERSION_LINES:
+        m = re.search(pattern.replace("[^*]+", "([^*]+)", 1), path.read_text(encoding="utf-8")) if path.exists() else None
+        rows.append((f"manual {path.name}", m.group(2) if m else "?"))
+    return rows
+
+
+def _bump_manual(ver: str) -> None:
+    for path, pattern in MANUAL_VERSION_LINES:
+        if not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8")
+        new, count = re.subn(pattern, lambda m: f"{m.group(1)}{ver}{m.group(2)}", text, count=1)
+        if count != 1:
+            raise SystemExit(f"Expected the build version line in {path}")
+        path.write_text(new, encoding="utf-8", newline="")
+
+
 def _bump_version(current: str, target: str) -> str:
     if target in ("-h", "--help", "help"):
         print(__doc__.strip(), file=sys.stderr)
@@ -237,6 +264,7 @@ def _check_aligned(expected: str) -> int:
             rows.append((label, cm.group(1) if cm else "?"))
 
     print(f"Canonical version: {expected}")
+    rows = list(rows) + _manual_versions()
     bad = 0
     for label, ver in rows:
         ok = ver == expected
@@ -300,6 +328,9 @@ def main():
     for key in ("latest_json", "remedyui_latest_json"):
         _bump_latest_json(PATHS[key], new_ver)
     print("  Updated both updater feed templates")
+
+    _bump_manual(new_ver)
+    print("  Updated the manual's build version (run scripts/sync_help_manual.py for the help copies)")
 
     print(f"\nDone! Version bumped from {current} -> {new_ver}")
     # Re-check from source
