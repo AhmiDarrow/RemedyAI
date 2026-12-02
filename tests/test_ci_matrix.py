@@ -281,6 +281,7 @@ def test_github_runs_no_ci_and_publishes_nothing() -> None:
     names = sorted(p.name for p in workflows.glob("*.yml"))
     assert names == [
         "desktop-release.yml",
+        "mac-release.yml",
         "remedyui-desktop-package.yml",
         "vault-windows-verification.yml",
         "verify-release-assets.yml",
@@ -298,6 +299,12 @@ def test_github_runs_no_ci_and_publishes_nothing() -> None:
     triggers = release.get(True) or release.get("on")
     assert set(triggers) == {"push", "workflow_dispatch"}
     assert triggers["push"] == {"tags": ["v*"]}, "builds only on release tags"
+    mac = yaml.safe_load((workflows / "mac-release.yml").read_text("utf-8"))
+    mac_triggers = mac.get(True) or mac.get("on")
+    assert mac_triggers["push"] == {"tags": ["v*"]}, "the Mac build runs on release tags too, on its own run"
+    assert not any("macos" in str(j.get("runs-on", "")) for j in release["jobs"].values()), (
+        "no Mac job holds up the release run"
+    )
     package = yaml.safe_load((workflows / "remedyui-desktop-package.yml").read_text("utf-8"))
     package_triggers = package.get(True) or package.get("on")
     assert set(package_triggers) == {"workflow_dispatch"}, "the RemedyUI package runs only by hand"
@@ -450,7 +457,8 @@ def test_runtime_assets_publish_on_a_companion_prerelease() -> None:
     # Published companion releases are re-checked on native macOS / ARM runners.
     verify = yaml.safe_load((ROOT / ".github" / "workflows" / "verify-release-assets.yml").read_text("utf-8"))
     triggers = verify.get(True) or verify.get("on")
-    assert triggers == {"release": {"types": ["published"]}}
+    assert triggers["release"] == {"types": ["published"]}
+    assert "tag" in triggers["workflow_dispatch"]["inputs"], "--add-mac reruns the check after the Mac upload"
     job = verify["jobs"]["verify-native-assets"]
     assert "runtime-v" in str(job.get("if", ""))
     assert "release.tag_name" in str(job["steps"][1]["env"]["TAG"])
@@ -599,3 +607,21 @@ def test_changelog_since_takes_every_unreleased_version() -> None:
     assert "Old." not in out and "Unreleased" not in out
     notes = rl.main_notes("2.3.0", False, changes=out)
     assert "### Full changelog" in notes and "- Clean view." in notes
+
+
+def test_skip_mac_ships_everything_but_the_mac_build() -> None:
+    """--skip-mac publishes without the Mac files and leaves Macs out of
+    latest.json (their updater stays put); --add-mac adds them later."""
+    rl = _release_local_module()
+    main, runtime, sums, _ = _good_sets(rl)
+    main = [n for n in main if not n.endswith("_x64.dmg")]
+    runtime = [n for n in runtime if ".app.tar.gz" not in n]
+    manifest = rl.build_latest_json(
+        version="1.2.0", installer_asset=main[0], windows_sig="w", appimage=main[2],
+        linux_sig="l", darwin={}, pub_date="x", skip_mac=True,
+    )
+    assert not any(k.startswith("darwin") for k in manifest["platforms"])
+    assert rl.check_release_sets("1.2.0", main, runtime, sums, manifest, skip_mac=True) == []
+    assert rl.check_release_sets("1.2.0", main, runtime, sums, manifest), "a full release still needs the Mac files"
+    assert "still building" in rl.main_notes("1.2.0", False, changes="", mac_later=True)
+    assert rl._is_mac_job("build-desktop-macos (x64, macos-15-intel)") and not rl._is_mac_job("build-desktop")

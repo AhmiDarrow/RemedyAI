@@ -13,9 +13,11 @@ RELEASE_LOCAL = ROOT / "scripts" / "release_local.py"
 
 
 def _release_pipeline_text() -> str:
-    """GitHub builds and signs (desktop-release.yml); this machine publishes
-    (scripts/release_local.py). Together they are the release pipeline."""
-    return RELEASE_YML.read_text(encoding="utf-8") + "\n" + RELEASE_LOCAL.read_text(encoding="utf-8")
+    """GitHub builds and signs (desktop-release.yml, and mac-release.yml for the
+    Mac build on its own run); this machine publishes (scripts/release_local.py).
+    Together they are the release pipeline."""
+    mac = RELEASE_YML.with_name("mac-release.yml")
+    return "\n".join(p.read_text(encoding="utf-8") for p in (RELEASE_YML, mac, RELEASE_LOCAL))
 PYPROJECT = ROOT / "pyproject.toml"
 
 

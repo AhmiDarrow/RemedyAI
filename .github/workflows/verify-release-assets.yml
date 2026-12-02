@@ -8,12 +8,19 @@ name: Verify published release assets
 on:
   release:
     types: [published]
+  # release_local.py --add-mac runs it again once the Mac build is published.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Companion release to check, e.g. runtime-v2.3.0'
+        required: true
+        type: string
 
 jobs:
   # Confirm published macOS / ARM assets match remedy-native-SHA256SUMS.txt.
   # Runs on macOS, Linux ARM, and Windows 11 ARM after the GitHub release exists.
   verify-native-assets:
-    if: ${{ startsWith(github.event.release.tag_name, 'runtime-v') }}
+    if: ${{ startsWith(github.event.release.tag_name || inputs.tag, 'runtime-v') }}
     name: Verify published macOS and ARM checksums
     strategy:
       fail-fast: false
@@ -36,7 +43,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p verify-assets
@@ -44,10 +51,21 @@ jobs:
             -p 'remedy-native-SHA256SUMS.txt' \
             -p 'remedy-runtime-*' \
             -p '*remedy_core*'
+          # The Mac build is added after the rest (mac-release.yml); until then
+          # its files are not listed, and this says so instead of failing.
+          triples=""
+          for t in ${{ matrix.triples }}; do
+            if grep -q -- "-${t}" verify-assets/remedy-native-SHA256SUMS.txt; then
+              triples="${triples} ${t}"
+            else
+              echo "::notice::${t} is not published on ${TAG} yet; not checked in this run"
+            fi
+          done
+          if [[ -z "${triples}" ]]; then exit 0; fi
           if command -v python3 >/dev/null 2>&1; then
-            python3 scripts/verify_native_release_assets.py verify-assets ${{ matrix.triples }}
+            python3 scripts/verify_native_release_assets.py verify-assets ${triples}
           else
-            python scripts/verify_native_release_assets.py verify-assets ${{ matrix.triples }}
+            python scripts/verify_native_release_assets.py verify-assets ${triples}
           fi
 
       - name: Smoke the Windows ARM64 runtime

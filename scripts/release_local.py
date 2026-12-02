@@ -44,6 +44,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OWNER = "AhmiDarrow"
 REPO = "RemedyAI"
 WORKFLOW = "desktop-release.yml"
+# The Mac build has its own run (it is the slowest job); --add-mac waits for it.
+MAC_WORKFLOW = "mac-release.yml"
 RELEASE_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$")
 
 # Every native asset the companion release must carry beyond the x86_64 pair.
@@ -68,7 +70,6 @@ ARTIFACT_DIRS = {
     "remedy-installer": "dist",
     "remedy-installer-sig": "dist",
     "remedy-linux": "dist-linux",
-    "remedy-macos-x64": "dist-macos",
     "remedy-connect-android": "dist-connect",
     "remedy-runtime-bins": "dist-native-win",
     "remedy-runtime-linux": "dist-native-linux",
@@ -76,6 +77,16 @@ ARTIFACT_DIRS = {
     "remedy-runtime-windows-arm64": "dist-native-win-arm",
 }
 MACOS_RUNTIME_PREFIX = "remedy-runtime-macos-"
+# The Mac build is the slowest job (~30 min on GitHub's Intel runner), so it is
+# its own run (mac-release.yml): the release ships without it, and --add-mac
+# adds these files once that run is green.
+MAC_ARTIFACTS = ("remedy-macos-x64",)
+MAC_NATIVE = ("remedy-runtime-x86_64-apple-darwin", "libremedy_core-x86_64-apple-darwin.dylib")
+MAC_MAIN = (r"_x64\.dmg$",)
+
+
+def _is_mac_job(name: str) -> bool:
+    return "macos" in name.lower()
 
 
 class ReleaseError(RuntimeError):
@@ -207,6 +218,7 @@ def build_latest_json(
     linux_sig: str,
     darwin: dict[str, dict[str, str]],
     pub_date: str,
+    skip_mac: bool = False,
 ) -> dict[str, object]:
     tag = f"v{version}"
     runtime_tag = f"runtime-v{version}"
@@ -222,7 +234,9 @@ def build_latest_json(
     # Intel app, which runs under Rosetta 2, so they keep receiving updates.
     if "darwin-aarch64" not in darwin and "darwin-x86_64" in darwin:
         darwin = {**darwin, "darwin-aarch64": darwin["darwin-x86_64"]}
-    for key in ("darwin-aarch64", "darwin-x86_64"):
+    # Without the Mac build, Macs are left out: their updater finds no entry
+    # and stays on its version until --add-mac writes them in.
+    for key in () if skip_mac else ("darwin-aarch64", "darwin-x86_64"):
         info = darwin.get(key) or {}
         if not info.get("url_name") or not info.get("signature"):
             raise ReleaseError(f"missing signed macOS updater asset for {key}")
@@ -255,13 +269,15 @@ def darwin_entries(names_and_sigs: dict[str, str]) -> dict[str, dict[str, str]]:
 
 
 def check_release_sets(
-    version: str, main: list[str], runtime: list[str], sums_text: str, manifest: dict[str, object]
+    version: str, main: list[str], runtime: list[str], sums_text: str, manifest: dict[str, object],
+    skip_mac: bool = False,
 ) -> list[str]:
     """Every consistency rule the old release job enforced. Empty = OK."""
     errors: list[str] = []
-    if len(main) != len(WANT_MAIN):
-        errors.append(f"main release must have {len(WANT_MAIN)} files, has {len(main)}")
-    for pat in WANT_MAIN:
+    want_main = tuple(p for p in WANT_MAIN if not (skip_mac and p in MAC_MAIN))
+    if len(main) != len(want_main):
+        errors.append(f"main release must have {len(want_main)} files, has {len(main)}")
+    for pat in want_main:
         if sum(1 for n in main if re.search(pat, n)) != 1:
             errors.append(f"main release needs exactly one file matching {pat}")
     if connect_apk_name(version) not in main:
@@ -270,8 +286,10 @@ def check_release_sets(
         "remedy-native-SHA256SUMS.txt",
         "remedy-voice-female.wav",
         "remedy-voice-male.wav",
-        f"Remedy.Desktop_{version}_x64.app.tar.gz",
-        f"Remedy.Desktop_{version}_x64.app.tar.gz.sig",
+        *(() if skip_mac else (
+            f"Remedy.Desktop_{version}_x64.app.tar.gz",
+            f"Remedy.Desktop_{version}_x64.app.tar.gz.sig",
+        )),
     ):
         if name not in runtime:
             errors.append(f"runtime release is missing {name}")
@@ -322,13 +340,13 @@ def check_ready(tag: str) -> str:
     return _run(["git", "rev-parse", f"{tag}^{{commit}}"], capture=True)
 
 
-def wait_for_build(tag: str, *, timeout_min: int) -> str:
-    """The run id of GitHub's build for `tag`, once it has completed green."""
+def wait_for_build(tag: str, *, timeout_min: int, workflow: str = WORKFLOW) -> str:
+    """The run id of GitHub's `workflow` run for `tag`, once it has completed green."""
     deadline = time.time() + timeout_min * 60
     while True:
         out = _run(
             [
-                "gh", "run", "list", "-R", f"{OWNER}/{REPO}", "--workflow", WORKFLOW,
+                "gh", "run", "list", "-R", f"{OWNER}/{REPO}", "--workflow", workflow,
                 "--branch", tag, "--event", "push", "--limit", "5",
                 "--json", "databaseId,status,conclusion,headBranch,url",
             ],
@@ -350,13 +368,15 @@ def wait_for_build(tag: str, *, timeout_min: int) -> str:
         time.sleep(60)
 
 
-def download(run_id: str, work: Path) -> None:
+def download(run_id: str, work: Path, skip_mac: bool = False) -> None:
     dl = work / "artifacts"
     if dl.exists():
         shutil.rmtree(dl)
     _run(["gh", "run", "download", run_id, "-R", f"{OWNER}/{REPO}", "-D", str(dl)])
     found = {p.name for p in dl.iterdir() if p.is_dir()}
     for name, sub in ARTIFACT_DIRS.items():
+        if skip_mac and name in MAC_ARTIFACTS:
+            continue
         src = dl / name
         if not src.is_dir():
             if name == "remedy-installer-sig":
@@ -370,6 +390,8 @@ def download(run_id: str, work: Path) -> None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, target)
     mac = [p for p in dl.iterdir() if p.is_dir() and p.name.startswith(MACOS_RUNTIME_PREFIX)]
+    if skip_mac:
+        return
     if not mac:
         raise ReleaseError("GitHub build has no macOS runtime artifacts")
     dest = work / "dist-native-macos"
@@ -380,7 +402,7 @@ def download(run_id: str, work: Path) -> None:
                 shutil.copy2(f, dest / f.name)
 
 
-def stage_native(work: Path) -> Path:
+def stage_native(work: Path, skip_mac: bool = False) -> Path:
     out = work / "dist-native"
     out.mkdir(parents=True, exist_ok=True)
     win, lin = work / "dist-native-win", work / "dist-native-linux"
@@ -403,7 +425,8 @@ def stage_native(work: Path) -> Path:
             for f in d.iterdir():
                 if f.is_file() and (f.name.startswith("remedy-runtime-") or "remedy_core" in f.name):
                     shutil.copy2(f, out / f.name)
-    missing = [n for n in REQUIRED_NATIVE if not (out / n).is_file()]
+    required = [n for n in REQUIRED_NATIVE if not (skip_mac and n in MAC_NATIVE)]
+    missing = [n for n in required if not (out / n).is_file()]
     if missing:
         raise ReleaseError("missing required native assets: " + ", ".join(missing))
     refs = ROOT / "assets" / "voice-references"
@@ -473,7 +496,7 @@ def stage_connect_apk(work: Path, version: str) -> Path:
     return apk
 
 
-def assemble(work: Path, version: str) -> tuple[Path, Path]:
+def assemble(work: Path, version: str, skip_mac: bool = False) -> tuple[Path, Path]:
     connect_apk = stage_connect_apk(work, version)
     dist = work / "dist"
     installers = list(dist.glob("*.exe"))
@@ -499,7 +522,8 @@ def assemble(work: Path, version: str) -> tuple[Path, Path]:
         if p.name.endswith(".AppImage.sig"):
             linux_sig = unwrap_sig(p.read_text(encoding="utf-8"))
     mac_dir = work / "dist-macos"
-    darwin = darwin_entries({
+    mac_dir.mkdir(parents=True, exist_ok=True)
+    darwin = {} if skip_mac else darwin_entries({
         p.name: (p.read_text(encoding="utf-8") if p.name.endswith(".sig") else "")
         for p in mac_dir.iterdir() if p.is_file()
     })
@@ -511,6 +535,7 @@ def assemble(work: Path, version: str) -> tuple[Path, Path]:
         linux_sig=linux_sig,
         darwin=darwin,
         pub_date=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        skip_mac=skip_mac,
     )
     (dist / "latest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
@@ -540,6 +565,7 @@ def assemble(work: Path, version: str) -> tuple[Path, Path]:
         sorted(p.name for p in runtime.iterdir()),
         (runtime / "remedy-native-SHA256SUMS.txt").read_text(encoding="utf-8"),
         manifest,
+        skip_mac=skip_mac,
     )
     if errors:
         raise ReleaseError("release files are inconsistent:\n  " + "\n  ".join(errors))
@@ -559,7 +585,7 @@ def runtime_notes(version: str) -> str:
     )
 
 
-def main_notes(version: str, prerelease: bool, changes: str | None = None) -> str:
+def main_notes(version: str, prerelease: bool, changes: str | None = None, mac_later: bool = False) -> str:
     pre = (
         "> **Experimental pre-release.** This line is still being proven in daily use. Installed apps do not "
         "auto-update to it; the stable release stays the one marked Latest.\n\n"
@@ -575,6 +601,8 @@ def main_notes(version: str, prerelease: bool, changes: str | None = None) -> st
     else:
         since = ""
     changes_section = f"### Full changelog{since}\n\n{changes}\n\n" if changes else ""
+    if mac_later:
+        pre += "> **Mac:** the Mac download is still building and is added to this release when it is ready.\n\n"
     return f"""## Remedy Desktop v{v}
 
 {pre}{highlights_section}{changes_section}### Which file do I need?
@@ -623,7 +651,9 @@ This release is **minisign-signed**. Windows NSIS, Linux AppImage, and macOS `.a
 """
 
 
-def publish_releases(version: str, sha: str, main: Path, runtime: Path, prerelease: bool, work: Path) -> None:
+def publish_releases(
+    version: str, sha: str, main: Path, runtime: Path, prerelease: bool, work: Path, mac_later: bool = False
+) -> None:
     repo = f"{OWNER}/{REPO}"
     rnotes = work / "runtime-notes.md"
     rnotes.write_text(runtime_notes(version), encoding="utf-8")
@@ -634,7 +664,7 @@ def publish_releases(version: str, sha: str, main: Path, runtime: Path, prerelea
     ])
     _say(f"  [ok] published runtime-v{version}")
     mnotes = work / "main-notes.md"
-    mnotes.write_text(main_notes(version, prerelease), encoding="utf-8")
+    mnotes.write_text(main_notes(version, prerelease, mac_later=mac_later), encoding="utf-8")
     cmd = [
         "gh", "release", "create", f"v{version}", "-R", repo, "--verify-tag",
         "--title", f"Remedy Desktop v{version}", "--notes-file", str(mnotes),
@@ -646,12 +676,78 @@ def publish_releases(version: str, sha: str, main: Path, runtime: Path, prerelea
     _say(f"  [ok] published v{version}")
 
 
+def add_mac(tag: str, *, timeout_min: int, work: Path, dry_run: bool) -> None:
+    """Add the Mac build to a release published with --skip-mac: the .dmg to the
+    main release; the runtime, updater tarball and signature to the companion;
+    their sums to remedy-native-SHA256SUMS.txt; and the Mac entries to latest.json."""
+    version = tag[1:]
+    repo = f"{OWNER}/{REPO}"
+    run_id = wait_for_build(tag, timeout_min=timeout_min, workflow=MAC_WORKFLOW)
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    dl = work / "artifacts"
+    _run(["gh", "run", "download", run_id, "-R", repo, "-D", str(dl),
+          *[a for name in MAC_ARTIFACTS for a in ("-n", name)],
+          "-p", f"{MACOS_RUNTIME_PREFIX}*"])
+    mac_dir = work / "dist-macos"
+    native = work / "dist-native-macos"
+    for d in (mac_dir, native):
+        d.mkdir(parents=True, exist_ok=True)
+    for p in dl.rglob("*"):
+        if not p.is_file():
+            continue
+        dest = native if p.parent.name.startswith(MACOS_RUNTIME_PREFIX) else mac_dir
+        shutil.copy2(p, dest / p.name)
+    dmg = sorted(mac_dir.glob("*.dmg"))
+    tarballs = sorted(mac_dir.glob("*.app.tar.gz")) + sorted(mac_dir.glob("*.app.tar.gz.sig"))
+    bins = [p for p in native.iterdir() if p.name in MAC_NATIVE]
+    missing = [n for n in MAC_NATIVE if n not in {p.name for p in bins}]
+    if len(dmg) != 1 or len(tarballs) != 2 or missing:
+        raise ReleaseError(f"Mac build incomplete: dmg={len(dmg)} updater={len(tarballs)} missing={missing}")
+    darwin = darwin_entries({
+        p.name: (p.read_text(encoding="utf-8") if p.name.endswith(".sig") else "") for p in tarballs
+    })
+    if "darwin-x86_64" not in darwin:
+        raise ReleaseError("Mac updater tarball or signature missing")
+    darwin["darwin-aarch64"] = darwin["darwin-x86_64"]
+
+    pub = work / "published"
+    pub.mkdir()
+    _run(["gh", "release", "download", tag, "-R", repo, "-p", "latest.json", "-D", str(pub)])
+    _run(["gh", "release", "download", f"runtime-{tag}", "-R", repo, "-p", "remedy-native-SHA256SUMS.txt", "-D", str(pub)])
+    feed = json.loads((pub / "latest.json").read_text(encoding="utf-8"))
+    base = f"https://github.com/{OWNER}/{REPO}/releases/download/runtime-{tag}"
+    for key in ("darwin-aarch64", "darwin-x86_64"):
+        feed["platforms"][key] = {"signature": darwin[key]["signature"], "url": f"{base}/{darwin[key]['url_name']}"}
+    (pub / "latest.json").write_text(json.dumps(feed, indent=2) + "\n", encoding="utf-8")
+    sums = (pub / "remedy-native-SHA256SUMS.txt").read_text(encoding="utf-8")
+    listed = {line.split()[-1].lstrip("*") for line in sums.splitlines() if line.strip()}
+    sums += sha256sums([p for p in bins if p.name not in listed])
+    (pub / "remedy-native-SHA256SUMS.txt").write_text(sums, encoding="utf-8")
+    _say(f"  [ok] Mac build staged: {dmg[0].name}, {len(tarballs)} updater files, {len(bins)} runtime files")
+    if dry_run:
+        return
+    _run(["gh", "release", "upload", f"runtime-{tag}", "-R", repo, "--clobber",
+          *[str(p) for p in (*bins, *tarballs, pub / "remedy-native-SHA256SUMS.txt")]])
+    _run(["gh", "release", "upload", tag, "-R", repo, "--clobber", str(dmg[0]), str(pub / "latest.json")])
+    notes = main_notes(version, is_prerelease((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), version))
+    (work / "main-notes.md").write_text(notes, encoding="utf-8")
+    _run(["gh", "release", "edit", tag, "-R", repo, "--notes-file", str(work / "main-notes.md")])
+    _say(f"  [ok] Mac build added to {tag} and runtime-{tag}; latest.json now serves Macs")
+    # Check the Mac runtime on a Mac now that it is published.
+    _run(["gh", "workflow", "run", "verify-release-assets.yml", "-R", repo, "-f", f"tag=runtime-{tag}"])
+    _say("  [ok] started the published-asset check for the Mac runtime")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tag", help="release tag, e.g. v0.72.0")
     parser.add_argument("--dry-run", action="store_true", help="check and stage everything; publish nothing")
     parser.add_argument("--wait-min", type=int, default=180, help="how long to wait for GitHub's build")
     parser.add_argument("--work", default=str(ROOT / ".release-work"), help="staging directory (gitignored)")
+    parser.add_argument("--add-mac", action="store_true",
+                        help="add the finished Mac build (mac-release.yml) to the published release")
     args = parser.parse_args(argv)
 
     tag = args.tag if args.tag.startswith("v") else f"v{args.tag}"
@@ -662,18 +758,24 @@ def main(argv: list[str] | None = None) -> int:
     work = Path(args.work)
     try:
         _say(f"release_local: {tag}{' (dry run)' if args.dry_run else ''}")
+        if args.add_mac:
+            add_mac(tag, timeout_min=args.wait_min, work=work, dry_run=args.dry_run)
+            _say("release_local: Mac build added." if not args.dry_run else "release_local: dry run passed.")
+            return 0
         sha = check_ready(tag)
+        # The Mac build is its own run: the release ships without it and
+        # --add-mac adds it once that run is green.
         run_id = wait_for_build(tag, timeout_min=args.wait_min)
         if work.exists():
             shutil.rmtree(work)
         work.mkdir(parents=True)
-        download(run_id, work)
-        stage_native(work)
-        main_dir, runtime_dir = assemble(work, version)
+        download(run_id, work, skip_mac=True)
+        stage_native(work, skip_mac=True)
+        main_dir, runtime_dir = assemble(work, version, skip_mac=True)
         prerelease = is_prerelease((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), version)
         _say(f"  channel: {'prerelease' if prerelease else 'stable'}")
         if not args.dry_run:
-            publish_releases(version, sha, main_dir, runtime_dir, prerelease, work)
+            publish_releases(version, sha, main_dir, runtime_dir, prerelease, work, mac_later=True)
     except ReleaseError as exc:
         _say(f"release_local: FAILED: {exc}")
         return 1

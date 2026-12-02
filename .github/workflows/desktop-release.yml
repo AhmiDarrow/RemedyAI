@@ -9,7 +9,8 @@ name: Desktop Release (signed builds)
 #
 # A tag push (v*) checks that every version surface reads the release version
 # and that the commit is on master, then builds every platform and keeps the
-# signed packages and runtime binaries as run artifacts. Nothing here creates
+# signed packages and runtime binaries as run artifacts. The Mac build runs
+# on its own (mac-release.yml) so this run finishes without waiting for it. Nothing here creates
 # or edits a release: release_local.py waits for this run, downloads its
 # artifacts, checks and assembles them, and publishes.
 #
@@ -628,79 +629,6 @@ jobs:
             desktop/bin/libremedy_core-aarch64-unknown-linux-gnu.so
           retention-days: 7
 
-  # Free runners only: Apple Silicon runners (macos-15) are billed on this
-  # account, so the Mac builds run on macos-15-intel. Apple Silicon Macs run
-  # the Intel build under Rosetta 2.
-  # Prebuilt Go/Zig runtimes, built natively on macos-15-intel. Zig 0.16 only auto-fills Apple
-  # framework search paths for a native target, so do not pass
-  # -Dtarget=x86_64-macos from arm64 (v0.68.0 / v0.68.1 failed there).
-  # The unsigned (ad-hoc) desktop bundles are built in
-  # build-desktop-macos, also on the matching native runner. There are no
-  # Apple Developer credentials in this project, so the app is not notarized.
-  build-runtime-macos:
-    needs: verify
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15-intel
-            goarch: amd64
-            triple: x86_64-apple-darwin
-    runs-on: ${{ matrix.os }}
-    env:
-      REMEDY_RELEASE_VERSION: ${{ needs.verify.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version-file: native/go/go.mod
-          cache-dependency-path: native/go/go.sum
-
-      - name: Setup Zig
-        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
-        with:
-          version: 0.16.0
-
-      - name: Setup Rust (mobile-data endpoint sidecar)
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Stamp release version
-        run: python3 scripts/sync_version.py "${REMEDY_RELEASE_VERSION}"
-
-      - name: Build native macOS runtime
-        env:
-          GOARCH: ${{ matrix.goarch }}
-          TRIPLE: ${{ matrix.triple }}
-        run: |
-          set -euo pipefail
-          mkdir -p desktop/bin
-          cd native/go
-          CGO_ENABLED=0 GOARCH="${GOARCH}" go build -trimpath -ldflags '-s -w' \
-            -o "../../desktop/bin/remedy-runtime-${TRIPLE}" ./cmd/remedy-runtime
-          cd ../zig
-          zig build -Doptimize=ReleaseSafe
-          cp zig-out/lib/libremedy_core.dylib "../../desktop/bin/libremedy_core-${TRIPLE}.dylib"
-          chmod +x "../../desktop/bin/remedy-runtime-${TRIPLE}"
-          cd ../..
-          python3 scripts/check_remedy_core_isa.py "desktop/bin/libremedy_core-${TRIPLE}.dylib"
-          # remedy-iroh: "Reach this PC from mobile data" (opt-in, externalBin).
-          # Native runner per triple, so the host target is the right one.
-          cargo build --release --locked --bin remedy-iroh --manifest-path native/iroh/Cargo.toml
-          cp native/iroh/target/release/remedy-iroh "desktop/bin/remedy-iroh-${TRIPLE}"
-          chmod +x "desktop/bin/remedy-iroh-${TRIPLE}"
-
-      - name: Upload macOS runtime
-        uses: actions/upload-artifact@v4
-        with:
-          name: remedy-runtime-macos-${{ matrix.triple }}
-          path: |
-            desktop/bin/remedy-runtime-${{ matrix.triple }}
-            desktop/bin/remedy-iroh-${{ matrix.triple }}
-            desktop/bin/libremedy_core-${{ matrix.triple }}.dylib
-          retention-days: 7
-
   build-desktop-linux:
     needs: verify
     runs-on: ubuntu-22.04
@@ -759,85 +687,5 @@ jobs:
             desktop/remedyui/target/packaging/Remedy.Desktop_*_amd64.AppImage.sig
             desktop/remedyui/target/packaging/Remedy.Desktop_*_amd64.deb
             desktop/remedyui/target/packaging/Remedy.Desktop_*_amd64.deb.sig
-          if-no-files-found: error
-          retention-days: 7
-
-  # Unsigned / ad-hoc codesign (`codesign --force --deep --sign -`, in
-  # package-macos.sh). No Apple Developer credentials or notarization.
-  # Users first-open with right-click Open or `xattr -dr com.apple.quarantine`.
-  # Updater signatures are minisign, same as Windows and Linux, over the
-  # .app.tar.gz for each arch.
-  build-desktop-macos:
-    needs: verify
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
-    env:
-      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-      CARGO_BUILD_JOBS: "4"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Intel only: see the free-runner note above build-runtime-macos.
-          - asset_arch: x64
-            runner: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Allow cargo to read RemedyUI
-        shell: bash
-        env:
-          TOKEN: ${{ secrets.REMEDYUI_READ_TOKEN || github.token }}
-        run: |
-          set -euo pipefail
-          git config --global url."https://x-access-token:${TOKEN}@github.com/AhmiDarrow/RemedyUI".insteadOf "https://github.com/AhmiDarrow/RemedyUI"
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      # The package holds the runtime and the capability core, built here.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version-file: native/go/go.mod
-          cache-dependency-path: native/go/go.sum
-
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
-        with:
-          version: 0.16.0
-
-      # Homebrew builds for the runner's own CPU; the release archive is Apple silicon only.
-      - name: Install minisign
-        run: |
-          set -euo pipefail
-          brew install minisign
-          command -v minisign
-
-      - name: Package
-        working-directory: desktop/remedyui
-        env:
-          MACOSX_DEPLOYMENT_TARGET: '12.0'
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: bash ./packaging/package-macos.sh --jobs 4
-
-      - name: The update payload must be signed
-        env:
-          ASSET_ARCH: ${{ matrix.asset_arch }}
-        run: |
-          set -euo pipefail
-          ls -la desktop/remedyui/target/packaging/
-          TAR=$(ls desktop/remedyui/target/packaging/Remedy.Desktop_*_${ASSET_ARCH}.app.tar.gz | head -1)
-          if [[ ! -f "${TAR}.sig" ]]; then
-            echo "::error::No updater signature for ${TAR}. Signed auto-update is required."
-            exit 1
-          fi
-
-      - name: Upload macOS packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: remedy-macos-${{ matrix.asset_arch }}
-          path: |
-            desktop/remedyui/target/packaging/Remedy.Desktop_*.dmg
-            desktop/remedyui/target/packaging/Remedy.Desktop_*.app.tar.gz
-            desktop/remedyui/target/packaging/Remedy.Desktop_*.app.tar.gz.sig
           if-no-files-found: error
           retention-days: 7
