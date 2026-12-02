@@ -430,6 +430,7 @@ mod scroll_probe {
             let offset = ui.scroll_offset(scroll.id()).y;
             assert!(offset > 0.0, "Settings must overflow to measure scrolling");
             let mut times = Vec::new();
+            let (mut restyled, mut laid_out, mut repainted, mut layers) = (0usize, 0usize, 0usize, 0usize);
             for i in 0..60 {
                 let target = if i % 2 == 0 { 0.0 } else { offset };
                 scroll.scroll_to_exact(Vec2::new(0.0, target));
@@ -437,7 +438,18 @@ mod scroll_probe {
                 app.frames(1);
                 times.push(t.elapsed().as_secs_f64() * 1000.0);
                 assert_eq!(ui.scroll_offset(scroll.id()).y, target);
+                let st = ui.last_frame_stats();
+                restyled += st.restyled;
+                laid_out += st.laid_out;
+                repainted += st.repainted.len();
+                layers += usize::from(st.layers);
             }
+            println!(
+                "PROBE per scroll frame {width}x{height} @{scale}: restyled {:.0}, laid out {:.0}, repainted {:.0}, layers rebuilt {layers}/60",
+                restyled as f64 / 60.0,
+                laid_out as f64 / 60.0,
+                repainted as f64 / 60.0,
+            );
             times.sort_by(f64::total_cmp);
             println!(
                 "PROBE CPU scroll {width}x{height} @{scale}: median {:.2} ms, p95 {:.2} ms, worst {:.2} ms",
