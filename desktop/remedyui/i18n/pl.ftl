@@ -2748,3 +2748,9 @@ mind-offline-command = Umysł nie jest połączony, więc polecenie nie zostało
 settings-tools-code = Tryb kodu
 settings-tools-direct = Jedno na działanie
 settings-tools-hint = Tryb kodu daje jej narzędzia do plików bezpośrednio i jedno narzędzie skryptowe, które wywołuje całą resztę, więc kilka kroków zajmuje jedno wywołanie, a kontekst wypełnia tylko wynik. Każde wywołanie jest nadal sprawdzane i zatwierdzane jak zwykle.
+work-script-calls = { $count ->
+    [one] { $count } wywołanie
+    [few] { $count } wywołania
+   *[other] { $count } wywołań
+}
+work-script-failed = nieudane: { $count }

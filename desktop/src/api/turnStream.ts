@@ -119,7 +119,7 @@ export type TurnStreamHandlers = {
   onDone: (data: StreamDonePayload) => void
   onError: (message: string) => void
   onThinking?: (text: string, meta?: { replace?: boolean }) => void
-  onToolCall?: (name: string, args?: Record<string, unknown>, callId?: string) => void
+  onToolCall?: (name: string, args?: Record<string, unknown>, callId?: string, parent?: string) => void
   onToolResult?: (
     name: string,
     preview?: string,
@@ -202,7 +202,12 @@ function routeFrame(
         payload.args && typeof payload.args === 'object' && !Array.isArray(payload.args)
           ? (payload.args as Record<string, unknown>)
           : undefined
-      handlers.onToolCall?.(payload.name, args, readCallId(payload))
+      handlers.onToolCall?.(
+        payload.name,
+        args,
+        readCallId(payload),
+        typeof payload.parent === 'string' && payload.parent ? payload.parent : undefined,
+      )
       break
     }
     case 'tool_result':

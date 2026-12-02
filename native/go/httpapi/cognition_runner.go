@@ -55,6 +55,8 @@ type CognitionTurnRunner struct {
 	// turn to check their plumbing. Production leaves it false, so a model
 	// can only run the tools it was shown.
 	reachHiddenTools bool
+	// scriptStates keeps each chat's code-mode `state` between run calls.
+	scriptStates codeScriptStates
 }
 
 // NewCognitionTurnRunner builds a runner on the real Tool ABI registry (Go
@@ -981,15 +983,19 @@ func (r *CognitionTurnRunner) runEngine(
 		// Code mode: a run script's calls go through this same policy, gate
 		// and bound executor, and show in the stream like direct calls.
 		Tools: &emittingTools{inner: &codeModeTools{
-			direct:   bound,
-			nested:   &emittingTools{inner: bound, emit: safeEmit, steerWake: req.SteerWake},
-			policy:   policy,
-			gate:     approve,
-			emit:     safeEmit,
-			registry: r.Registry,
-			ids:      r.codeCatalogIDs(),
-			budget:   scriptBudget,
-			runFor:   scriptTime,
+			direct:      bound,
+			nested:      &emittingTools{inner: bound, emit: safeEmit, steerWake: req.SteerWake},
+			policy:      policy,
+			gate:        approve,
+			emit:        safeEmit,
+			registry:    r.Registry,
+			ids:         r.codeCatalogIDs(),
+			catalog:     r.codeCatalog(),
+			budget:      scriptBudget,
+			runFor:      scriptTime,
+			maxParallel: turnCfg.ParallelLimit(),
+			states:      &r.scriptStates,
+			sessionID:   req.SessionID,
 		}, emit: safeEmit, steerWake: req.SteerWake},
 		Policy:            policy,
 		Config:            turnCfg,
@@ -1762,6 +1768,23 @@ func formatToolCallToken(call cognition.ToolCall) string {
 	b, err := json.Marshal(obj)
 	if err != nil {
 		return "@@tool_call:" + call.Name + "\n"
+	}
+	return "@@tool_call:" + string(b) + "\n"
+}
+
+// formatNestedToolCallToken is formatToolCallToken for a call a code-mode
+// script made: parent names the run call it belongs to, so the stream and the
+// windows can group a script's calls under it.
+func formatNestedToolCallToken(call cognition.ToolCall, parent string) string {
+	args := map[string]any{}
+	if len(call.Input) > 0 {
+		if err := json.Unmarshal(call.Input, &args); err != nil {
+			args = map[string]any{"_raw": string(call.Input)}
+		}
+	}
+	b, err := json.Marshal(map[string]any{"name": call.Name, "args": args, "id": call.ID, "parent": parent})
+	if err != nil {
+		return formatToolCallToken(call)
 	}
 	return "@@tool_call:" + string(b) + "\n"
 }

@@ -123,32 +123,70 @@ func (r *CognitionTurnRunner) codeCatalogIDs() []string {
 	return ids
 }
 
-func (r *CognitionTurnRunner) codeRunDescriptor() providers.RegistryTool {
-	var lines []string
-	if r != nil && r.Registry != nil {
-		for _, d := range r.Registry.List() {
-			if !modelVisibleTool(d.ID) || d.ID == codeRunTool {
-				continue
-			}
-			if _, direct := codeDirectTools[d.ID]; direct {
-				continue
-			}
-			lines = append(lines, codeSignature(d.ID, tools.ModelInputSchema(d.InputSchema))+" — "+firstSentence(d.Description))
+// codeCatalog is every tool a script can call, as search() returns them.
+func (r *CognitionTurnRunner) codeCatalog() []codeCatalogEntry {
+	if r == nil || r.Registry == nil {
+		return nil
+	}
+	callable := map[string]bool{}
+	for _, id := range r.codeCatalogIDs() {
+		callable[id] = true
+	}
+	var out []codeCatalogEntry
+	for _, d := range r.Registry.List() {
+		if callable[d.ID] {
+			out = append(out, codeCatalogEntry{
+				ID:          d.ID,
+				Signature:   codeSignature(d.ID, tools.ModelInputSchema(d.InputSchema)),
+				Description: firstSentence(d.Description),
+			})
 		}
 	}
-	desc := "Run JavaScript (modern syntax, async/await) that calls your other tools as functions, so several steps " +
-		"happen in one call and only what you return comes back. Use it for everything except reading and editing " +
-		"files, which have their own tools.\n" +
-		"- Call a tool: `const r = await tools.sessions.search({query: \"x\"})` (or just `sessions.search(...)`). It " +
-		"returns the tool's result (parsed JSON) or throws an Error you can catch when the tool fails. Every call is checked and, where needed, approved by the " +
-		"owner exactly like a direct tool call.\n" +
-		"- `help(\"sessions.search\")` returns a tool's full description and argument schema.\n" +
+	return out
+}
+
+func (r *CognitionTurnRunner) codeRunDescriptor() providers.RegistryTool {
+	// Remedy's own tools are listed; a connector's tools are named by their
+	// connector and found with search(), so the description stays the same
+	// size however many tools the owner's connectors bring.
+	var lines []string
+	connectors := map[string]int{}
+	for _, t := range r.codeCatalog() {
+		if _, direct := codeDirectTools[t.ID]; direct {
+			continue
+		}
+		if server := mcpServerOf(t.ID); server != "" {
+			connectors[server]++
+			continue
+		}
+		lines = append(lines, t.Signature+" — "+t.Description)
+	}
+	servers := make([]string, 0, len(connectors))
+	for name := range connectors {
+		servers = append(servers, name)
+	}
+	sort.Strings(servers)
+	for _, name := range servers {
+		lines = append(lines, fmt.Sprintf("%s%s.* — %d tools from the %s connector; find them with search() and help()",
+			mcpToolPrefix, name, connectors[name], name))
+	}
+	desc := "Run JavaScript (modern syntax, async/await) that calls your other tools as functions. One script can make " +
+		"hundreds of calls (loop over results, fan out, follow up), and only what you return comes back to you. Use it " +
+		"for everything except editing files and running commands, which have their own tools.\n" +
+		"- Call a tool: `const r = await tools.sessions.search({query: \"x\"})` (or just `await sessions.search(...)`). It " +
+		"returns a Promise of the tool's result (parsed JSON) and throws an Error you can catch when the tool fails. " +
+		"Every call is checked and, where needed, approved by the owner exactly like a direct tool call.\n" +
+		"- Calls you start together run together: `await Promise.all(urls.map((u) => web.fetch({url: u})))`. Reads run " +
+		"in parallel; a call that changes something runs alone, in the order you made it.\n" +
+		"- `await parallel([{tool: \"web.fetch\", args: {...}}, ...])` does the same and gives {error} for a failed call " +
+		"instead of throwing.\n" +
+		"- `search(\"what you need\")` finds tools by what they do; `help(\"sessions.search\")` gives one tool's full " +
+		"description and argument schema.\n" +
+		"- `state` is an object kept between your run calls in this chat: store progress, partial results or a cursor.\n" +
 		"- `print(...)` adds a line to the output; `return` a value to send it back (objects come back as JSON).\n" +
-		"- `parallel([{tool: \"web.fetch\", args: {...}}, ...])` runs calls together and returns their results in " +
-		"order ({error} for a call that failed).\n" +
 		"- Images a tool returns (screenshots) are attached to the result.\n" +
-		"- Filter and summarise in code; return what you need, not whole dumps.\n" +
-		"- read, glob and grep work here too, for scanning many files; edit files and run commands with their own tools.\n" +
+		"- Filter, count and summarise in code; return what you need, not whole dumps.\n" +
+		"- read, glob and grep work here too, for scanning many files.\n" +
 		"Tools:\n" + strings.Join(lines, "\n")
 	return providers.RegistryTool{
 		ID:          codeRunTool,
@@ -242,6 +280,52 @@ type codeModeTools struct {
 	budget int64
 	used   atomic.Int64
 	runFor time.Duration
+	// maxParallel is how many read-only calls run at once (the engine's own
+	// batch limit); catalog is what search() looks through.
+	maxParallel int
+	catalog     []codeCatalogEntry
+	// states keeps each chat's script `state` between run calls.
+	states    *codeScriptStates
+	sessionID string
+}
+
+// codeCatalogEntry is one tool as search() and the run description show it.
+type codeCatalogEntry struct {
+	ID          string `json:"id"`
+	Signature   string `json:"signature"`
+	Description string `json:"description"`
+}
+
+// codeScriptStates holds each chat's script `state` (as JSON) while the
+// runtime runs. shortcut: lost when the runtime restarts; persist with the
+// session if owners come to rely on it across restarts.
+type codeScriptStates struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func (c *codeModeTools) loadState() string {
+	if c.states == nil {
+		return "{}"
+	}
+	c.states.mu.Lock()
+	defer c.states.mu.Unlock()
+	if v, ok := c.states.m[c.sessionID]; ok {
+		return v
+	}
+	return "{}"
+}
+
+func (c *codeModeTools) saveState(v string) {
+	if c.states == nil {
+		return
+	}
+	c.states.mu.Lock()
+	defer c.states.mu.Unlock()
+	if c.states.m == nil {
+		c.states.m = map[string]string{}
+	}
+	c.states.m[c.sessionID] = v
 }
 
 func (c *codeModeTools) Execute(ctx context.Context, call cognition.ToolCall) cognition.ToolResult {
@@ -270,21 +354,31 @@ func (c *codeModeTools) run(ctx context.Context, call cognition.ToolCall) cognit
 
 	vm := goja.New()
 	vm.SetFieldNameMapper(goja.TagFieldNameMapper("json", true))
+	// Calls a script makes run under their own context: Stop, a decline or
+	// the script ending cancels every call still in flight.
+	callCtx, cancelCalls := context.WithCancel(ctx)
+	var inflight sync.WaitGroup
+	defer func() {
+		cancelCalls()
+		inflight.Wait()
+	}()
 	var (
-		mu      sync.Mutex
-		out     []string
-		blocks  []cognition.Block
-		seq     atomic.Int64
-		stopped atomic.Value // errScriptStopped
+		mu       sync.Mutex
+		out      []string
+		blocks   []cognition.Block
+		seq      atomic.Int64
+		stopped  atomic.Value // errScriptStopped
+		stopOnce sync.Once
+		stopCh   = make(chan struct{})
 	)
 	stop := func(why string) {
-		if stopped.Load() == nil {
-			stopped.Store(errScriptStopped{why})
+		if stopped.CompareAndSwap(nil, errScriptStopped{why}) {
+			cancelCalls()
 		}
+		stopOnce.Do(func() { close(stopCh) })
 		vm.Interrupt(errScriptStopped{why})
 	}
 
-	// Stop (or the turn ending) interrupts the script at once.
 	done := make(chan struct{})
 	defer close(done)
 	var deadline <-chan time.Time
@@ -304,92 +398,116 @@ func (c *codeModeTools) run(ctx context.Context, call cognition.ToolCall) cognit
 	}()
 	go c.watchMemory(done, stop)
 
-	callOne := func(id string, args []byte) cognition.ToolResult {
-		if c.budget > 0 && c.used.Add(1) > c.budget {
-			stop(fmt.Sprintf("the script was stopped: this turn has used all %d tool calls it may make", c.budget))
-			return cognition.ToolResult{Name: id, Err: "tool budget used up", IsError: true}
-		}
-		n := seq.Add(1)
-		res := c.callTool(ctx, fmt.Sprintf("%s.%d", call.ID, n), id, args)
-		if len(res.Blocks) > 0 {
-			mu.Lock()
-			blocks = append(blocks, res.Blocks...)
-			mu.Unlock()
-		}
-		return res
-	}
 	envelope := func(res cognition.ToolResult) map[string]any {
 		if res.Err != "" || res.IsError {
 			msg := res.Err
 			if msg == "" {
 				msg = strings.TrimSpace(string(res.Output))
 			}
-			if errors.Is(ctx.Err(), context.Canceled) {
-				msg = "the script was stopped"
+			if s, ok := stopped.Load().(errScriptStopped); ok {
+				msg = s.why
 			}
 			return map[string]any{"ok": false, "error": msg}
 		}
 		return map[string]any{"ok": true, "output": string(res.Output)}
 	}
 
-	_ = vm.Set("__ids", c.ids)
-	_ = vm.Set("__call", func(id string, argsJSON string) map[string]any {
-		res := callOne(id, []byte(argsJSON))
-		if why := c.declined(res); why != "" {
-			stop(why)
-		}
-		return envelope(res)
-	})
-	_ = vm.Set("__parallel", func(items []map[string]any) []map[string]any {
-		results := make([]map[string]any, len(items))
-		calls := make([]cognition.ToolCall, len(items))
-		concurrent := true
-		order, ordered := c.policy.(cognition.ConcurrencyPolicy)
-		for i, it := range items {
-			id, _ := it["tool"].(string)
-			args, _ := json.Marshal(it["args"])
-			if it["args"] == nil {
-				args = []byte("{}")
-			}
-			calls[i] = cognition.ToolCall{Name: id, Input: args}
-			if !ordered || !order.Concurrent(calls[i]) {
-				concurrent = false
-			}
-		}
-		raw := make([]cognition.ToolResult, len(items))
+	// Concurrency: calls that only read run together, as many at once as the
+	// engine allows a batch; a call that changes something holds the whole
+	// script to itself and runs in the order the script made it, so an edit
+	// never races another call and never overtakes the step before it.
+	type settled struct {
+		resolve func(any) error
+		value   map[string]any
+	}
+	results := make(chan settled)
+	loopDone := make(chan struct{})
+	order, ordered := c.policy.(cognition.ConcurrencyPolicy)
+	pool := make(chan struct{}, max(1, c.maxParallel))
+	var (
+		rw       sync.RWMutex
+		turnMu   sync.Mutex
+		turnCond = sync.NewCond(&turnMu)
+		nextTurn int
+		tickets  int
+		pending  int
+	)
+	startCall := func(name, argsJSON string) *goja.Promise {
+		p, resolve, _ := vm.NewPromise()
+		pending++
+		n := seq.Add(1)
+		id := fmt.Sprintf("%s.%d", call.ID, n)
+		tc := cognition.ToolCall{ID: id, Name: strings.TrimSpace(name), Input: []byte(argsJSON)}
+		concurrent := ordered && order.Concurrent(tc)
+		ticket := -1
 		if !concurrent {
-			for i, cl := range calls {
-				raw[i] = callOne(cl.Name, cl.Input)
-				if c.declined(raw[i]) != "" {
-					break // the owner said no: nothing after it runs
-				}
-			}
-		} else {
-			var wg sync.WaitGroup
-			for i, cl := range calls {
-				wg.Add(1)
-				go func(i int, cl cognition.ToolCall) {
-					defer wg.Done()
-					raw[i] = callOne(cl.Name, cl.Input)
-				}(i, cl)
-			}
-			wg.Wait()
+			ticket = tickets
+			tickets++
 		}
-		for i, res := range raw {
+		if n%25 == 0 {
+			c.emit(fmt.Sprintf("@@status:Script running: %d tool calls so far…\n", n))
+		}
+		inflight.Add(1)
+		go func() {
+			defer inflight.Done()
+			if concurrent {
+				pool <- struct{}{}
+				rw.RLock()
+			} else {
+				turnMu.Lock()
+				for nextTurn != ticket {
+					turnCond.Wait()
+				}
+				turnMu.Unlock()
+				rw.Lock()
+			}
+			var res cognition.ToolResult
+			switch {
+			case callCtx.Err() != nil:
+				res = cognition.ToolResult{ID: id, Name: tc.Name, Err: "the script was stopped", IsError: true}
+			case c.budget > 0 && c.used.Add(1) > c.budget:
+				stop(fmt.Sprintf("the script was stopped: this turn has used all %d tool calls it may make", c.budget))
+				res = cognition.ToolResult{ID: id, Name: tc.Name, Err: "tool budget used up", IsError: true}
+			default:
+				res = c.callTool(callCtx, call.ID, tc)
+			}
+			if concurrent {
+				rw.RUnlock()
+				<-pool
+			} else {
+				rw.Unlock()
+				turnMu.Lock()
+				nextTurn++
+				turnCond.Broadcast()
+				turnMu.Unlock()
+			}
+			if len(res.Blocks) > 0 {
+				mu.Lock()
+				blocks = append(blocks, res.Blocks...)
+				mu.Unlock()
+			}
 			if why := c.declined(res); why != "" {
 				stop(why)
 			}
-			results[i] = envelope(res)
-		}
-		return results
-	})
+			select {
+			case results <- settled{resolve, envelope(res)}:
+			case <-loopDone:
+			}
+		}()
+		return p
+	}
+
+	_ = vm.Set("__ids", c.ids)
+	_ = vm.Set("__catalog", c.catalog)
+	_ = vm.Set("__state", c.loadState())
+	_ = vm.Set("__start", startCall)
 	_ = vm.Set("__help", func(id string) string {
 		if c.registry == nil {
 			return "no tools"
 		}
 		d, err := c.registry.Latest(id)
 		if err != nil || !modelVisibleTool(id) {
-			return "no tool named " + id
+			return "no tool named " + id + "; search(\"...\") finds tools by what they do"
 		}
 		return d.ID + ": " + d.Description + "\nArguments (JSON schema): " + string(tools.ModelInputSchema(d.InputSchema))
 	})
@@ -402,48 +520,57 @@ func (c *codeModeTools) run(ctx context.Context, call cognition.ToolCall) cognit
 		return fail("code mode could not start: " + err.Error())
 	}
 
+	finish := func(value, errMsg string, isErr bool) cognition.ToolResult {
+		close(loopDone)
+		vm.ClearInterrupt()
+		if v, err := vm.RunString("JSON.stringify(state)"); err == nil && !goja.IsUndefined(v) {
+			c.saveState(v.String())
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return c.finish(call, out, blocks, value, errMsg, isErr)
+	}
+
 	v, err := vm.RunString("(async () => {\n" + in.Code + "\n})()")
+	var p *goja.Promise
+	if err == nil {
+		var ok bool
+		if p, ok = v.Export().(*goja.Promise); !ok {
+			return finish("", "the script did not run as an async function", true)
+		}
+	}
+	// The event loop: each finished call settles its promise on this goroutine
+	// (goja is single-threaded), then the script runs on until it awaits again.
+	for err == nil && p.State() == goja.PromiseStatePending && pending > 0 {
+		select {
+		case r := <-results:
+			pending--
+			_ = r.resolve(r.value)
+			_, err = vm.RunString("")
+		case <-stopCh:
+			err = errScriptStopped{}
+		}
+	}
 	if s, ok := stopped.Load().(errScriptStopped); ok {
-		return c.finish(call, out, blocks, "", s.why, true)
+		return finish("", s.why, true)
 	}
 	if err != nil {
-		return c.finish(call, out, blocks, "", scriptError(err), true)
-	}
-	p, ok := v.Export().(*goja.Promise)
-	if !ok {
-		return c.finish(call, out, blocks, "", "the script did not run as an async function", true)
+		return finish("", scriptError(err), true)
 	}
 	switch p.State() {
 	case goja.PromiseStateRejected:
-		return c.finish(call, out, blocks, "", jsErrorText(vm, p.Result()), true)
+		return finish("", jsErrorText(vm, p.Result()), true)
 	case goja.PromiseStatePending:
-		return c.finish(call, out, blocks, "", "the script ended while still waiting on something that never finished "+
+		return finish("", "the script ended while still waiting on something that never finished "+
 			"(there are no timers or events here; await tool calls only)", true)
 	}
-	return c.finish(call, out, blocks, jsValueText(vm, p.Result()), "", false)
+	return finish(jsValueText(vm, p.Result()), "", false)
 }
 
 // codeModePrelude builds the `tools` tree and the helpers on top of the Go
 // bindings. A tool id that is also a namespace ("a" and "a.b") keeps both.
 const codeModePrelude = `
 "use strict";
-const tools = {};
-for (const id of __ids) {
-  const parts = id.split(".");
-  let node = tools;
-  for (let i = 0; i < parts.length - 1; i++) {
-    if (node[parts[i]] === undefined) node[parts[i]] = {};
-    node = node[parts[i]];
-  }
-  const leaf = parts[parts.length - 1];
-  const fn = (args) => {
-    const r = __call(id, JSON.stringify(args === undefined ? {} : args));
-    if (!r.ok) throw new Error(id + ": " + r.error);
-    return __value(id, r.output);
-  };
-  if (node[leaf] !== undefined) Object.assign(fn, node[leaf]);
-  node[leaf] = fn;
-}
 // Many tools report a failure as {ok: false, error} rather than as an error:
 // in a script that is a thrown Error too, so try/catch sees every failure.
 function __value(id, output) {
@@ -454,13 +581,49 @@ function __value(id, output) {
   }
   return v;
 }
+function __args(args) { return JSON.stringify(args === undefined ? {} : args); }
+const tools = {};
+for (const id of __ids) {
+  const parts = id.split(".");
+  let node = tools;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (node[parts[i]] === undefined) node[parts[i]] = {};
+    node = node[parts[i]];
+  }
+  const leaf = parts[parts.length - 1];
+  const fn = async (args) => {
+    const r = await __start(id, __args(args));
+    if (!r.ok) throw new Error(id + ": " + r.error);
+    return __value(id, r.output);
+  };
+  if (node[leaf] !== undefined) Object.assign(fn, node[leaf]);
+  node[leaf] = fn;
+}
 const help = (id) => __help(String(id));
+// search("send email") ranks every callable tool by the words it shares with
+// the query, so tools need not all be listed up front.
+const search = (query) => {
+  const words = String(query).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+  return __catalog
+    .map((t) => {
+      const hay = (t.id + " " + t.description).toLowerCase();
+      const score = words.reduce((n, w) => n + (t.id.toLowerCase().includes(w) ? 3 : 0) + (hay.includes(w) ? 1 : 0), 0);
+      return { score, id: t.id, signature: t.signature, description: t.description };
+    })
+    .filter((t) => t.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map(({ score, ...t }) => t);
+};
 const print = (...xs) => __print(xs.map((x) => typeof x === "string" ? x : JSON.stringify(x, null, 2)).join(" "));
 const console = { log: print, info: print, warn: print, error: print };
-const parallel = (items) => __parallel(items).map((r, i) => {
-  if (!r.ok) return { error: r.error };
-  try { return __value(String(items[i] && items[i].tool), r.output); } catch (e) { return { error: e.message }; }
-});
+const parallel = (items) => Promise.all(items.map((it) =>
+  __start(String(it && it.tool), __args(it && it.args)).then((r) => {
+    if (!r.ok) return { error: r.error };
+    try { return __value(String(it.tool), r.output); } catch (e) { return { error: e.message }; }
+  })));
+// state carries over between run calls in this chat (while Remedy runs):
+// keep progress, partial results or a cursor across scripts.
+const state = (() => { try { return JSON.parse(__state) || {}; } catch (_) { return {}; } })();
 // Every tool is also reachable by its plain name (read, goals.list …) unless
 // that would hide something JavaScript already has.
 for (const k of Object.keys(tools)) {
@@ -470,8 +633,7 @@ for (const k of Object.keys(tools)) {
 
 // callTool runs one call from a script through the same gate as a direct
 // call: policy, the owner's approval when it asks, then the bound executor.
-func (c *codeModeTools) callTool(ctx context.Context, id, name string, args []byte) cognition.ToolResult {
-	call := cognition.ToolCall{ID: id, Name: strings.TrimSpace(name), Input: args}
+func (c *codeModeTools) callTool(ctx context.Context, parent string, call cognition.ToolCall) cognition.ToolResult {
 	denied := func(msg string) cognition.ToolResult {
 		res := cognition.ToolResult{ID: call.ID, Name: call.Name, Err: msg, IsError: true}
 		c.emit(formatToolResultToken(res))
@@ -480,7 +642,7 @@ func (c *codeModeTools) callTool(ctx context.Context, id, name string, args []by
 	if call.Name == codeRunTool {
 		return cognition.ToolResult{ID: call.ID, Name: call.Name, Err: "run cannot call itself", IsError: true}
 	}
-	c.emit(formatToolCallToken(call))
+	c.emit(formatNestedToolCallToken(call, parent))
 	if c.policy == nil {
 		return denied("policy denied")
 	}

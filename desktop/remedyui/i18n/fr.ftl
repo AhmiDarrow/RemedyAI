@@ -2674,3 +2674,8 @@ mind-offline-command = L’esprit n’est pas connecté, donc la commande n’a 
 settings-tools-code = Mode code
 settings-tools-direct = Un par action
 settings-tools-hint = Le mode code lui donne directement les outils de fichiers et un outil de script qui appelle tout le reste : plusieurs étapes tiennent en un appel et seul le résultat remplit le contexte. Chaque appel est toujours vérifié et approuvé comme d’habitude.
+work-script-calls = { $count ->
+    [one] { $count } appel
+   *[other] { $count } appels
+}
+work-script-failed = { $count } en échec

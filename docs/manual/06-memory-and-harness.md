@@ -71,8 +71,11 @@ Long chats fill the model context window. The harness:
 By default Remedy works in **code mode**. The model gets her file tools (read, edit, write, glob, grep), the shell and its background jobs, the checklist and hand-off directly, plus one **`run`** tool. `run` takes a short JavaScript script that calls every other tool as a function: sessions, children, goals, routines, calendar and mail, computer control, the clipboard, the local model, settings, memory, skills, web search and your connectors.
 
 - **Fewer steps, smaller context.** "Find my sessions about the invoice, read the newest three and tell me what was decided" is one script instead of six tool calls, and only what the script returns goes into the conversation.
-- **The same checks.** Every call a script makes goes through the same approval mode, safeguards, hooks and project jail as a direct call, and shows in the chat as its own tool card. If you decline a call, the script stops there.
-- **Stop works at once.** Stop ends a script mid-run, including a loop.
+- **Hundreds of calls in one step.** A script can loop over results and fan out: read 150 files, check 40 sessions, fetch 30 pages. Calls it starts together run together. Calls that only read run side by side, up to the same parallel limit as Remedy's other tool batches. A call that changes something runs on its own, in the order the script made it.
+- **The same checks.** Every call a script makes goes through the same approval mode, safeguards, hooks and project jail as a direct call. If you decline a call, the script stops there.
+- **One card per script.** In the chat, a script shows as a single `run` card with a running count ("142 calls · 2 failed") instead of a card per call. Every call is still recorded in the turn log.
+- **Stop works at once.** Stop ends a script mid-run, including a loop, and cancels the calls it still had waiting.
+- **Finding tools and keeping notes.** `search("…")` finds tools by what they do, which keeps the prompt the same size however many tools your connectors add. `state` is an object kept between scripts in the same chat, for progress or partial results; it lasts while Remedy runs.
 - **File editing and commands stay direct tools,** because writing file contents inside code makes models worse, and every change stays a step you can see on its own. Scripts can still read, list and search files. Each model also gets the edit format it was trained on: GPT, o-series and Codex models edit with patches (`apply_patch`); Claude, Gemini and local models replace exact text (`edit`). Both keep a file's line endings and write atomically.
 
 To go back to one tool per action, set **Settings → Memory harness → Tools** to **One per action**, or `tool_surface = "direct"` in `config.toml`.

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyLiveToolCall,
   applyLiveToolResult,
+  nestedSummary,
   isFullProcessMode,
   normalizeToolProcess,
   pairToolResults,
@@ -213,5 +214,24 @@ describe('step narration', () => {
       [],
     )
     expect(steps.map((x) => x.narration)).toEqual(['Reaching the folder.', undefined])
+  })
+})
+
+describe('code-mode scripts', () => {
+  it("folds a script's calls into its run step, live and saved", () => {
+    let { steps, tools } = applyLiveToolCall([], [], { name: 'run', callId: 'r1', args: { code: 'x' } })
+    for (let i = 0; i < 120; i++) {
+      ;({ steps, tools } = applyLiveToolCall(steps, tools, { name: 'web.fetch', callId: `r1.${i}`, parent: 'r1' }))
+      ;({ steps, tools } = applyLiveToolResult(steps, tools, { name: 'web.fetch', callId: `r1.${i}`, ok: i !== 7 }))
+    }
+    expect(steps).toHaveLength(1)
+    expect(nestedSummary(steps[0]!)).toBe('120 calls · 1 failed')
+
+    const saved = stepsFromMessageTools(
+      [{ name: 'run', id: 'r1' }, { name: 'read', id: 'r1.1', parent: 'r1' }, { name: 'read', id: 'r1.2', parent: 'r1' }],
+      [{ name: 'read', id: 'r1.1' }, { name: 'read', id: 'r1.2', error: 'gone' }, { name: 'run', id: 'r1' }],
+    )
+    expect(saved).toHaveLength(1)
+    expect(nestedSummary(saved[0]!)).toBe('2 calls · 1 failed')
   })
 })

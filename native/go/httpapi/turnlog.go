@@ -58,6 +58,9 @@ type logBlock struct {
 	// record so a replay attributes the work exactly as the live stream did.
 	Via string `json:"via,omitempty"`
 
+	// Parent names the code-mode run call a tool_use was made from.
+	Parent string `json:"parent,omitempty"`
+
 	// tool_use
 	ID    string          `json:"id,omitempty"`
 	Name  string          `json:"name,omitempty"`
@@ -189,6 +192,9 @@ func (r *turnRecord) messageFrame() (string, map[string]any, bool) {
 		out := map[string]any{"type": "tool_call", "name": b.Name, "args": args, "seq": r.Seq}
 		if b.ID != "" {
 			out["id"] = b.ID
+		}
+		if b.Parent != "" {
+			out["parent"] = b.Parent
 		}
 		if b.Via != "" {
 			out["via"] = b.Via
@@ -631,7 +637,7 @@ func (t *turnStream) assistantThinking(text string, replace bool) {
 	})
 }
 
-func (t *turnStream) toolUse(id, name, via string, args map[string]any) {
+func (t *turnStream) toolUse(id, name, via, parent string, args map[string]any) {
 	input, err := json.Marshal(args)
 	if err != nil {
 		input = []byte("{}")
@@ -639,7 +645,7 @@ func (t *turnStream) toolUse(id, name, via string, args map[string]any) {
 	t.record(turnRecord{
 		T:      "message",
 		Role:   "assistant",
-		Blocks: []logBlock{{Type: "tool_use", ID: id, Name: name, Via: via, Input: input}},
+		Blocks: []logBlock{{Type: "tool_use", ID: id, Name: name, Via: via, Parent: parent, Input: input}},
 	})
 }
 

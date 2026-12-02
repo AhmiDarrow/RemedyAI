@@ -207,6 +207,10 @@ func envInt(name string, def, lo, hi int) int {
 	return n
 }
 
+// ParallelLimit is how many read-only tool calls this config lets run at
+// once, after defaults: the same bound code-mode scripts use.
+func (c Config) ParallelLimit() int { return c.normalized().MaxParallelTools }
+
 func (c Config) normalized() Config {
 	// Absolute safety ceilings — pathological loops only, not a task budget.
 	// Defaults are build-scale: months of real coding happen across soft epochs

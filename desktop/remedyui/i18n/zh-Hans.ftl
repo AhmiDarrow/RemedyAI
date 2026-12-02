@@ -2637,3 +2637,5 @@ mind-offline-command = 心智未连接，因此命令没有运行。它已放回
 settings-tools-code = 代码模式
 settings-tools-direct = 每个操作一个
 settings-tools-hint = 代码模式下，她直接使用文件工具，其余一切都通过一个脚本工具调用，多个步骤只需一次调用，只有结果进入上下文。每次调用仍会照常检查和批准。
+work-script-calls = { $count } 次调用
+work-script-failed = { $count } 次失败

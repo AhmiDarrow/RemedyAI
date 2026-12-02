@@ -2637,3 +2637,5 @@ mind-offline-command = マインドが接続されていないため、コマン
 settings-tools-code = コードモード
 settings-tools-direct = 操作ごとに1つ
 settings-tools-hint = コードモードでは、ファイル用ツールを直接使い、それ以外はすべて1つのスクリプトツールから呼び出します。複数の手順が1回の呼び出しで済み、結果だけがコンテキストに入ります。各呼び出しはこれまでどおり確認・承認されます。
+work-script-calls = { $count } 回の呼び出し
+work-script-failed = { $count } 件失敗

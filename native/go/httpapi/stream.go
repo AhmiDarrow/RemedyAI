@@ -87,6 +87,10 @@ func parseToolCallToken(token string) map[string]any {
 			if via, _ := obj["via"].(string); via != "" {
 				out["via"] = via
 			}
+			// parent names the code-mode run a call was made from.
+			if parent, _ := obj["parent"].(string); parent != "" {
+				out["parent"] = parent
+			}
 			return out
 		}
 	}
@@ -563,6 +567,8 @@ func (s *Server) runDetachedStream(
 		// draftLedger is how many tool calls + results the saved draft row
 		// holds; a draft write only rewrites the tool columns when it differs.
 		draftLedger int
+		// nestedIDs are the calls code-mode scripts made in this turn.
+		nestedIDs = map[string]bool{}
 		// rowKey names the saved row the reply is being written to. It is the
 		// request id until the owner's mid-turn message is taken in; from
 		// there the reply continues in a new row (see splitAtSteer).
@@ -609,7 +615,8 @@ func (s *Server) runDetachedStream(
 		}
 		n := fullResponse.Len()
 		if !force {
-			if n == draftLen {
+			ledgerChanged := len(collectedToolCalls)+len(draftToolResults) != draftLedger
+			if n == draftLen && !ledgerChanged {
 				return
 			}
 			if n-draftLen < draftMinBytes && time.Since(draftAt) < draftInterval {
@@ -749,8 +756,16 @@ func (s *Server) runDetachedStream(
 			id, _ := parsed["id"].(string)
 			args, _ := parsed["args"].(map[string]any)
 			via, _ := parsed["via"].(string)
-			upsertDraft(true)
-			ts.toolUse(id, name, via, args)
+			// A code-mode script can make hundreds of calls: rewriting the
+			// whole ledger for each would cost the square of the count. They
+			// are saved at the draft rhythm; the run call itself, and the
+			// final save, always write everything.
+			parent, nested := parsed["parent"].(string)
+			if nested {
+				nestedIDs[id] = true
+			}
+			upsertDraft(!nested)
+			ts.toolUse(id, name, via, parent, args)
 		case strings.HasPrefix(token, "@@tool_result:"):
 			res := parseToolResultToken(token)
 			s.moodNote(sid, func(p *moodPhase) {
@@ -766,8 +781,10 @@ func (s *Server) runDetachedStream(
 			collectedToolResults = append(collectedToolResults, rec)
 			draftToolResults = append(draftToolResults, draftToolResult(rec))
 			// Write the ledger before telling anyone: a client that saw the
-			// result must find it on disk if the process dies next.
-			upsertDraft(true)
+			// result must find it on disk if the process dies next. A script's
+			// calls are the exception (see @@tool_call): the run's own result
+			// is written in full when the script ends.
+			upsertDraft(!nestedIDs[res.ID])
 			ts.toolResult(res)
 		case strings.HasPrefix(token, "@@progress:"):
 			raw := token[len("@@progress:"):]

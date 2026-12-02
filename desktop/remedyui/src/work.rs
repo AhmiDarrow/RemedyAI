@@ -42,6 +42,48 @@ pub struct WorkStep {
     /// where known. What she said before the call was said by `at`.
     pub at: Option<i64>,
     pub done_at: Option<i64>,
+    /// The calls a code-mode script made, folded into its `run` step: a
+    /// script can make hundreds, and each one is a count here, not a card.
+    pub nested: Option<NestedCalls>,
+}
+
+/// Counts of the calls one code-mode script made.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NestedCalls {
+    pub ids: Vec<String>,
+    pub done: u32,
+    pub failed: u32,
+    /// The run step's own detail line, before the counts were added.
+    pub base: Option<String>,
+}
+
+impl NestedCalls {
+    fn add(step: &mut WorkStep, id: String) {
+        let n = step.nested.get_or_insert_with(|| NestedCalls { base: step.detail.clone(), ..Default::default() });
+        n.ids.push(id);
+        step.detail = Some(n.line());
+    }
+
+    fn settle(step: &mut WorkStep, ok: bool) {
+        if let Some(n) = step.nested.as_mut() {
+            if ok {
+                n.done += 1;
+            } else {
+                n.failed += 1;
+            }
+            step.detail = Some(n.line());
+        }
+    }
+
+    /// "return … · 142 calls · 2 failed"
+    fn line(&self) -> String {
+        let mut parts: Vec<String> = self.base.iter().cloned().collect();
+        parts.push(crate::tr("work-script-calls", &[("count", (self.ids.len() as i64).into())]));
+        if self.failed > 0 {
+            parts.push(crate::tr("work-script-failed", &[("count", (self.failed as i64).into())]));
+        }
+        parts.join(" · ")
+    }
 }
 
 impl WorkStep {
@@ -57,6 +99,7 @@ impl WorkStep {
             result_text: None,
             at: None,
             done_at: None,
+            nested: None,
         }
     }
 
@@ -243,6 +286,15 @@ pub fn on_tool_call(steps: &mut Vec<WorkStep>, breaks: &mut Vec<usize>, partial:
     if !given.is_empty() && steps.iter().any(|s| s.id == given) {
         return;
     }
+    let parent = first_str(&v, &["parent"]);
+    if !parent.is_empty() {
+        if let Some(run) = steps.iter_mut().find(|s| s.id == parent) {
+            if !run.nested.as_ref().is_some_and(|n| n.ids.contains(&given)) {
+                NestedCalls::add(run, given);
+            }
+            return;
+        }
+    }
     let id = if given.is_empty() {
         format!("{name}-{}", steps.len())
     } else {
@@ -275,6 +327,12 @@ pub fn on_tool_result(steps: &mut Vec<WorkStep>, data: &str) {
     }
     let id = first_str(&v, &["call_id", "id"]);
     let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(true);
+    if !id.is_empty() {
+        if let Some(run) = steps.iter_mut().find(|s| s.nested.as_ref().is_some_and(|n| n.ids.contains(&id))) {
+            NestedCalls::settle(run, ok);
+            return;
+        }
+    }
     let output = first_str(&v, &["output", "preview", "error", "message"]);
     let preview = first_str(&v, &["preview", "output", "error", "message"]);
     let error = if ok {
@@ -387,9 +445,19 @@ pub fn steps_from_history(calls: &[Value], results: &[Value]) -> Vec<WorkStep> {
             .collect();
     }
     let paired = pair_results(&calls, &results);
-    calls
+    // A script's calls fold into their run step, as they did live.
+    let mut folded: Vec<(String, String, bool)> = Vec::new();
+    let mut steps: Vec<WorkStep> = calls
         .into_iter()
         .enumerate()
+        .filter_map(|(i, call)| {
+            if !call.parent.is_empty() {
+                let ok = paired[i].map(|j| results[j].error.is_none()).unwrap_or(true);
+                folded.push((call.parent, call.id, ok));
+                return None;
+            }
+            Some((i, call))
+        })
         .map(|(i, call)| {
             let res = paired[i].map(|j| &results[j]);
             let mut step = WorkStep::new(
@@ -414,7 +482,14 @@ pub fn steps_from_history(calls: &[Value], results: &[Value]) -> Vec<WorkStep> {
             step.done_at = res.and_then(|r| r.at);
             step
         })
-        .collect()
+        .collect();
+    for (parent, id, ok) in folded {
+        if let Some(run) = steps.iter_mut().find(|s| s.id == parent) {
+            NestedCalls::add(run, id);
+            NestedCalls::settle(run, ok);
+        }
+    }
+    steps
 }
 
 fn mark_or_push(
@@ -714,6 +789,7 @@ fn parse_status(v: &Value) -> Option<StepStatus> {
 struct HistCall {
     name: String,
     id: String,
+    parent: String,
     narration: Option<String>,
     args_text: Option<String>,
     detail: Option<String>,
@@ -740,6 +816,7 @@ fn read_calls(values: &[Value]) -> Vec<HistCall> {
             Some(HistCall {
                 name,
                 id: first_str(v, &["id", "call_id"]),
+                parent: first_str(v, &["parent"]),
                 narration,
                 args_text: args_text(v),
                 detail: short_args(v),
@@ -906,6 +983,33 @@ pub fn latest_thought(thinking: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A script's calls fold into its run step as counts, live and saved.
+    #[test]
+    fn a_scripts_calls_fold_into_its_run_step() {
+        let (mut steps, mut breaks) = (Vec::new(), Vec::new());
+        on_tool_call(&mut steps, &mut breaks, "", r#"{"name":"run","id":"r1","args":{"code":"return 1"}}"#);
+        for i in 0..150 {
+            on_tool_call(&mut steps, &mut breaks, "", &format!(r#"{{"name":"web.fetch","id":"r1.{i}","parent":"r1","args":{{}}}}"#));
+            let ok = if i < 148 { "true" } else { "false" };
+            on_tool_result(&mut steps, &format!(r#"{{"name":"web.fetch","id":"r1.{i}","ok":{ok}}}"#));
+        }
+        assert_eq!(steps.len(), 1, "150 nested calls must not become 150 steps");
+        let n = steps[0].nested.as_ref().expect("counts on the run step");
+        assert_eq!((n.ids.len(), n.done, n.failed), (150, 148, 2));
+
+        let calls: Vec<Value> = std::iter::once(serde_json::json!({"name": "run", "id": "r1", "args": {"code": "x"}}))
+            .chain((0..3).map(|i| serde_json::json!({"name": "web.fetch", "id": format!("r1.{i}"), "parent": "r1"})))
+            .collect();
+        let results: Vec<Value> = (0..3)
+            .map(|i| serde_json::json!({"name": "web.fetch", "id": format!("r1.{i}"), "ok": i != 2}))
+            .chain(std::iter::once(serde_json::json!({"name": "run", "id": "r1", "ok": true})))
+            .collect();
+        let saved = steps_from_history(&calls, &results);
+        assert_eq!(saved.len(), 1);
+        let n = saved[0].nested.as_ref().expect("saved counts");
+        assert_eq!((n.ids.len(), n.done, n.failed), (3, 2, 1));
+    }
 
     #[test]
     fn a_patch_card_names_its_files() {

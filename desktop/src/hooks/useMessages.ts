@@ -1005,7 +1005,7 @@ export function useMessages(sessionId: string | null) {
           appendJobThinking(targetId, thought)
           if (isFocusedTurn()) appendPartialThinking(thought)
         },
-        onToolCall: (name, args, callId) => {
+        onToolCall: (name, args, callId, parent) => {
           bumpActivity()
           const paint = getJobPaint(targetId)
           const prevSteps = paint?.processSteps?.length
@@ -1020,7 +1020,7 @@ export function useMessages(sessionId: string | null) {
           const { steps, tools } = applyLiveToolCall(
             prevSteps,
             paint?.activeTools || [],
-            { name, args, callId, requestId: getJobRequestId(targetId), narration },
+            { name, args, callId, parent, requestId: getJobRequestId(targetId), narration },
           )
           setJobActiveTools(targetId, tools)
           markLiveTurn(targetId, 'running')

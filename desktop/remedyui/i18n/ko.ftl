@@ -2637,3 +2637,5 @@ mind-offline-command = 마인드가 연결되어 있지 않아 명령을 실행�
 settings-tools-code = 코드 모드
 settings-tools-direct = 동작마다 하나
 settings-tools-hint = 코드 모드에서는 파일 도구를 직접 쓰고, 나머지는 모두 하나의 스크립트 도구로 호출합니다. 여러 단계를 한 번의 호출로 처리하고 결과만 컨텍스트에 들어갑니다. 모든 호출은 평소처럼 확인과 승인을 거칩니다.
+work-script-calls = 호출 { $count }회
+work-script-failed = { $count }개 실패

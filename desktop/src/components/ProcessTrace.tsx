@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   isFullProcessMode,
+  nestedSummary,
   type ProcessStep,
   type ToolProcessMode,
 } from '../utils/toolLabels'
@@ -593,12 +594,14 @@ export function ProcessTrace({
                     if (med) {
                       for (let i = run.steps.length - 1; i >= 0; i--) {
                         const st = run.steps[i]
-                        const line = stepInlineSummary(
+                        const base = stepInlineSummary(
                           st.name,
                           st.argsText,
                           st.resultText,
                           st.error,
                         )
+                        const counts = nestedSummary(st)
+                        const line = counts ? [base, counts].filter(Boolean).join(' · ') : base
                         if (line) {
                           bestInline = line
                           break

@@ -113,7 +113,8 @@ Limits:
 - **Your own chats:** a script has no time limit, so a script that loops without calling a tool runs until you press Stop.
 - **Turns from outside your own chat** (a messenger contact, another agent, a hive helper): these already stop after a set number of steps. Calls made inside scripts count toward that limit, and one script may run for at most 10 minutes, since nobody is there to press Stop.
 - **Memory:** a script shares the runtime's memory. The runtime stops a script if this PC runs nearly out of memory (under 5% free) while the script is the one growing.
-- **What's recorded:** calls a script makes appear in the chat and the turn log, but the conversation keeps only the script and its result.
+- **What's recorded:** every call a script makes is in the turn log; the chat folds them into the script's card as a count, and the conversation keeps only the script and its result.
+- **Concurrency:** calls that only read run side by side, up to the parallel-tool limit (`REMEDY_MAX_PARALLEL_TOOLS`, 32 by default). A call that changes something waits for every other call in the script and runs alone, in the order the script made it.
 
 ## Protections with no off switch
 

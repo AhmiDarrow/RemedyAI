@@ -2848,3 +2848,8 @@ mind-offline-command = The mind is not connected, so the command was not run. It
 settings-tools-code = Code mode
 settings-tools-direct = One per action
 settings-tools-hint = Code mode gives her the file tools directly and one script tool that calls everything else, so several steps take one call and only the result fills the context. Every call is still checked and approved as usual.
+work-script-calls = { $count ->
+    [one] { $count } call
+   *[other] { $count } calls
+}
+work-script-failed = { $count } failed

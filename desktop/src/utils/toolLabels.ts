@@ -125,12 +125,38 @@ export type ProcessStep = {
    * folder through the shell"). Background narration, never the reply.
    */
   narration?: string
+  /**
+   * The calls a code-mode script made, folded into its `run` step: a script
+   * can make hundreds, and each is a count here, not a row.
+   */
+  nested?: { ids: string[]; done: number; failed: number }
+}
+
+/** "142 calls · 2 failed" for a run step, or '' for any other. */
+export function nestedSummary(step: Pick<ProcessStep, 'nested'>): string {
+  const n = step.nested
+  if (!n || !n.ids.length) return ''
+  const calls = `${n.ids.length} call${n.ids.length === 1 ? '' : 's'}`
+  return n.failed ? `${calls} · ${n.failed} failed` : calls
+}
+
+function foldCall(step: ProcessStep, id: string): ProcessStep {
+  const n = step.nested || { ids: [], done: 0, failed: 0 }
+  if (n.ids.includes(id)) return step
+  return { ...step, nested: { ...n, ids: [...n.ids, id] } }
+}
+
+function settleCall(step: ProcessStep, ok: boolean): ProcessStep {
+  const n = step.nested || { ids: [], done: 0, failed: 0 }
+  return { ...step, nested: { ...n, done: n.done + (ok ? 1 : 0), failed: n.failed + (ok ? 0 : 1) } }
 }
 
 export type HistoryToolCall = {
   name: string
   args?: Record<string, unknown>
   id?: string
+  /** The code-mode run call this call was made from. */
+  parent?: string
   /** Narration the model wrote right before this call (newer saves only). */
   narration?: string
 }
@@ -193,8 +219,13 @@ export function stepsFromMessageTools(
   const now = Date.now()
   const requestId = (ids?.requestId || '').trim() || undefined
   const paired = pairToolResults(toolCalls, toolResults)
+  const folded: { parent: string; id: string; ok: boolean }[] = []
   toolCalls.forEach((tc, i) => {
     const res = paired[i]
+    if (tc.parent) {
+      folded.push({ parent: tc.parent, id: tc.id || `hist-${i}`, ok: !res?.error })
+      return
+    }
     const argsText =
       tc.args && Object.keys(tc.args).length
         ? JSON.stringify(tc.args, null, 2)
@@ -214,6 +245,10 @@ export function stepsFromMessageTools(
       narration: tc.narration?.trim() || undefined,
     })
   })
+  for (const f of folded) {
+    const at = steps.findIndex((s) => s.callId === f.parent || s.id === f.parent)
+    if (at >= 0) steps[at] = settleCall(foldCall(steps[at], f.id), f.ok)
+  }
   if (!toolCalls.length && toolResults.length) {
     toolResults.forEach((r, i) => {
       steps.push({
@@ -247,6 +282,8 @@ export type LiveToolCall = {
   requestId?: string
   /** Text the model streamed since the previous tool call (background narration). */
   narration?: string
+  /** The code-mode run call this call was made from. */
+  parent?: string
 }
 
 export type LiveToolResult = {
@@ -294,6 +331,12 @@ export function applyLiveToolCall(
   if (callId && steps.some((s) => s.callId === callId || s.id === callId)) {
     return { steps, tools }
   }
+  if (call.parent && callId) {
+    const at = steps.findIndex((s) => s.callId === call.parent || s.id === call.parent)
+    if (at >= 0) {
+      return { steps: steps.map((s, i) => (i === at ? foldCall(s, callId) : s)), tools }
+    }
+  }
   const step: ProcessStep = {
     id: callId || `${name}-${now}-${Math.random().toString(36).slice(2, 7)}`,
     name,
@@ -325,6 +368,12 @@ export function applyLiveToolResult(
 ): { steps: ProcessStep[]; tools: LiveToolChip[]; matched: boolean } {
   const { name, preview, callId, requestId } = result
   const ok = result.ok !== false
+  if (callId) {
+    const at = steps.findIndex((s) => s.nested?.ids.includes(callId))
+    if (at >= 0) {
+      return { steps: steps.map((s, i) => (i === at ? settleCall(s, ok) : s)), tools, matched: true }
+    }
+  }
   const status: ProcessStep['status'] = ok ? 'done' : 'error'
   const error = ok ? undefined : preview || 'tool failed'
 

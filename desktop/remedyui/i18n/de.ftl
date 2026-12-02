@@ -2674,3 +2674,8 @@ mind-offline-command = Das Mind ist nicht verbunden, daher wurde der Befehl nich
 settings-tools-code = Code-Modus
 settings-tools-direct = Eins pro Aktion
 settings-tools-hint = Im Code-Modus bekommt sie die Datei-Werkzeuge direkt und ein Skript-Werkzeug, das alles andere aufruft. So brauchen mehrere Schritte nur einen Aufruf, und nur das Ergebnis füllt den Kontext. Jeder Aufruf wird weiterhin wie gewohnt geprüft und freigegeben.
+work-script-calls = { $count ->
+    [one] { $count } Aufruf
+   *[other] { $count } Aufrufe
+}
+work-script-failed = { $count } fehlgeschlagen
