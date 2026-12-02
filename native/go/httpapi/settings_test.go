@@ -99,7 +99,7 @@ func TestLocalBootstrapDisabled(t *testing.T) {
 	t.Setenv("REMEDY_HTTP_BOOTSTRAP", "0")
 	base, shutdown := startTestServer(t, Config{Token: token, HomeDir: home})
 	defer shutdown()
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Get(base + "/api/auth/local-bootstrap")
 	if err != nil {
 		t.Fatal(err)

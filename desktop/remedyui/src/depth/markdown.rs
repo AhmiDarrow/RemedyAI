@@ -736,7 +736,7 @@ fn decode_local(src: &str) -> Option<Image> {
 }
 
 pub(crate) fn file_path(src: &str) -> Option<std::path::PathBuf> {
-    if src.len() >= 5 && src[..5].eq_ignore_ascii_case("file:") {
+    if src.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("file:")) {
         let rest = src[5..].trim_start_matches('/');
         // file:///C:/... keeps the drive letter after stripping one extra slash on Windows.
         let rest = if rest.len() >= 2 && rest.as_bytes()[1] == b':' {

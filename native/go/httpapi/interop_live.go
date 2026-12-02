@@ -417,6 +417,10 @@ func (s *Server) interopRunLive(ctx context.Context, protocol string, task map[s
 		return fail("TASK_STATE_FAILED", "live reply timed out waiting for the session", nil)
 	}
 	defer s.claims.Release(sess.ID, &epoch)
+	// A delete waits for turns it can see; this one writes the chat's folder
+	// (turn log, script state) until it ends.
+	s.claims.BeginTurn(sess.ID)
+	defer s.claims.EndTurn(sess.ID)
 	if claimCtx != nil {
 		var stop context.CancelFunc
 		runCtx, stop = mergeCancel(runCtx, claimCtx)

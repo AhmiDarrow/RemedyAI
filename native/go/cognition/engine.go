@@ -207,6 +207,15 @@ func envInt(name string, def, lo, hi int) int {
 	return n
 }
 
+// ResultLimitFor is how much of one tool result this config keeps for a
+// model with this context window: the configured cap, else the default.
+func (c Config) ResultLimitFor(window int) int {
+	if n := c.normalized(); n.MaxResultChars > 0 {
+		return n.MaxResultChars
+	}
+	return defaultMaxResultChars(window)
+}
+
 // ParallelLimit is how many read-only tool calls this config lets run at
 // once, after defaults: the same bound code-mode scripts use.
 func (c Config) ParallelLimit() int { return c.normalized().MaxParallelTools }

@@ -1048,7 +1048,7 @@ fn title_token(raw: &str) -> String {
 pub fn planted_title(text: &str) -> Option<String> {
     let t = text.trim();
     let prefix = "i want to ";
-    if t.len() >= prefix.len() && t[..prefix.len()].eq_ignore_ascii_case(prefix) {
+    if t.get(..prefix.len()).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
         let title = t[prefix.len()..].trim();
         if !title.is_empty() {
             return Some(title.to_string());

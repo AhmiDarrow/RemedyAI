@@ -584,10 +584,10 @@ fn ensure_session(studio: &Studio) -> Option<String> {
 
 fn recover_missing_session(studio: &Studio, sid: &str, message: &str) {
     if studio.depth.missing_retried.get() {
+        // The job ends either way: a job left "running" keeps the chat busy.
+        studio.depth.finish_job(sid, "error");
         if studio.active.get().as_deref() == Some(sid) {
             studio.finish_assistant(Some(message.to_string()));
-        } else {
-            studio.depth.finish_job(sid, "error");
         }
         return;
     }
@@ -914,6 +914,11 @@ pub fn apply_frame(studio: &Studio, sid: &str, kind: &str, data: &str) {
                         });
                     }
                 }
+            } else if !outgoing.trim().is_empty() || !held.is_empty() {
+                // The owner moved to another chat: the queue sends to the open
+                // one, so the message goes back to its own chat's draft instead
+                // of being lost.
+                give_back_for(studio, sid, &outgoing, held);
             }
         }
         "queued" => {
@@ -942,10 +947,13 @@ pub fn apply_frame(studio: &Studio, sid: &str, kind: &str, data: &str) {
                 }
             } else if logic::is_missing_session_error(&sse::error_text(data)) {
                 recover_missing_session(&studio, sid, &sse::error_text(data));
-            } else if active {
-                studio.finish_assistant(Some(sse::error_text(data)));
             } else {
+                // The job ends either way: a job left "running" keeps the chat
+                // busy and blocks attaching to its next turn.
                 studio.depth.finish_job(sid, "error");
+                if active {
+                    studio.finish_assistant(Some(sse::error_text(data)));
+                }
             }
         }
         "done" | "end" | "aborted" => {
@@ -1103,13 +1111,7 @@ fn reattach(studio: &Studio, id: &str) {
                 logic::ReattachPlan::Attach { request_id } => {
                     studio.streaming.set(true);
                     studio.depth.remote_busy.set(true);
-                    studio.depth.map_job(&sid, |job| {
-                        job.status = "running".into();
-                        job.request_id = request_id.clone();
-                        // Someone else's turn: nothing this window sent.
-                        job.outgoing.clear();
-                        job.outgoing_files = false;
-                    });
+                    // Someone else's turn: attach_stream starts the job afresh.
                     attach_stream(&studio, &sid, &request_id);
                 }
                 logic::ReattachPlan::Working => {
@@ -1128,6 +1130,15 @@ fn attach_stream(studio: &Studio, sid: &str, request_id: &str) {
     let Some(client) = studio.runtime() else {
         return;
     };
+    // The stream replays this turn from its start (after=0): a job left from
+    // an earlier turn must not keep that turn's text, steps or outgoing message.
+    // Both callers attach to a turn this window is not following.
+    studio.depth.map_job(sid, |job| {
+        let held = std::mem::take(&mut job.held);
+        *job = StreamJob::running(sid.to_string());
+        job.held = held;
+        job.request_id = request_id.to_string();
+    });
     let path = format!(
         "sessions/{sid}/stream/attach?request_id={}&after=0",
         api::query(request_id)

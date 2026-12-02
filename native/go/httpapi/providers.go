@@ -391,6 +391,14 @@ func (s *Server) listModels(reqProvider, overrideURL, overrideKey string) map[st
 		if meta, ok := merged[reqProvider]; ok {
 			configuredProvider = reqProvider
 			baseURL = meta.BaseURL
+			// The managed local runtime listens where its own settings say.
+			if reqProvider == "rmb" {
+				if disk := loadRmbJSON(home); len(disk) > 0 {
+					if u := strings.TrimSpace(anyString(mergeRmbState(disk)["base_url"])); u != "" {
+						baseURL = u
+					}
+				}
+			}
 			if reqProvider == "ollama" {
 				if env := ollamaBaseURLFromEnv(); env != "" {
 					baseURL = env
@@ -404,9 +412,6 @@ func (s *Server) listModels(reqProvider, overrideURL, overrideKey string) map[st
 					configuredID = v
 					explicitID = true
 				}
-			}
-			if configuredID == "" && len(meta.Models) > 0 {
-				configuredID = meta.Models[0].ID
 			}
 			apiKey = resolveProviderAPIKey(cfg, reqProvider, home)
 		}
@@ -562,12 +567,12 @@ func (s *Server) listModels(reqProvider, overrideURL, overrideKey string) map[st
 		}
 	}
 
+	// The default is the owner's own choice, or what the provider itself says
+	// (the model a local runtime has loaded). Remedy never recommends one: with
+	// neither, there is no default and the owner picks.
 	preferred := []string{configuredID}
 	if lastBy, ok := asStringMap(cfg["last_model_by_provider"]); ok {
 		preferred = append(preferred, strings.TrimSpace(fmtString(lastBy[configuredProvider])))
-	}
-	if len(catalog) > 0 {
-		preferred = append(preferred, fmtString(catalog[0]["id"]))
 	}
 	defaultID := chooseDefaultModel(mergedRows, preferred, disc.Loaded)
 	for _, m := range mergedRows {
@@ -623,9 +628,6 @@ func chooseDefaultModel(rows []map[string]any, preferred []string, loaded []stri
 		if _, ok := ids[p]; ok {
 			return p
 		}
-	}
-	if len(rows) > 0 {
-		return fmtString(rows[0]["id"])
 	}
 	return ""
 }
@@ -856,6 +858,12 @@ func discoverModels(baseURL, apiKey, providerHint string, timeout time.Duration)
 	}
 	out.OK = true
 	out.Models = models
+	// A llama.cpp server lists exactly the model it has loaded: that is the
+	// provider naming its own default, not Remedy picking one. (A router-mode
+	// server lists several and marks none, so it gets no default.)
+	if p := strings.ToLower(strings.TrimSpace(providerHint)); (p == "rmb" || p == "llamacpp") && len(models) == 1 {
+		out.Loaded = []string{fmtString(models[0]["id"])}
+	}
 	out.Flavour = "openai"
 	if strings.Contains(base, "11434") || providerHint == "ollama" {
 		out.Flavour = "ollama"

@@ -828,19 +828,22 @@ export default function App() {
     let debounce: ReturnType<typeof setTimeout> | null = null
     // A batch needs the whole list only when some event could not be patched in place.
     let listNeeded = false
+    // Which chats the batch touched: a later event for another chat must not
+    // drop the open chat's reload.
+    const touched = new Set<string>()
     const scheduleRefresh = (sessionId?: string, needList = true) => {
       listNeeded = listNeeded || needList
+      if (sessionId) touched.add(sessionId)
       if (debounce) clearTimeout(debounce)
       debounce = setTimeout(() => {
         if (listNeeded) void refreshSessionsRef.current()
         listNeeded = false
+        const active = activeIdRef.current
+        const reloadActive = Boolean(active && touched.has(active))
+        touched.clear()
         // load() takes { force }, not session id — force-refresh active thread only
         // when we are not streaming that thread (messenger inbound mid-desktop turn).
-        if (
-          sessionId
-          && sessionId === activeIdRef.current
-          && !streamingRefForSync.current
-        ) {
+        if (reloadActive && !streamingRefForSync.current) {
           void reloadMessagesRef.current({ force: true })
         }
       }, 400)

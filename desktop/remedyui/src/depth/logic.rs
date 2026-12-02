@@ -244,7 +244,7 @@ pub fn remote_image_host(src: &str) -> Option<String> {
 
 pub fn is_network_path(url: &str) -> bool {
     let mut v = trim_angles(url);
-    if v.len() >= 5 && v[..5].eq_ignore_ascii_case("file:") {
+    if v.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("file:")) {
         let rest = &v[5..];
         let lead = rest.chars().take_while(|c| *c == '\\' || *c == '/').count();
         let body: String = rest.chars().skip(lead).collect();
@@ -264,7 +264,7 @@ pub fn chat_markdown_url(url: &str) -> String {
     if has_scheme(&v, "javascript:") || has_scheme(&v, "vbscript:") {
         return String::new();
     }
-    if v.len() >= 5 && v[..5].eq_ignore_ascii_case("data:") && !has_scheme(&v, "data:image/") {
+    if v.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("data:")) && !has_scheme(&v, "data:image/") {
         return String::new();
     }
     if is_network_path(&v) {
@@ -304,11 +304,11 @@ fn trim_angles(url: &str) -> String {
 }
 
 fn has_scheme(v: &str, scheme: &str) -> bool {
-    v.len() >= scheme.len() && v[..scheme.len()].eq_ignore_ascii_case(scheme)
+    v.get(..scheme.len()).is_some_and(|p| p.eq_ignore_ascii_case(scheme))
 }
 
 fn strip_prefix_ignore_ascii_case<'a>(v: &'a str, prefix: &str) -> Option<&'a str> {
-    if v.len() >= prefix.len() && v[..prefix.len()].eq_ignore_ascii_case(prefix) {
+    if v.get(..prefix.len()).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
         Some(&v[prefix.len()..])
     } else {
         None

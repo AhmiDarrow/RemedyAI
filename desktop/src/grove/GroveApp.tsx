@@ -291,16 +291,26 @@ export function GroveApp({
       .catch(() => {})
   }, [serverReady])
 
+  // Board polls and pushed changes both list approvals; only the newest
+  // request may set them, so an older answer cannot bring back a resolved one.
+  const approvalsGenRef = useRef(0)
+  const refreshApprovals = useCallback(() => {
+    const gen = ++approvalsGenRef.current
+    listApprovals()
+      .then((list) => {
+        if (gen === approvalsGenRef.current) setApprovals(list)
+      })
+      .catch(() => {})
+  }, [])
+
   const refreshBoard = useCallback(() => {
     if (!serverReady) return
     getLifeBoard()
       .then(setBoard)
       .catch(() => {})
-    listApprovals()
-      .then(setApprovals)
-      .catch(() => {})
+    refreshApprovals()
     refreshHead()
-  }, [serverReady, refreshHead])
+  }, [serverReady, refreshHead, refreshApprovals])
 
   // Poll lightly, and not at all while the window is hidden — nothing to
   // draw, nothing to spend. Faster while one of her children is working.
@@ -319,14 +329,9 @@ export function GroveApp({
   // shows the moment it is asked, not on the next board poll.
   useEffect(() => {
     if (!serverReady) return
-    const onChange = () => {
-      listApprovals()
-        .then(setApprovals)
-        .catch(() => {})
-    }
-    window.addEventListener(APPROVALS_CHANGED_EVENT, onChange)
-    return () => window.removeEventListener(APPROVALS_CHANGED_EVENT, onChange)
-  }, [serverReady])
+    window.addEventListener(APPROVALS_CHANGED_EVENT, refreshApprovals)
+    return () => window.removeEventListener(APPROVALS_CHANGED_EVENT, refreshApprovals)
+  }, [serverReady, refreshApprovals])
 
   // One-time move of goal↔conversation links from this browser to Remedy,
   // so routines and autopilot (which run on the PC) find the same rooms.

@@ -94,6 +94,9 @@ pub struct Settings {
     pub phase: Signal<String>,
     pub error: Signal<String>,
     pub banner: Signal<String>,
+    /// The form as last loaded or saved (its save body): a change made
+    /// elsewhere is not applied over edits the owner has not saved yet.
+    pub applied: Signal<Option<Value>>,
     pub saving: Signal<bool>,
     pub mode: Signal<String>,
     pub category: Signal<String>,
@@ -253,6 +256,7 @@ impl Settings {
             phase: Signal::new("loading".into()),
             error: Signal::new(String::new()),
             banner: Signal::new(String::new()),
+            applied: Signal::new(None),
             saving: Signal::new(false),
             mode: Signal::new("simple".into()),
             category: Signal::new("general".into()),
@@ -307,7 +311,7 @@ impl Settings {
             sleev_url: Signal::new(String::new()),
             sleev_allow_remote: Signal::new(false),
             harness_mode: Signal::new("auto".into()),
-            tool_surface: Signal::new("code".into()),
+            tool_surface: Signal::new("scripts".into()),
             harness_min: Signal::new(0.75),
             harness_max: Signal::new(0.92),
             allow_skills: Signal::new(true),
@@ -501,10 +505,26 @@ impl Settings {
         }
         http::get_settings(self, move |out| {
             if let Ok(v) = out {
+                if self.has_unsaved_edits() {
+                    self.banner.set(crate::tr("settings-changed-elsewhere", &[]));
+                    return;
+                }
                 self.apply_doc(&v);
                 self.phase.set("ready".into());
             }
         });
+    }
+
+    /// The form differs from what was last loaded or saved.
+    pub fn has_unsaved_edits(self) -> bool {
+        let Some(applied) = self.applied.get() else {
+            return false;
+        };
+        logic::save_body(&self.gather()).ok().as_ref() != Some(&applied)
+    }
+
+    fn mark_applied(self) {
+        self.applied.set(logic::save_body(&self.gather()).ok());
     }
 
     pub fn apply_doc(self, v: &Value) {
@@ -547,7 +567,7 @@ impl Settings {
         self.launch_at_login.set(jbool(v, "launch_at_login", false));
         self.start_in_tray.set(jbool(v, "start_in_tray", false));
         self.harness_mode.set(jstr(v, "harness_mode", "auto"));
-        self.tool_surface.set(jstr(v, "tool_surface", "code"));
+        self.tool_surface.set(if jstr(v, "tool_surface", "scripts") == "direct" { "direct".into() } else { "scripts".into() });
         self.harness_min.set(jnum(v, "harness_min_context_pct", 0.75));
         self.harness_max.set(jnum(v, "harness_max_context_pct", 0.92));
         self.thinking_level.set(jstr(v, "thinking_level", "medium"));
@@ -600,6 +620,7 @@ impl Settings {
         if !ver.is_empty() {
             self.version.set(ver);
         }
+        self.mark_applied();
     }
 
     pub fn load_catalog(self) {
@@ -834,6 +855,8 @@ impl Settings {
             self.saving.set(false);
             match out {
                 Ok(v) => {
+                    // What is in the form now is saved.
+                    self.mark_applied();
                     if let Some(p) = v.get("llm_provider").and_then(|x| x.as_str()) {
                         self.provider.set(p.to_string());
                         self.loaded_provider.set(p.to_string());

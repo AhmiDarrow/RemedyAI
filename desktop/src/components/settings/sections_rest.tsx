@@ -98,13 +98,13 @@ export function SettingsSections_rest(p: SettingsFormProps): ReactNode {
         </FormHint>
         <FormLabel>Tools</FormLabel>
         <FormSelect value={toolSurface} onChange={setToolSurface} className="mb-1">
-          <option value="code">Code mode — file tools + one script tool</option>
+          <option value="scripts">Tool scripts — file tools + scripts that call the rest</option>
           <option value="direct">One tool per action</option>
         </FormSelect>
         <FormHint>
-          Code mode gives her the file tools directly and one script tool that calls everything
-          else, so several steps take one call and only the result fills the context. Every call is
-          still checked and approved as usual.
+          With tool scripts, she uses her file tools directly and writes short scripts that call
+          everything else: one script can make hundreds of calls, and only its result fills the
+          context. Every call is still checked and approved as usual.
         </FormHint>
         <FormLabel>
           Auto min context % ({Math.round(harnessMinPct * 100)}%)

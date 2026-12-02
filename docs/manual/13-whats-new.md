@@ -2,13 +2,14 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-This build is **v2.1.22**.
+This build is **v2.2.0**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.2.0 — Tool scripts](#220---tool-scripts)
 - [2.1.22 — In-app update and relaunch](#2122---in-app-update-and-relaunch)
 - [2.1.21 — Full mode and approval fixes](#2121---full-mode-and-approval-fixes)
 - [2.1.20 — Release notes and local data safeguards](#2120---release-notes-and-local-data-safeguards)
@@ -54,6 +55,21 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.2.0 - Tool scripts
+
+- **Tool scripts.** Remedy can now write a short script that calls her tools, instead of calling them one at a time. One script can make hundreds of calls. Reads run side by side, and a change runs alone in the order she asked for it. In tests, one script read 150 files in about 4 seconds and gave the exact total. Every call still goes through your approval mode, safeguards and hooks. Declining a call or pressing Stop ends the script. File edits and shell commands stay separate steps you can see. Choose **Tool scripts** or **One per action** in Settings. See [Tool scripts](06-memory-and-harness.md).
+- **State that lasts.** A script can keep notes for the next one in `state`. It is saved with the chat, so it survives a restart, and it is deleted with the chat. A result too big to show is kept whole for the next script.
+- **A stuck script stops itself.** A script that computes for 2 minutes without calling a tool is stopped, and Remedy is told why. The limit is `tool_scripts_compute_seconds`.
+- **You pick the model.** Remedy no longer pre-selects a model. The default is the one you chose, or the one the provider itself names, such as the model your local server has loaded. If there is neither, Remedy asks you to choose one in Settings.
+- **Your rules, commands, agents and hooks.** Remedy follows your rule files (AGENTS.md, CLAUDE.md, and similar) in every mode. A markdown file in a commands folder becomes a slash command. A markdown file in an agents folder becomes an agent you can give a job to. Hooks in config.toml run before or after tool calls. Settings → **Make it yours** lists them all and starts new ones from a template.
+- **Changes view.** The Files rail can switch to Changes and show a coloured git diff for each file.
+- **Never lose what you typed.** Each chat keeps its own draft, including files, across switches, quitting and updates. A message that fails to send goes back to the composer.
+- **Local models.** Browse for a GGUF file from Settings or the model picker. Engine settings apply in one step. Downloads show live progress. A chat starts the local server if it is down.
+- **Clean view** (Ctrl+3) hides the status bar and folds the rails.
+- **Every window in all 11 languages.**
+- **Deleting a chat deletes all of it.** Its attachments, turn logs and script state go with it.
+- **Fixes.** Session counts are now exact, and the local model is found on the port you set. Background work and routines survive a restart. Backups are consistent, and a full backup includes goals, routines, projects and Remedy's face. Terminals close cleanly.
 
 ## 2.1.22 - In-app update and relaunch
 

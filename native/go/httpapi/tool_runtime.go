@@ -563,8 +563,23 @@ var (
 // Shared by the engine path and POST /api/tools/invoke so neither surface can
 // be steered to another jail by supplying workspace_root or home_dir.
 func bindToolInput(call cognition.ToolCall, b toolBinding) cognition.ToolCall {
-	call.Input = stripServerOwnedFields(call.Input)
 	name := strings.TrimSpace(call.Name)
+	// For Remedy's own tools project_path is what the model asks for (the
+	// folder to file a chat under, or a job's folder), not a jail binding:
+	// those tools check the folder themselves and ask before acting.
+	var askedProject *string
+	if isPartnerTool(name) {
+		var in struct {
+			ProjectPath *string `json:"project_path"`
+		}
+		if json.Unmarshal(call.Input, &in) == nil {
+			askedProject = in.ProjectPath
+		}
+	}
+	call.Input = stripServerOwnedFields(call.Input)
+	if askedProject != nil {
+		call.Input = injectSingleField(call.Input, "project_path", *askedProject)
+	}
 	root := strings.TrimSpace(b.Root)
 
 	isShell := name == "bash" || name == "shell.exec" || name == "shell_exec"

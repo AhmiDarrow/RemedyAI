@@ -3,6 +3,8 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -79,8 +81,16 @@ func TestSessionFilingIsSharedThroughTheAPI(t *testing.T) {
 	if one["pinned"] != true || one["archived"] != true || len(oneTags) != 2 || one["title"] != "Port to RemedyUI" {
 		t.Fatalf("after archive and rename: %v", one)
 	}
+	// The chat's own folder (turn logs, script state) goes with it.
+	own := filepath.Join(home, "sessions", id, "turns")
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if code, _, _ := call(http.MethodDelete, "/api/sessions/"+id, ""); code != http.StatusOK {
 		t.Fatalf("delete: %d", code)
+	}
+	if _, err := os.Stat(filepath.Dir(own)); !os.IsNotExist(err) {
+		t.Fatalf("the chat's folder must be removed with it: %v", err)
 	}
 	// A new session that happens to reuse nothing must not inherit old filing.
 	_, again, _ := call(http.MethodPost, "/api/sessions", `{"title":"Fresh"}`)

@@ -55,6 +55,8 @@ export interface ToolCall {
   id?: string
   /** Narration the model wrote just before this call (kept out of the reply). */
   narration?: string
+  /** The tool script (`run` call id) that made this call, if one did. */
+  parent?: string
 }
 
 export interface ToolResult {

@@ -469,13 +469,10 @@ fn pick_model_for(p: &ProviderChoice, preferred: &str) -> String {
     if p.models.iter().any(|m| m.id == preferred) {
         return preferred.to_string();
     }
-    if p.models.iter().any(|m| m.id == p.last_model) {
-        return p.last_model.clone();
-    }
-    p.models
-        .first()
-        .map(|m| m.id.clone())
-        .unwrap_or_else(|| p.last_model.clone())
+    // The owner's last pick, or nothing: Remedy never chooses a model the
+    // owner or the provider did not name (the runtime uses the provider's own
+    // default, or asks the owner to choose).
+    p.last_model.clone()
 }
 
 /// Replace a provider row's model list with the live `/api/models` result.
@@ -1179,7 +1176,7 @@ mod tests {
     }
 
     #[test]
-    fn pick_model_prefers_requested_then_last_then_first() {
+    fn pick_model_prefers_requested_then_last_and_never_the_first() {
         let p = ProviderChoice {
             id: "openrouter".into(),
             name: "OpenRouter".into(),
@@ -1197,7 +1194,7 @@ mod tests {
         assert_eq!(pick_model_for(&p, "missing"), "b");
         let mut q = p.clone();
         q.last_model.clear();
-        assert_eq!(pick_model_for(&q, "missing"), "a");
+        assert_eq!(pick_model_for(&q, "missing"), "");
     }
 
     #[test]

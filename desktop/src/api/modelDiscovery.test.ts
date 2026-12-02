@@ -65,9 +65,10 @@ describe('pickDefaultModel', () => {
     expect(pickDefaultModel('', list, 'm1')).toBe('m1')
     expect(pickDefaultModel('gone', list, 'm1')).toBe('m1')
   })
-  it('uses the flagged default, then the first row, when the backend default is missing', () => {
+  it('uses the flagged default when the backend default is missing, and never picks the first row', () => {
     expect(pickDefaultModel('gone', list, '')).toBe('m2')
-    expect(pickDefaultModel('gone', [{ id: 'only' }], 'nope')).toBe('only')
+    expect(pickDefaultModel('gone', [{ id: 'only' }], 'nope')).toBe('gone')
+    expect(pickDefaultModel('', [{ id: 'only' }], '')).toBe('')
   })
   it('keeps a typed id when discovery returned nothing', () => {
     expect(pickDefaultModel('my-local-model', [], 'x')).toBe('my-local-model')
@@ -189,7 +190,7 @@ describe('afterCustomSave', () => {
     provider: { base_url: 'http://127.0.0.1:1234/v1', default_model: '' },
   }
 
-  it('selects the new provider and its first model', () => {
+  it('selects the new provider and leaves the model to the owner when the endpoint names none', () => {
     const out = afterCustomSave({
       ...base,
       models: [{ id: 'a' }, { id: 'b' }],
@@ -198,7 +199,7 @@ describe('afterCustomSave', () => {
     })
     expect(out).toEqual({
       provider: 'custom-lm-studio',
-      model: 'a',
+      model: '',
       baseUrl: 'http://127.0.0.1:1234/v1',
       hint: null,
     })

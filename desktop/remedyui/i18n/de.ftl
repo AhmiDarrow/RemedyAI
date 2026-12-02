@@ -2671,9 +2671,10 @@ diag-hive-retire-failed = Beenden fehlgeschlagen
 diag-hive-roster-failed = Liste fehlgeschlagen
 mind-offline-unsent = Das Mind ist nicht verbunden, daher wurde nichts gesendet. Deine Nachricht ist wieder im Eingabefeld.
 mind-offline-command = Das Mind ist nicht verbunden, daher wurde der Befehl nicht ausgeführt. Er ist wieder im Eingabefeld.
-settings-tools-code = Code-Modus
+settings-tools-scripts = Werkzeug-Skripte
 settings-tools-direct = Eins pro Aktion
-settings-tools-hint = Im Code-Modus bekommt sie die Datei-Werkzeuge direkt und ein Skript-Werkzeug, das alles andere aufruft. So brauchen mehrere Schritte nur einen Aufruf, und nur das Ergebnis füllt den Kontext. Jeder Aufruf wird weiterhin wie gewohnt geprüft und freigegeben.
+settings-changed-elsewhere = Die Einstellungen wurden in einem anderen Fenster geändert. Speichere oder schließe diesen Bereich, um sie zu sehen.
+settings-tools-hint = Mit Werkzeug-Skripten nutzt sie die Datei-Werkzeuge direkt und schreibt kurze Skripte, die alles andere aufrufen: Ein Skript kann Hunderte Aufrufe machen, und nur sein Ergebnis füllt den Kontext. Jeder Aufruf wird weiterhin wie gewohnt geprüft und freigegeben.
 work-script-calls = { $count ->
     [one] { $count } Aufruf
    *[other] { $count } Aufrufe

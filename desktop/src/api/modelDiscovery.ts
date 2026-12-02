@@ -45,6 +45,8 @@ export interface ModelOption {
   name: string
   provider?: string
   source?: ModelSource
+  /** The provider (or the owner's saved choice) names this model as the default. */
+  default?: boolean
 }
 
 /** Build the `/models` query string; unsaved form values ride along as params. */
@@ -117,8 +119,10 @@ export function mergeModelOptions(
 
 /**
  * Model to select after discovery: keep the current one when the list still
- * has it, otherwise the backend default, otherwise the first row. An empty
- * list keeps whatever was selected (the user may have typed a custom id).
+ * has it, otherwise the backend default, otherwise the row the provider flags
+ * as its default. Remedy never picks a model itself: with none of these the
+ * current value stays (possibly empty, so the owner chooses). An empty list
+ * keeps whatever was selected (the user may have typed a custom id).
  */
 export function pickDefaultModel(
   current: string | null | undefined,
@@ -130,8 +134,9 @@ export function pickDefaultModel(
   if (cur && list.some((m) => m.id === cur)) return cur
   const def = (backendDefault || '').trim()
   if (def && list.some((m) => m.id === def)) return def
+  // Only a default the owner or the provider gave: never the first in the list.
   const flagged = list.find((m) => m.default)
-  return flagged?.id || list[0]?.id || cur
+  return flagged?.id || cur
 }
 
 /** Human hint for the discovery result shown next to the model picker. */
@@ -195,8 +200,9 @@ export function isCustomLikeProvider(id: string | null | undefined): boolean {
 }
 
 /**
- * Form state after `POST /providers/custom` succeeds: select the new provider,
- * its first model (backend default first); the caller blanks the template.
+ * Form state after `POST /providers/custom` succeeds: select the new provider
+ * and the endpoint's own default model, if it names one; the caller blanks the
+ * template.
  */
 export function afterCustomSave(
   res: {

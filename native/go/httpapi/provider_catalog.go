@@ -183,10 +183,9 @@ func publicProviderRow(pid string, meta providerMeta, cfg ConfigMap) map[string]
 		auth = []string{"none"}
 	}
 	models := catalogModelsMaps(meta.Models)
-	defaultModel := "default"
-	if len(meta.Models) > 0 {
-		defaultModel = meta.Models[0].ID
-	}
+	// No recommended model: the provider's own list says what exists, and the
+	// owner picks. Fallback lists below are offered, never pre-chosen.
+	defaultModel := ""
 	name := meta.Label
 	baseURL := meta.BaseURL
 	if pid == "custom" {
@@ -329,10 +328,7 @@ func freeOptionsPublic() []map[string]any {
 		}
 		meta := providerCatalog[item.ID]
 		models := catalogModelsMaps(meta.Models)
-		defaultModel := "default"
-		if len(meta.Models) > 0 {
-			defaultModel = meta.Models[0].ID
-		}
+		defaultModel := "" // the owner picks; Remedy recommends no model
 		out = append(out, map[string]any{
 			"id":            item.ID,
 			"tier":          item.Tier,

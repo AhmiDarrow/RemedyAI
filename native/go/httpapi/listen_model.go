@@ -70,16 +70,34 @@ func resolveChatModel(home, provider, model, baseURL, excludeProvider string) co
 		}
 	}
 
+	// Connected, but no model chosen and the provider names no default:
+	// Remedy does not pick one, so say what the owner needs to do.
+	if prov := strings.ToLower(strings.TrimSpace(cfgProv)); prov != "" && strings.TrimSpace(cfgModel) == "" {
+		if key := resolveProviderAPIKey(cfg, prov, home); providerCredentialsReady(cfg, prov, key) {
+			label := prov
+			if meta, ok := providerCatalog[prov]; ok && meta.Label != "" {
+				label = meta.Label
+			}
+			return unavailableModel{reason: "Choose a model for " + label + " in Settings: the provider does not " +
+				"name a default, and Remedy does not pick one for you."}
+		}
+	}
 	return unavailableModel{}
 }
 
 var errModelUnavailable = errors.New("No chat model is available. Open Settings to connect a model provider or start a local model, then try again.")
 
-type unavailableModel struct{}
+type unavailableModel struct {
+	// reason, when set, says what the owner can do (choose a model).
+	reason string
+}
 
 func (unavailableModel) ContextWindow() int { return 0 }
 
-func (unavailableModel) Stream(context.Context, cognition.Turn) (<-chan cognition.ModelEvent, error) {
+func (m unavailableModel) Stream(context.Context, cognition.Turn) (<-chan cognition.ModelEvent, error) {
+	if m.reason != "" {
+		return nil, errors.New(m.reason)
+	}
 	return nil, errModelUnavailable
 }
 

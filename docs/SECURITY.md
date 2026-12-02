@@ -105,12 +105,13 @@ Only you set them. Remedy's settings tools cannot change `hooks`, and the phone 
 
 ### How tools are offered: `tool_surface`
 
-`code` (the default) lets Remedy run short JavaScript scripts through her `run` tool; `direct` offers one tool per action. A script runs inside the runtime in an interpreter with no file, network or process access of its own: it can only call Remedy's tools, and every call goes through the same approval mode, safeguards, hooks and project jail as a direct call. Declining a call stops the script; Stop ends it at once.
+`scripts` (tool scripts, the default) lets Remedy write short JavaScript scripts that call her tools, through her `run` tool; `direct` offers one tool per action. A script runs inside the runtime in an interpreter with no file, network or process access of its own: it can only call Remedy's tools, and every call goes through the same approval mode, safeguards, hooks and project jail as a direct call. Declining a call stops the script; Stop ends it at once.
 
 A script cannot edit files, run shell commands, start background jobs or hand work off: those stay direct tool calls, so every change is a step you can see on its own. Scripts may read, list and search files.
 
 Limits:
-- **Your own chats:** a script has no time limit, so a script that loops without calling a tool runs until you press Stop.
+- **Your own chats:** a script that keeps calling tools has no time limit. A script that computes for 2 minutes without calling a tool (a loop that never ends) is stopped and Remedy is told why; change it with `tool_scripts_compute_seconds` in config.toml (0 = never stop, then only Stop ends it).
+- **Saved state:** `state`, the notes a script keeps between scripts, is saved in the chat's own folder under Remedy's home (`sessions/<chat>/script_state.json`, readable only by you) and deleted with the chat, together with its turn logs.
 - **Turns from outside your own chat** (a messenger contact, another agent, a hive helper): these already stop after a set number of steps. Calls made inside scripts count toward that limit, and one script may run for at most 10 minutes, since nobody is there to press Stop.
 - **Memory:** a script shares the runtime's memory. The runtime stops a script if this PC runs nearly out of memory (under 5% free) while the script is the one growing.
 - **What's recorded:** every call a script makes is in the turn log; the chat folds them into the script's card as a count, and the conversation keeps only the script and its result.

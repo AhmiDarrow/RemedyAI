@@ -166,6 +166,10 @@ func (s *Server) handleMessengerEvent(ctx context.Context, ev gateway.Event) err
 		return nil
 	}
 	defer s.claims.Release(sess.ID, &epoch)
+	// A delete waits for turns it can see; this one writes the chat's folder
+	// (turn log, script state) until it ends.
+	s.claims.BeginTurn(sess.ID)
+	defer s.claims.EndTurn(sess.ID)
 
 	runCtx := claimCtx
 	if runCtx == nil {

@@ -972,6 +972,11 @@ func (r *CognitionTurnRunner) runEngine(
 	policy := r.turnPolicy(req)
 	approve := r.approvalGate(req, safeEmit)
 	turnCfg := r.turnConfig(req)
+	if r.HomeDir != "" {
+		r.scriptStates.mu.Lock()
+		r.scriptStates.home = ResolveHomeDir(r.HomeDir)
+		r.scriptStates.mu.Unlock()
+	}
 	var scriptBudget int64
 	var scriptTime time.Duration
 	if req.MaxIterations > 0 || !OriginIsOwner(req.Origin) {
@@ -983,19 +988,21 @@ func (r *CognitionTurnRunner) runEngine(
 		// Code mode: a run script's calls go through this same policy, gate
 		// and bound executor, and show in the stream like direct calls.
 		Tools: &emittingTools{inner: &codeModeTools{
-			direct:      bound,
-			nested:      &emittingTools{inner: bound, emit: safeEmit, steerWake: req.SteerWake},
-			policy:      policy,
-			gate:        approve,
-			emit:        safeEmit,
-			registry:    r.Registry,
-			ids:         r.codeCatalogIDs(),
-			catalog:     r.codeCatalog(),
-			budget:      scriptBudget,
-			runFor:      scriptTime,
-			maxParallel: turnCfg.ParallelLimit(),
-			states:      &r.scriptStates,
-			sessionID:   req.SessionID,
+			direct:       bound,
+			nested:       &emittingTools{inner: bound, emit: safeEmit, steerWake: req.SteerWake},
+			policy:       policy,
+			gate:         approve,
+			emit:         safeEmit,
+			registry:     r.Registry,
+			ids:          r.codeCatalogIDs(),
+			catalog:      r.codeCatalog(),
+			budget:       scriptBudget,
+			runFor:       scriptTime,
+			maxParallel:  turnCfg.ParallelLimit(),
+			states:       &r.scriptStates,
+			sessionID:    req.SessionID,
+			computeLimit: toolScriptsComputeLimit(loadHomeConfig(r.HomeDir)),
+			resultLimit:  turnCfg.ResultLimitFor(live.ContextWindow()),
 		}, emit: safeEmit, steerWake: req.SteerWake},
 		Policy:            policy,
 		Config:            turnCfg,

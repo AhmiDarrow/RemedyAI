@@ -22,8 +22,9 @@ func partnerSessionToolDefs() []partnerToolDef {
 			desc: "List the owner's sessions, newest first: the title, the project folder, where it lives (studio, grove, a messenger), " +
 				"how many messages it has, when it last changed, and whether it is working right now. Use it to see what is already " +
 				"open before starting something new, and to find a session the owner refers to.",
-			schema: `{"type":"object","properties":{"last":{"type":"integer","minimum":1,"maximum":50,"description":"How many to return (default 20)."},` + partnerBoundProps + `},"additionalProperties":false}`,
-			run:    toolSessionsList,
+			schema:  `{"type":"object","properties":{"last":{"type":"integer","minimum":1,"description":"How many to return (default 20)."},` + partnerBoundProps + `},"additionalProperties":false}`,
+			run:     toolSessionsList,
+			returns: `"sessions":` + objectRows + `,"shown":{"type":"integer"},"total":{"type":"integer"}`,
 		},
 		{
 			id:   "sessions.search",
@@ -32,14 +33,15 @@ func partnerSessionToolDefs() []partnerToolDef {
 				"tax receipts); every word must appear. Each result has the session, how many messages matched and up to two " +
 				"short pieces of the matching talk. Use it when the owner refers to an earlier conversation, then sessions.read to " +
 				"check it is the right one before you carry it on.",
-			schema: `{"type":"object","required":["query"],"properties":{"query":{"type":"string","minLength":2,"maxLength":200},"last":{"type":"integer","minimum":1,"maximum":20,"description":"How many sessions to return (default 8)."},` + partnerBoundProps + `},"additionalProperties":false}`,
-			run:    toolSessionsSearch,
+			schema:  `{"type":"object","required":["query"],"properties":{"query":{"type":"string","minLength":2,"maxLength":200},"last":{"type":"integer","minimum":1,"description":"How many sessions to return (default 8)."},` + partnerBoundProps + `},"additionalProperties":false}`,
+			run:     toolSessionsSearch,
+			returns: `"sessions":` + objectRows + `,"shown":{"type":"integer"},"total":{"type":"integer"},"query":{"type":"string"}`,
 		},
 		{
 			id:     "sessions.read",
 			risk:   tools.RiskReadOnly,
 			desc:   "Read the last messages of any session of the owner's, with the tools each reply ran. target is the session id from sessions.list.",
-			schema: `{"type":"object","required":["target"],"properties":{"target":{"type":"string"},"last":{"type":"integer","minimum":1,"maximum":20},` + partnerBoundProps + `},"additionalProperties":false}`,
+			schema: `{"type":"object","required":["target"],"properties":{"target":{"type":"string"},"last":{"type":"integer","minimum":1},` + partnerBoundProps + `},"additionalProperties":false}`,
 			run:    toolSessionsRead,
 		},
 		{
@@ -126,7 +128,7 @@ func toolSessionsList(s *Server, in partnerToolInput) (any, error) {
 		return nil, errors.New("sessions are not available")
 	}
 	n := in.Last
-	if n <= 0 || n > 50 {
+	if n <= 0 {
 		n = 20
 	}
 	list, err := s.sessions.List(n, 0)
@@ -139,7 +141,13 @@ func toolSessionsList(s *Server, in partnerToolInput) (any, error) {
 		sess.Claimed = s.claims != nil && s.claims.ActiveRequest(sess.ID) != ""
 		rows = append(rows, sessionPublic(s, sess))
 	}
-	return map[string]any{"sessions": rows, "total": len(rows)}, nil
+	// total is every session the owner has, not just this page, so a count
+	// needs no second call.
+	total, err := s.sessions.CountOwner()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"sessions": rows, "shown": len(rows), "total": total}, nil
 }
 
 // findOwnerSession resolves a tool's target to a session, or explains why not.
@@ -168,7 +176,7 @@ func toolSessionsRead(s *Server, in partnerToolInput) (any, error) {
 		return nil, err
 	}
 	n := in.Last
-	if n <= 0 || n > 20 {
+	if n <= 0 {
 		n = 6
 	}
 	msgs, err := s.sessions.ListMessages(sess.ID, n, 0)
@@ -203,6 +211,14 @@ func toolSessionsStart(s *Server, in partnerToolInput) (any, error) {
 		Mode:            in.Mode,
 	}
 	project := strings.TrimSpace(in.ProjectPath)
+	if project != "" {
+		// As with projects.file: a folder that exists; making one is the owner's call.
+		abs, err := existingDir(project)
+		if err != nil {
+			return nil, errors.New("no such folder: " + project + " (making a new project folder is the owner's call)")
+		}
+		project, spec.ProjectPath = abs, abs
+	}
 	if project == "" {
 		project = s.sessionProjectPath(in.SessionID)
 	}

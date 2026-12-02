@@ -699,6 +699,15 @@ func (s *sessionStore) Count() (int, error) {
 	return n, err
 }
 
+// CountOwner counts the sessions List can return (hive sessions excluded).
+func (s *sessionStore) CountOwner() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM chat_sessions WHERE substr(id, 1, 5) != 'hive_'`).Scan(&n)
+	return n, err
+}
+
 // StatusCounts returns memory_entries, session_summaries, chat_sessions.
 // Optional Python tables are zero when absent (Go-only schema).
 func (s *sessionStore) StatusCounts() (mem, summaries, chats int, err error) {
@@ -996,6 +1005,22 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 			cascade["attachments_error"] = err.Error()
 		} else {
 			cascade["attachments"] = true
+		}
+	}
+	// Its own folder too: the turn logs (every tool output) and script state.
+	// Same rule as the attachments: only a folder that is unmistakably this
+	// chat's own.
+	if safeSessionID(id) == id {
+		if root := strings.TrimSpace(ResolveHomeDir(s.homeDir)); root != "" {
+			sessionsRoot := filepath.Join(root, "sessions")
+			dir := filepath.Join(sessionsRoot, id)
+			if filepath.Clean(dir) != filepath.Clean(sessionsRoot) && pathUnder(dir, sessionsRoot) {
+				if err := os.RemoveAll(dir); err != nil {
+					cascade["session_files_error"] = err.Error()
+				} else {
+					cascade["session_files"] = true
+				}
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

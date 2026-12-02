@@ -776,7 +776,7 @@ impl Default for SaveDraft {
             launch_at_login: false,
             start_in_tray: false,
             harness_mode: "auto".into(),
-            tool_surface: "code".into(),
+            tool_surface: "scripts".into(),
             harness_min: 0.75,
             harness_max: 0.92,
             thinking_level: "medium".into(),

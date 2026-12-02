@@ -3,6 +3,9 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -79,8 +82,10 @@ func TestListModelsComeFromTheEndpoint(t *testing.T) {
 	if strings.Join(ids, ",") != "deepseek-v9,deepseek-v9-pro" {
 		t.Fatalf("ids=%v body=%s", ids, text)
 	}
-	if body["default"] != "deepseek-v9" {
-		t.Fatalf("default=%v (first endpoint model)", body["default"])
+	// Remedy recommends no model: with no choice of the owner's and none
+	// from the provider, there is no default.
+	if body["default"] != "" {
+		t.Fatalf("default=%v, want none (the owner picks)", body["default"])
 	}
 }
 
@@ -92,8 +97,8 @@ func TestPickEndpointModelPrefersLastPickStillOffered(t *testing.T) {
 		t.Fatalf("got %q, want the last pick", got)
 	}
 	cfg = ConfigMap{"last_model_by_provider": map[string]any{"custom": "m-retired"}}
-	if got := pickEndpointModel(cfg, "custom", base+"/", ""); got != "m-new" {
-		t.Fatalf("got %q, want the endpoint's first model when the last pick is gone", got)
+	if got := pickEndpointModel(cfg, "custom", base+"/", ""); got != "" {
+		t.Fatalf("got %q, want no model when the last pick is gone (the owner picks)", got)
 	}
 	t.Setenv("REMEDY_LIVE_MODELS", "0")
 	if got := pickEndpointModel(cfg, "custom", base+"//", ""); got != "" {
@@ -130,5 +135,31 @@ func TestSetSessionLLMAcceptsAnyModelWhenEndpointUnlisted(t *testing.T) {
 	})
 	if code != http.StatusOK {
 		t.Fatalf("a brand-new model id must not be refused by a baked-in list: %d %s", code, text)
+	}
+}
+
+// The managed local runtime is listed where its own settings say it listens,
+// even while another provider is the active one.
+func TestListModelsFindsTheLocalRuntimeOnItsOwnPort(t *testing.T) {
+	s, home := newProvidersTestServer(t)
+	t.Setenv("REMEDY_LIVE_MODELS", "1")
+	base := fakeModelsEndpoint(t, "gemma-local")
+	if err := os.MkdirAll(filepath.Dir(rmbJSONPath(home)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rmbJSONPath(home), []byte(`{"enabled":true,"host":"127.0.0.1","port":`+u.Port()+`}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, body, text := doProvidersJSON(t, s, http.MethodGet, "/api/models?provider=rmb")
+	if body["base_url"] != base || !strings.Contains(text, "gemma-local") {
+		t.Fatalf("the local runtime's own address must be listed: %s", text)
+	}
+	// It serves one model: the one it loaded, which is the provider's default.
+	if body["default"] != "gemma-local" {
+		t.Fatalf("the loaded model is the provider's default: %s", text)
 	}
 }

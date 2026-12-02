@@ -1058,11 +1058,10 @@ pub fn stream_turn(
         let on_frame = on_frame.clone();
         let completed = completed.clone();
         move |_res: &remedy_ui::net::Response, chunk: &[u8]| {
-            let text = String::from_utf8_lossy(chunk);
             let frames = parser
                 .lock()
                 .ok()
-                .map(|mut p| p.push(&text))
+                .map(|mut p| p.push_bytes(chunk))
                 .unwrap_or_default();
             for f in frames {
                 if f.kind == "done" {

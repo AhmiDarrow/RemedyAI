@@ -5,17 +5,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"regexp"
 	"runtime/metrics"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/dop251/goja"
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/cognition"
 	"github.com/AhmiDarrow/RemedyAI/native/go/providers"
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 	"github.com/AhmiDarrow/RemedyAI/native/go/sysres"
 	"github.com/AhmiDarrow/RemedyAI/native/go/tools"
 )
@@ -36,18 +43,26 @@ var codeDirectTools = map[string]struct{}{
 	"bash": {}, "jobs": {}, "todo": {}, "delegate": {},
 }
 
-// toolSurfaceCode reports the tool_surface setting: "code" (the default, for
-// every model) or "direct" (one tool definition per action, as before).
-func toolSurfaceCode(cfg ConfigMap) bool {
-	return normalizeToolSurface(cfg["tool_surface"]) == "code"
+// toolScriptsComputeLimit is tool_scripts_compute_seconds: how long a script
+// may compute without calling a tool before it is stopped as a stuck loop.
+// 120 seconds by default; 0 turns the check off.
+func toolScriptsComputeLimit(cfg ConfigMap) time.Duration {
+	return time.Duration(max(0, cfgInt(cfg, "tool_scripts_compute_seconds", 120))) * time.Second
 }
 
-// normalizeToolSurface is "direct" when asked for, else "code".
+// toolSurfaceCode reports the tool_surface setting: "scripts" (tool scripts,
+// the default for every model) or "direct" (one tool definition per action).
+func toolSurfaceCode(cfg ConfigMap) bool {
+	return normalizeToolSurface(cfg["tool_surface"]) == "scripts"
+}
+
+// normalizeToolSurface is "direct" when asked for, else "scripts" (which
+// also takes the earlier name, "code").
 func normalizeToolSurface(v any) string {
 	if s, _ := v.(string); strings.ToLower(strings.TrimSpace(s)) == "direct" {
 		return "direct"
 	}
-	return "code"
+	return "scripts"
 }
 
 // prefersPatch reports a model trained on patch edits (GPT, o-series, Codex),
@@ -137,7 +152,7 @@ func (r *CognitionTurnRunner) codeCatalog() []codeCatalogEntry {
 		if callable[d.ID] {
 			out = append(out, codeCatalogEntry{
 				ID:          d.ID,
-				Signature:   codeSignature(d.ID, tools.ModelInputSchema(d.InputSchema)),
+				Signature:   codeSignature(d.ID, tools.ModelInputSchema(d.InputSchema)) + codeReturns(d.OutputSchema),
 				Description: firstSentence(d.Description),
 			})
 		}
@@ -149,10 +164,13 @@ func (r *CognitionTurnRunner) codeRunDescriptor() providers.RegistryTool {
 	// Remedy's own tools are listed; a connector's tools are named by their
 	// connector and found with search(), so the description stays the same
 	// size however many tools the owner's connectors bring.
-	var lines []string
+	var lines, readers []string
 	connectors := map[string]int{}
 	for _, t := range r.codeCatalog() {
 		if _, direct := codeDirectTools[t.ID]; direct {
+			if _, reader := codeScriptReaders[t.ID]; reader {
+				readers = append(readers, t.Signature)
+			}
 			continue
 		}
 		if server := mcpServerOf(t.ID); server != "" {
@@ -186,7 +204,9 @@ func (r *CognitionTurnRunner) codeRunDescriptor() providers.RegistryTool {
 		"- `print(...)` adds a line to the output; `return` a value to send it back (objects come back as JSON).\n" +
 		"- Images a tool returns (screenshots) are attached to the result.\n" +
 		"- Filter, count and summarise in code; return what you need, not whole dumps.\n" +
-		"- read, glob and grep work here too, for scanning many files.\n" +
+		"- read, glob and grep work here too, for scanning many files: " + strings.Join(readers, "; ") + ".\n" +
+		"- Don't name a variable after a tool group (`const goals = await goals.list()` hides the goals tools); use " +
+		"another name or call `tools.goals.list()`.\n" +
 		"Tools:\n" + strings.Join(lines, "\n")
 	return providers.RegistryTool{
 		ID:          codeRunTool,
@@ -255,6 +275,93 @@ func codeSignature(id string, schema json.RawMessage) string {
 	return id + "({" + strings.Join(parts, ", ") + "})"
 }
 
+// codeReturns renders " → {files: string[], count: integer}" from a tool's
+// output schema, so a script knows the shape it gets back instead of
+// guessing (models iterated glob's object as if it were a list). Tools whose
+// schema only promises {ok, error} get nothing: that says no more than help().
+func codeReturns(schema json.RawMessage) string {
+	var doc struct {
+		Properties map[string]struct {
+			Type  any `json:"type"`
+			Items *struct {
+				Type any `json:"type"`
+			} `json:"items"`
+		} `json:"properties"`
+		Required   []string `json:"required"`
+		Additional any      `json:"additionalProperties"`
+	}
+	if len(schema) == 0 || json.Unmarshal(schema, &doc) != nil {
+		return ""
+	}
+	required := map[string]bool{}
+	for _, k := range doc.Required {
+		required[k] = true
+	}
+	keys := make([]string, 0, len(doc.Properties))
+	for k := range doc.Properties {
+		if k != "ok" && k != "error" {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return ""
+	}
+	sort.SliceStable(keys, func(i, j int) bool {
+		if required[keys[i]] != required[keys[j]] {
+			return required[keys[i]]
+		}
+		return keys[i] < keys[j]
+	})
+	typeName := func(t any) string {
+		if s, ok := t.(string); ok {
+			return s
+		}
+		return "any"
+	}
+	parts := make([]string, 0, len(keys)+1)
+	for _, k := range keys {
+		p := doc.Properties[k]
+		typ := typeName(p.Type)
+		if typ == "array" && p.Items != nil {
+			typ = typeName(p.Items.Type) + "[]"
+		}
+		parts = append(parts, k+": "+typ)
+	}
+	if doc.Additional != false {
+		parts = append(parts, "…")
+	}
+	return " → {" + strings.Join(parts, ", ") + "}"
+}
+
+// codeStateSummary lists state's top-level keys with their kind and size.
+const codeStateSummary = `(() => { const ks = Object.keys(state); return ks.slice(0, 20).map(k => {
+	const v = state[k];
+	if (Array.isArray(v)) return k + " (array of " + v.length + ")";
+	if (v && typeof v === "object") return k + " (object, " + Object.keys(v).length + " keys)";
+	if (typeof v === "string") return k + " (string, " + v.length + " chars)";
+	return k + " (" + typeof v + ")";
+}).join(", ") + (ks.length > 20 ? ", and " + (ks.length - 20) + " more" : ""); })()`
+
+// jsLength is a string's length as JavaScript counts it (UTF-16 units).
+func jsLength(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// runeFloorString cuts s to at most n bytes without splitting a character.
+func runeFloorString(s string, n int) string {
+	if n >= len(s) {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
 // firstSentence keeps a description to its first sentence.
 func firstSentence(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
@@ -287,6 +394,12 @@ type codeModeTools struct {
 	// states keeps each chat's script `state` between run calls.
 	states    *codeScriptStates
 	sessionID string
+	// computeLimit stops a script that computes this long without calling a
+	// tool (tool_scripts_compute_seconds; 0 = never).
+	computeLimit time.Duration
+	// resultLimit is how much of a result the engine keeps for this model; a
+	// longer script result is kept whole in state.lastResult instead of cut.
+	resultLimit int
 }
 
 // codeCatalogEntry is one tool as search() and the run description show it.
@@ -296,12 +409,21 @@ type codeCatalogEntry struct {
 	Description string `json:"description"`
 }
 
-// codeScriptStates holds each chat's script `state` (as JSON) while the
-// runtime runs. shortcut: lost when the runtime restarts; persist with the
-// session if owners come to rely on it across restarts.
+// codeScriptStates holds each chat's script `state` (as JSON), kept in the
+// chat's own folder (sessions/<id>/script_state.json) so it lasts across
+// restarts and goes when the chat is deleted.
 type codeScriptStates struct {
-	mu sync.Mutex
-	m  map[string]string
+	mu   sync.Mutex
+	m    map[string]string
+	home string
+}
+
+func scriptStatePath(home, sessionID string) string {
+	sid := safeSessionID(sessionID)
+	if strings.TrimSpace(home) == "" || sid == "" || sid == "_" {
+		return ""
+	}
+	return filepath.Join(home, "sessions", sid, "script_state.json")
 }
 
 func (c *codeModeTools) loadState() string {
@@ -310,6 +432,14 @@ func (c *codeModeTools) loadState() string {
 	}
 	c.states.mu.Lock()
 	defer c.states.mu.Unlock()
+	// With a home the chat's file is the only copy (nothing piles up in
+	// memory); without one (tests, no profile) the map holds it.
+	if p := scriptStatePath(c.states.home, c.sessionID); p != "" {
+		if b, err := os.ReadFile(p); err == nil && json.Valid(b) {
+			return string(b)
+		}
+		return "{}"
+	}
 	if v, ok := c.states.m[c.sessionID]; ok {
 		return v
 	}
@@ -322,10 +452,25 @@ func (c *codeModeTools) saveState(v string) {
 	}
 	c.states.mu.Lock()
 	defer c.states.mu.Unlock()
-	if c.states.m == nil {
-		c.states.m = map[string]string{}
+	p := scriptStatePath(c.states.home, c.sessionID)
+	if p == "" {
+		if c.states.m == nil {
+			c.states.m = map[string]string{}
+		}
+		c.states.m[c.sessionID] = v
+		return
 	}
-	c.states.m[c.sessionID] = v
+	if v == "{}" {
+		_ = os.Remove(p)
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		log.Printf("tool scripts: could not save state for %s: %v", c.sessionID, err)
+		return
+	}
+	if err := secret.WriteFileAtomic(p, []byte(v), 0o600); err != nil {
+		log.Printf("tool scripts: could not save state for %s: %v", c.sessionID, err)
+	}
 }
 
 func (c *codeModeTools) Execute(ctx context.Context, call cognition.ToolCall) cognition.ToolResult {
@@ -397,6 +542,33 @@ func (c *codeModeTools) run(ctx context.Context, call cognition.ToolCall) cognit
 		}
 	}()
 	go c.watchMemory(done, stop)
+	// computing holds when the current stretch of JavaScript started (0 while
+	// the script waits on tools). A stretch longer than computeLimit is a loop
+	// that will never end: real script work is tool calls.
+	var computing atomic.Int64
+	if c.computeLimit > 0 {
+		go func() {
+			t := time.NewTicker(time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-t.C:
+				}
+				if since := computing.Load(); since != 0 && time.Since(time.Unix(0, since)) > c.computeLimit {
+					stop(fmt.Sprintf("the script was stopped: it computed for %s without calling a tool, which is a loop "+
+						"that does not end (tool_scripts_compute_seconds)", c.computeLimit))
+					return
+				}
+			}
+		}()
+	}
+	runJS := func(src string) (goja.Value, error) {
+		computing.Store(time.Now().UnixNano())
+		defer computing.Store(0)
+		return vm.RunString(src)
+	}
 
 	envelope := func(res cognition.ToolResult) map[string]any {
 		if res.Err != "" || res.IsError {
@@ -499,7 +671,8 @@ func (c *codeModeTools) run(ctx context.Context, call cognition.ToolCall) cognit
 
 	_ = vm.Set("__ids", c.ids)
 	_ = vm.Set("__catalog", c.catalog)
-	_ = vm.Set("__state", c.loadState())
+	initialState := c.loadState()
+	_ = vm.Set("__state", initialState)
 	_ = vm.Set("__start", startCall)
 	_ = vm.Set("__help", func(id string) string {
 		if c.registry == nil {
@@ -517,21 +690,50 @@ func (c *codeModeTools) run(ctx context.Context, call cognition.ToolCall) cognit
 		mu.Unlock()
 	})
 	if _, err := vm.RunString(codeModePrelude); err != nil {
-		return fail("code mode could not start: " + err.Error())
+		return fail("tool scripts could not start: " + err.Error())
 	}
 
 	finish := func(value, errMsg string, isErr bool) cognition.ToolResult {
 		close(loopDone)
 		vm.ClearInterrupt()
+		// A result bigger than the model can be shown is not thrown away: the
+		// whole value goes into state.lastResult, and the model gets the start
+		// of it with a note saying where the rest is and how to read it.
+		// Printed lines go out ahead of the value and count toward the limit.
+		mu.Lock()
+		printed := 0
+		for _, line := range out {
+			printed += len(line) + 1
+		}
+		mu.Unlock()
+		if !isErr && c.resultLimit > 0 && printed+len(value) > c.resultLimit {
+			_ = vm.Set("__big", value)
+			if _, err := vm.RunString("state.lastResult = __big"); err == nil {
+				keep := runeFloorString(value, max(0, c.resultLimit-printed-400))
+				// Offsets in JavaScript string units (UTF-16), which slice() counts.
+				shown, total := jsLength(keep), jsLength(value)
+				value = keep + fmt.Sprintf("\n…[the result is %d characters; only the first %d are shown. The whole "+
+					"value is in state.lastResult: return what you need from it in your next script, for example "+
+					"state.lastResult.slice(%d, %d), or filter it there]", total, shown, shown, shown+jsLength(runeFloorString(value[len(keep):], c.resultLimit/2)))
+			}
+		}
 		if v, err := vm.RunString("JSON.stringify(state)"); err == nil && !goja.IsUndefined(v) {
-			c.saveState(v.String())
+			// Saved only when a script changed it; then say what it now holds,
+			// so the next script reads the keys this one wrote instead of
+			// guessing them.
+			if v.String() != initialState {
+				c.saveState(v.String())
+				if keys, err := vm.RunString(codeStateSummary); err == nil && keys.String() != "" {
+					value += "\n[state now holds: " + keys.String() + "]"
+				}
+			}
 		}
 		mu.Lock()
 		defer mu.Unlock()
 		return c.finish(call, out, blocks, value, errMsg, isErr)
 	}
 
-	v, err := vm.RunString("(async () => {\n" + in.Code + "\n})()")
+	v, err := runJS("(async () => {\n" + c.unshadow(in.Code) + "\n})()")
 	var p *goja.Promise
 	if err == nil {
 		var ok bool
@@ -545,8 +747,14 @@ func (c *codeModeTools) run(ctx context.Context, call cognition.ToolCall) cognit
 		select {
 		case r := <-results:
 			pending--
-			_ = r.resolve(r.value)
-			_, err = vm.RunString("")
+			// Resolving runs the script's continuation right here, inside the
+			// call: it is computing like any other stretch of the script.
+			computing.Store(time.Now().UnixNano())
+			err = r.resolve(r.value)
+			computing.Store(0)
+			if err == nil {
+				_, err = runJS("")
+			}
 		case <-stopCh:
 			err = errScriptStopped{}
 		}
@@ -555,11 +763,13 @@ func (c *codeModeTools) run(ctx context.Context, call cognition.ToolCall) cognit
 		return finish("", s.why, true)
 	}
 	if err != nil {
-		return finish("", scriptError(err), true)
+		msg := scriptError(err)
+		return finish("", msg+c.shadowHint(in.Code)+sandboxHint(msg), true)
 	}
 	switch p.State() {
 	case goja.PromiseStateRejected:
-		return finish("", jsErrorText(vm, p.Result()), true)
+		msg := jsErrorText(vm, p.Result())
+		return finish("", msg+c.shadowHint(in.Code)+sandboxHint(msg), true)
 	case goja.PromiseStatePending:
 		return finish("", "the script ended while still waiting on something that never finished "+
 			"(there are no timers or events here; await tool calls only)", true)
@@ -621,7 +831,7 @@ const parallel = (items) => Promise.all(items.map((it) =>
     if (!r.ok) return { error: r.error };
     try { return __value(String(it.tool), r.output); } catch (e) { return { error: e.message }; }
   })));
-// state carries over between run calls in this chat (while Remedy runs):
+// state carries over between run calls in this chat (saved with the chat):
 // keep progress, partial results or a cursor across scripts.
 const state = (() => { try { return JSON.parse(__state) || {}; } catch (_) { return {}; } })();
 // Every tool is also reachable by its plain name (read, goals.list …) unless
@@ -641,6 +851,18 @@ func (c *codeModeTools) callTool(ctx context.Context, parent string, call cognit
 	}
 	if call.Name == codeRunTool {
 		return cognition.ToolResult{ID: call.ID, Name: call.Name, Err: "run cannot call itself", IsError: true}
+	}
+	// The same rule as the catalog, enforced here too: parallel() and __start
+	// take any name. Edits, shell, jobs and hand-offs stay direct calls, so
+	// the engine sees every change; hidden tools are not callable at all.
+	if _, direct := codeDirectTools[call.Name]; direct {
+		if _, reader := codeScriptReaders[call.Name]; !reader {
+			return cognition.ToolResult{ID: call.ID, Name: call.Name, IsError: true,
+				Err: call.Name + " is not callable from a script: call it directly, outside run"}
+		}
+	}
+	if !modelVisibleTool(call.Name) {
+		return cognition.ToolResult{ID: call.ID, Name: call.Name, Err: "no tool named " + call.Name, IsError: true}
 	}
 	c.emit(formatNestedToolCallToken(call, parent))
 	if c.policy == nil {
@@ -723,6 +945,105 @@ func (c *codeModeTools) finish(call cognition.ToolCall, out []string, blocks []c
 		res.IsError = true
 	}
 	return res
+}
+
+// declaredName matches a name a script declares: const/let/var/function/
+// class x, and the names inside a destructuring [a, b] or {a, b}.
+var declaredName = regexp.MustCompile(`(?:\b(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*))|(?:\b(?:const|let|var)\s*[\[{]([^\]}=]*)[\]}])`)
+
+// shadowHint explains the most common script mistake models make: naming a
+// variable after a tool group (`const goals = await goals.list()`), which in
+// JavaScript hides those tools for the whole script. "" when there is none.
+func (c *codeModeTools) shadowHint(code string) string {
+	clashes := c.shadowedGroups(code)
+	if len(clashes) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\nYour script declares %s, the same name as a group of tools, which hides those tools "+
+		"for the whole script. Rename the variable, or call the tools through tools.%s.…",
+		"`"+strings.Join(clashes, "`, `")+"`", clashes[0])
+}
+
+// shadowedGroups lists the tool groups a script declares a variable with the
+// same name as.
+func (c *codeModeTools) shadowedGroups(code string) []string {
+	groups := map[string]bool{}
+	for _, id := range c.ids {
+		root, _, _ := strings.Cut(id, ".")
+		groups[root] = true
+	}
+	var clashes []string
+	seen := map[string]bool{}
+	for _, m := range declaredName.FindAllStringSubmatch(code, -1) {
+		names := []string{m[1]}
+		for _, part := range strings.Split(m[2], ",") {
+			// {key: name} declares name; "...rest" declares rest.
+			if _, after, ok := strings.Cut(part, ":"); ok {
+				part = after
+			}
+			names = append(names, strings.Trim(strings.TrimSpace(part), "."))
+		}
+		for _, n := range names {
+			n = strings.TrimSpace(n)
+			if n != "" && groups[n] && !seen[n] {
+				seen[n] = true
+				clashes = append(clashes, n)
+			}
+		}
+	}
+	return clashes
+}
+
+// toolRef matches a dotted name a script uses, with what comes before it.
+var toolRef = regexp.MustCompile(`(^|[^.\w$])([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)`)
+
+// unshadow makes the commonest script mistake work instead of fail: with a
+// variable named after a tool group (`const goals = await goals.list()`),
+// every use of a real tool of that group (`goals.list`) is sent through
+// `tools.` and the variable keeps its name. Only names that are tools are
+// touched, so the variable's own fields (`goals.length`) stay the variable's.
+func (c *codeModeTools) unshadow(code string) string {
+	clashes := c.shadowedGroups(code)
+	if len(clashes) == 0 {
+		return code
+	}
+	hidden := map[string]bool{}
+	for _, g := range clashes {
+		hidden[g] = true
+	}
+	isTool := map[string]bool{}
+	for _, id := range c.ids {
+		isTool[id] = true
+	}
+	return toolRef.ReplaceAllStringFunc(code, func(m string) string {
+		sub := toolRef.FindStringSubmatch(m)
+		lead, path := sub[1], sub[2]
+		root, _, _ := strings.Cut(path, ".")
+		if !hidden[root] {
+			return m
+		}
+		// The longest prefix of the path that is a tool id: goals.list(...)
+		// and goals.list.name both start with the tool goals.list.
+		parts := strings.Split(path, ".")
+		for n := len(parts); n >= 2; n-- {
+			if isTool[strings.Join(parts[:n], ".")] {
+				return lead + "tools." + path
+			}
+		}
+		return m
+	})
+}
+
+// sandboxHint answers the next most common mistake: reaching for Node or the
+// browser. "" when the error is about something else.
+func sandboxHint(msg string) string {
+	for _, name := range []string{"require", "process", "fetch", "fs", "Buffer", "setTimeout", "setInterval", "import"} {
+		if strings.Contains(msg, name+" is not defined") || (name == "import" && strings.Contains(msg, "Cannot use import")) {
+			return "\nScripts run in Remedy's own sandbox, not Node or a browser: there is no require, import, fs, " +
+				"process, fetch or timers. Call tools instead (read, glob, grep, web.fetch …); search(\"…\") finds more."
+		}
+	}
+	return ""
 }
 
 func scriptError(err error) string {

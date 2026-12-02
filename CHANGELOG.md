@@ -4,6 +4,40 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-02
+
+### Added
+
+- **Tool scripts** (`tool_surface = "scripts"`, the default; `"direct"` offers one tool per action). Remedy's `run` tool executes JavaScript (goja) that calls her tools as Promises. Reads run in parallel up to the parallel-tool limit. Mutations are serialized in call order. Every call goes through the same policy, approvals, hooks and jail, and is logged in the turn log under its parent run. `search()`, `help()`, `parallel()` and a per-chat `state` are available. Tools are plain-named globals, a shadowing declaration is rewritten, and an `{ok:false}` result throws. The catalog shows each tool's return shape, and connector tools are grouped by connector.
+- Script `state` is saved in `sessions/<chat>/script_state.json` (mode 0600). A script result larger than the model's result limit is cut with a note, and kept whole in `state.lastResult`.
+- Compute watchdog: a script that computes for `tool_scripts_compute_seconds` (default 120, 0 = off) without calling a tool is stopped and the reason is returned.
+- Remedy's own list tools (sessions, goals, routines, children, agents, projects) declare their result fields.
+- Rule files, custom slash commands, custom agents and hooks, listed under Settings → Make it yours (`/api/customize`).
+- Git Changes view (`/api/git/status`, `/api/git/diff`).
+- Per-chat drafts; Clean view; local-model file browsing, one-step engine Apply and live download progress; runtime projects store (`/api/projects`).
+- Every desktop window translated in all 11 languages.
+
+### Changed
+
+- Remedy never recommends a model. The default model is the owner's choice or one the provider names. A llama.cpp server's single loaded model counts as the provider naming it. With neither, chat asks the owner to choose.
+- Session tools take any `last` (no maximum).
+- Bounded event log (`event_log_days`, default 7) and row-level session sync.
+
+### Fixed
+
+- `sessions.list` and `sessions.search` report the true `total` (it was the page size), with `shown` for the page.
+- The model list for the local runtime uses its own configured port.
+- Deleting a chat removes its `sessions/<id>` folder (turn logs and script state) along with its attachments.
+- A script continuation that loops is caught by the watchdog.
+- Remedy's own tools keep the folder the model names (`projects.file` filed chats under no project; `sessions.start` ignored its `project_path`).
+- A script cannot reach edit, shell, jobs or hand-off tools through `parallel()`; they stay direct calls.
+- The read-on offsets for a large script result are in JavaScript string units, and printed output counts toward the limit.
+- Script state is read from the chat's file instead of being held in memory for every chat; a script result says what `state` now holds.
+- Deleting a chat waits for its messenger or interop turn to end, so the folder is not written back.
+- Desktop: a stream error ends the job (the chat no longer stays busy); attaching to another window's turn starts clean; streamed text keeps characters split across network reads; a busy-rejected message for another chat goes back to its draft; no panic on non-ASCII paths; a settings change from another window does not overwrite unsaved edits; the model picker never pre-picks the first model; replayed results are not counted twice.
+- Web: Settings keeps the provider's flagged default; the open chat reloads when sync events for several chats arrive together; Grove's storyline folds a script's calls; Grove's approvals ignore an older response; a stopped script keeps its call count.
+- Terminal close without deadlock or use-after-free; SQLite paths with `#` or `%`; background work, routines and hive foragers survive restarts; consistent backups; git diff limited to files git lists as changed; and the sweep fixes listed in the commit history.
+
 ## [2.1.22] - 2026-11-29
 
 ### Fixed

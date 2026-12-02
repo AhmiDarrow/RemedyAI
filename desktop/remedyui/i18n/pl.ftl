@@ -2745,9 +2745,10 @@ diag-hive-retire-failed = wycofanie nie powiodło się
 diag-hive-roster-failed = pobranie listy nie powiodło się
 mind-offline-unsent = Umysł nie jest połączony, więc nic nie zostało wysłane. Twoja wiadomość wróciła do pola.
 mind-offline-command = Umysł nie jest połączony, więc polecenie nie zostało wykonane. Wróciło do pola.
-settings-tools-code = Tryb kodu
+settings-tools-scripts = Skrypty narzędzi
 settings-tools-direct = Jedno na działanie
-settings-tools-hint = Tryb kodu daje jej narzędzia do plików bezpośrednio i jedno narzędzie skryptowe, które wywołuje całą resztę, więc kilka kroków zajmuje jedno wywołanie, a kontekst wypełnia tylko wynik. Każde wywołanie jest nadal sprawdzane i zatwierdzane jak zwykle.
+settings-changed-elsewhere = Ustawienia zostały zmienione w innym oknie. Zapisz lub zamknij ten panel, aby je zobaczyć.
+settings-tools-hint = Ze skryptami narzędzi używa narzędzi do plików bezpośrednio i pisze krótkie skrypty, które wywołują całą resztę: jeden skrypt może wykonać setki wywołań, a kontekst wypełnia tylko jego wynik. Każde wywołanie jest nadal sprawdzane i zatwierdzane jak zwykle.
 work-script-calls = { $count ->
     [one] { $count } wywołanie
     [few] { $count } wywołania

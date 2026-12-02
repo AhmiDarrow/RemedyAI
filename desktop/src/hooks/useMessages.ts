@@ -67,6 +67,7 @@ import type { ChatMessage } from '../types'
 import {
   applyLiveToolCall,
   applyLiveToolResult,
+  messageToolsFromSteps,
   type ProcessStep,
 } from '../utils/toolLabels'
 import { emptyUsage, type UsageSnapshot } from '../utils/tokenCost'
@@ -710,17 +711,7 @@ export function useMessages(sessionId: string | null) {
             role: 'assistant',
             content: assistantText,
             thinking: thinkingText,
-            tool_calls: stepsSnapshot.map((s) => ({
-              name: s.name,
-              args: s.argsText ? safeParseArgs(s.argsText) : {},
-              id: s.callId,
-            })),
-            tool_results: stepsSnapshot.map((s) => ({
-              name: s.name,
-              output: s.resultText || '',
-              error: s.error,
-              id: s.callId,
-            })),
+            ...messageToolsFromSteps(stepsSnapshot),
             model: model || null,
             agent: null,
             tokens: null,
@@ -836,17 +827,9 @@ export function useMessages(sessionId: string | null) {
             if (last && last.role === 'assistant') {
               const hasTools = (last.tool_calls?.length || 0) > 0
               if (!hasTools) {
-                last.tool_calls = stepsSnapshot.map((s) => ({
-                  name: s.name,
-                  args: s.argsText ? safeParseArgs(s.argsText) : {},
-                  id: s.callId,
-                }))
-                last.tool_results = stepsSnapshot.map((s) => ({
-                  name: s.name,
-                  output: s.resultText || '',
-                  error: s.error,
-                  id: s.callId,
-                }))
+                const saved = messageToolsFromSteps(stepsSnapshot)
+                last.tool_calls = saved.tool_calls
+                last.tool_results = saved.tool_results
               }
             }
           }
@@ -1424,15 +1407,7 @@ export function useMessages(sessionId: string | null) {
                 role: 'assistant',
                 content: withStoppedMarker(rawText),
                 thinking: null,
-                tool_calls: steps.map((s) => ({
-                  name: s.name,
-                  args: s.argsText ? safeParseArgs(s.argsText) : {},
-                })),
-                tool_results: steps.map((s) => ({
-                  name: s.name,
-                  output: s.resultText || '',
-                  error: s.error,
-                })),
+                ...messageToolsFromSteps(steps),
                 model: null,
                 agent: null,
                 tokens: null,
@@ -1541,15 +1516,7 @@ export function useMessages(sessionId: string | null) {
         role: 'assistant',
         content: withStoppedMarker(rawText),
         thinking: null,
-        tool_calls: steps.map((s) => ({
-          name: s.name,
-          args: s.argsText ? safeParseArgs(s.argsText) : {},
-        })),
-        tool_results: steps.map((s) => ({
-          name: s.name,
-          output: s.resultText || '',
-          error: s.error,
-        })),
+        ...messageToolsFromSteps(steps),
         model: null,
         agent: null,
         tokens: null,
@@ -1605,15 +1572,7 @@ export function useMessages(sessionId: string | null) {
             role: 'assistant',
             content: withStoppedMarker(rawText),
             thinking: null,
-            tool_calls: steps.map((s) => ({
-              name: s.name,
-              args: s.argsText ? safeParseArgs(s.argsText) : {},
-            })),
-            tool_results: steps.map((s) => ({
-              name: s.name,
-              output: s.resultText || '',
-              error: s.error,
-            })),
+            ...messageToolsFromSteps(steps),
             model: null,
             agent: null,
             tokens: null,
@@ -1862,11 +1821,3 @@ export function useMessages(sessionId: string | null) {
   }
 }
 
-function safeParseArgs(raw: string): Record<string, unknown> {
-  try {
-    const v = JSON.parse(raw)
-    return v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
-  } catch {
-    return { raw }
-  }
-}

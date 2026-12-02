@@ -195,7 +195,7 @@ export function SettingsPanel({
     'conservative' | 'balanced' | 'autonomous'
   >('balanced')
   const [harnessMode, setHarnessMode] = useState('auto')
-  const [toolSurface, setToolSurface] = useState('code')
+  const [toolSurface, setToolSurface] = useState('scripts')
   const [harnessMinPct, setHarnessMinPct] = useState(0.75)
   const [harnessMaxPct, setHarnessMaxPct] = useState(0.92)
   const [thinkingLevel, setThinkingLevel] = useState<'off' | 'low' | 'medium' | 'high'>('high')
@@ -465,7 +465,7 @@ export function SettingsPanel({
         setPrivacyShield(null)
       }
       setHarnessMode(s.harness_mode || 'auto')
-      setToolSurface(s.tool_surface === 'direct' ? 'direct' : 'code')
+      setToolSurface(s.tool_surface === 'direct' ? 'direct' : 'scripts')
       {
         const mn = Number(s.harness_min_context_pct)
         setHarnessMinPct(Number.isFinite(mn) ? Math.min(0.95, Math.max(0.05, mn)) : 0.75)
@@ -908,6 +908,7 @@ export function SettingsPanel({
             name: m.name,
             provider: m.provider || pid,
             source: m.source,
+            default: Boolean(m.default),
           }))
           setLiveModelsByProvider((prev) => ({ ...prev, [pid]: rows }))
           setDiscovery(data.discovery || null)

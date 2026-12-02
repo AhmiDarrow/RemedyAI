@@ -1136,7 +1136,7 @@ fn harness(ui: &Ui, s: Settings) -> El {
             .child(w::text(ui, move || txf("settings-of-the-window", &[("v0", format!("{:.0}", s.harness_max.get() * 100.0).into())])).variant("small"))
             .child(form::hint(ui, tx("settings-if-the-floor-meets-the-ceiling")))
             .child(form::label(ui, tx("settings-tools")))
-            .child(bits::choice(ui, tx("settings-tools"), &[("code", tx("settings-tools-code")), ("direct", tx("settings-tools-direct"))], s.tool_surface))
+            .child(bits::choice(ui, tx("settings-tools"), &[("scripts", tx("settings-tools-scripts")), ("direct", tx("settings-tools-direct"))], s.tool_surface))
             .child(form::hint(ui, tx("settings-tools-hint")))
     })
 }

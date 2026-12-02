@@ -2671,9 +2671,10 @@ diag-hive-retire-failed = échec du retrait
 diag-hive-roster-failed = échec de la liste
 mind-offline-unsent = L’esprit n’est pas connecté, donc rien n’a été envoyé. Votre message est de retour dans la zone de saisie.
 mind-offline-command = L’esprit n’est pas connecté, donc la commande n’a pas été exécutée. Elle est de retour dans la zone de saisie.
-settings-tools-code = Mode code
+settings-tools-scripts = Scripts d’outils
 settings-tools-direct = Un par action
-settings-tools-hint = Le mode code lui donne directement les outils de fichiers et un outil de script qui appelle tout le reste : plusieurs étapes tiennent en un appel et seul le résultat remplit le contexte. Chaque appel est toujours vérifié et approuvé comme d’habitude.
+settings-changed-elsewhere = Les réglages ont été modifiés dans une autre fenêtre. Enregistrez ou fermez ce panneau pour les voir.
+settings-tools-hint = Avec les scripts d’outils, elle utilise directement les outils de fichiers et écrit de courts scripts qui appellent tout le reste : un script peut faire des centaines d’appels, et seul son résultat remplit le contexte. Chaque appel est toujours vérifié et approuvé comme d’habitude.
 work-script-calls = { $count ->
     [one] { $count } appel
    *[other] { $count } appels

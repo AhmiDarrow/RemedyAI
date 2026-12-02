@@ -44,7 +44,7 @@ var settableKeys = map[string]struct{}{
 	"access_scope": {}, "launch_at_login": {}, "start_in_tray": {}, "close_to_tray": {},
 	"harness_mode": {}, "harness_min_context_pct": {}, "harness_max_context_pct": {},
 	"finish_checks": {}, "shell": {},
-	"thinking_level": {}, "approval_mode": {}, "trust_profile": {}, "tool_surface": {},
+	"thinking_level": {}, "approval_mode": {}, "trust_profile": {}, "tool_surface": {}, "tool_scripts_compute_seconds": {},
 	"reasoning_effort": {}, "thinking_budget_tokens": {}, "max_output_tokens": {},
 	"context_window_tokens": {}, "model_settings": {},
 	"show_tool_calls": {}, "tool_process": {},

@@ -2671,9 +2671,10 @@ diag-hive-retire-failed = falha ao aposentar
 diag-hive-roster-failed = falha na lista
 mind-offline-unsent = A mente não está conectada, então nada foi enviado. Sua mensagem está de volta na caixa.
 mind-offline-command = A mente não está conectada, então o comando não foi executado. Ele está de volta na caixa.
-settings-tools-code = Modo código
+settings-tools-scripts = Scripts de ferramentas
 settings-tools-direct = Uma por ação
-settings-tools-hint = O modo código dá a ela as ferramentas de arquivo diretamente e uma ferramenta de script que chama todo o resto, então vários passos cabem em uma chamada e só o resultado ocupa o contexto. Cada chamada continua sendo verificada e aprovada como sempre.
+settings-changed-elsewhere = As definições foram alteradas noutra janela. Guarde ou feche este painel para as ver.
+settings-tools-hint = Com scripts de ferramentas, ela usa as ferramentas de arquivo diretamente e escreve scripts curtos que chamam todo o resto: um script pode fazer centenas de chamadas e só o resultado ocupa o contexto. Cada chamada continua sendo verificada e aprovada como sempre.
 work-script-calls = { $count ->
     [one] { $count } chamada
    *[other] { $count } chamadas

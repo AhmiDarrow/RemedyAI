@@ -414,3 +414,36 @@ export function applyLiveToolResult(
   }
   return { steps: [...steps, orphan], tools: nextTools, matched: false }
 }
+
+/**
+ * The saved form of live steps (a stopped or optimistic reply): each step's
+ * call and result keep their call id, and a tool script's own calls come back
+ * as children of its run, so the card still folds them into "N calls".
+ * Which nested calls failed is not kept per id; the first `failed` are marked.
+ */
+export function messageToolsFromSteps(
+  steps: ReadonlyArray<Pick<ProcessStep, 'name' | 'argsText' | 'resultText' | 'error' | 'callId' | 'nested'>>,
+): { tool_calls: (HistoryToolCall & { args: Record<string, unknown> })[]; tool_results: HistoryToolResult[] } {
+  const calls: (HistoryToolCall & { args: Record<string, unknown> })[] = []
+  const results: HistoryToolResult[] = []
+  for (const s of steps) {
+    let args: Record<string, unknown> = {}
+    if (s.argsText) {
+      try {
+        const v = JSON.parse(s.argsText)
+        args = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
+      } catch {
+        args = { raw: s.argsText }
+      }
+    }
+    calls.push({ name: s.name, args, id: s.callId })
+    results.push({ name: s.name, output: s.resultText || '', error: s.error, id: s.callId })
+    if (s.callId && s.nested) {
+      s.nested.ids.forEach((id, i) => {
+        calls.push({ name: 'call', args: {}, id, parent: s.callId })
+        results.push({ name: 'call', output: '', error: i < s.nested!.failed ? 'failed' : undefined, id })
+      })
+    }
+  }
+  return { tool_calls: calls, tool_results: results }
+}

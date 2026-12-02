@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -71,9 +73,10 @@ func newCodeMode(exec *fakeExec, policy fakePolicy, gate cognition.ApprovalGate)
 			{ID: "mail.send", Signature: "mail.send({to: string})", Description: "Send an email from the connected account."},
 			{ID: "web.fetch", Signature: "web.fetch({url: string})", Description: "Fetch a public web page as text."},
 		},
-		maxParallel: 32,
-		states:      &codeScriptStates{},
-		sessionID:   "s1",
+		maxParallel:  32,
+		states:       &codeScriptStates{},
+		sessionID:    "s1",
+		computeLimit: 120 * time.Second,
 	}
 }
 
@@ -274,5 +277,149 @@ func TestCodeModeStopCancelsCallsInFlight(t *testing.T) {
 	exec.mu.Unlock()
 	if ran >= 100 || live != 0 {
 		t.Fatalf("queued calls must be cancelled and none left running: ran %d, still running %d", ran, live)
+	}
+}
+
+// Found live with Grok: a variable named after a tool group hides it, and the
+// bare JavaScript error does not say why. The result must name the clash.
+func TestCodeModeNamesAShadowedToolGroup(t *testing.T) {
+	c := newCodeMode(&fakeExec{}, fakePolicy{}, nil)
+	// The pattern Grok writes: the variable shares the tool group's name.
+	res := runScript(t, c, context.Background(), `
+		const [sessions] = await Promise.all([sessions.search({query: "x"})]);
+		return {n: sessions.sessions.length};`)
+	if res.IsError || !strings.Contains(string(res.Output), `"n": 2`) {
+		t.Fatalf("a variable named after a tool group must not break its tools: %s", res.Output)
+	}
+	if hint := c.shadowHint("const { goals: g, web } = x; let items = 1;"); !strings.Contains(hint, "`web`") || strings.Contains(hint, "goals") {
+		t.Fatalf("destructured names: %q", hint)
+	}
+}
+
+func TestCodeReturnsShowsTheShape(t *testing.T) {
+	got := codeReturns(json.RawMessage(`{"type":"object","required":["files","count"],"properties":{"files":{"type":"array","items":{"type":"string"}},"count":{"type":"integer"},"note":{"type":"string"}},"additionalProperties":false}`))
+	if got != " → {count: integer, files: string[], note: string}" {
+		t.Fatalf("got %q", got)
+	}
+	if got := codeReturns(json.RawMessage(`{"type":"object","properties":{"ok":{"type":"boolean"},"error":{"type":"string"}},"additionalProperties":true}`)); got != "" {
+		t.Fatalf("an {ok, error} schema says nothing new: %q", got)
+	}
+}
+
+// Found live with Grok 4.20: a script that loops without calling a tool runs
+// until someone presses Stop. The watchdog ends it.
+func TestCodeModeStopsAStuckLoop(t *testing.T) {
+	c := newCodeMode(&fakeExec{}, fakePolicy{}, nil)
+	c.computeLimit = 1500 * time.Millisecond
+	start := time.Now()
+	res := runScript(t, c, context.Background(), `await sessions.search({query: "x"}); while (true) {}`)
+	if !res.IsError || !strings.Contains(string(res.Output), "without calling a tool") {
+		t.Fatalf("a stuck loop must be stopped: %s", res.Output)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("the watchdog took %s", took)
+	}
+	// Waiting on slow tools is not computing.
+	exec := &fakeExec{slow: 2 * time.Second}
+	c = newCodeMode(exec, fakePolicy{}, nil)
+	c.computeLimit = 1500 * time.Millisecond
+	if res := runScript(t, c, context.Background(), `return (await web.fetch({url: "a"})).url;`); res.IsError {
+		t.Fatalf("a slow tool is not a stuck loop: %s", res.Output)
+	}
+}
+
+func TestCodeModeExplainsTheSandbox(t *testing.T) {
+	c := newCodeMode(&fakeExec{}, fakePolicy{}, nil)
+	res := runScript(t, c, context.Background(), `const fs = require("fs"); return fs.readFileSync("x");`)
+	if !res.IsError || !strings.Contains(string(res.Output), "not Node") {
+		t.Fatalf("require must get a plain answer: %s", res.Output)
+	}
+}
+
+// A script result larger than the model can be shown is kept whole in state,
+// and the next script can read the rest.
+func TestCodeModeKeepsABigResultInState(t *testing.T) {
+	c := newCodeMode(&fakeExec{}, fakePolicy{}, nil)
+	c.resultLimit = 2000
+	res := runScript(t, c, context.Background(), `return "x".repeat(9000) + "END";`)
+	if res.IsError || len(res.Output) > 2100 || !strings.Contains(string(res.Output), "state.lastResult") {
+		t.Fatalf("a big result must be cut with a note: %d bytes", len(res.Output))
+	}
+	res = runScript(t, c, context.Background(), `return state.lastResult.slice(-3);`)
+	if strings.TrimSpace(string(res.Output)) != "END" {
+		t.Fatalf("the next script must read the rest: %s", res.Output)
+	}
+}
+
+// state lives in the chat's folder: a fresh runtime (new runner) reads it back.
+func TestCodeModeStateSurvivesARestart(t *testing.T) {
+	home := t.TempDir()
+	c := newCodeMode(&fakeExec{}, fakePolicy{}, nil)
+	c.states = &codeScriptStates{home: home}
+	if res := runScript(t, c, context.Background(), `state.seen = ["a", "b"]; return "ok";`); res.IsError {
+		t.Fatalf("first script: %s", res.Output)
+	}
+	again := newCodeMode(&fakeExec{}, fakePolicy{}, nil)
+	again.states = &codeScriptStates{home: home}
+	res := runScript(t, again, context.Background(), `return state.seen.join(",");`)
+	if strings.TrimSpace(string(res.Output)) != "a,b" {
+		t.Fatalf("state must come back after a restart: %s", res.Output)
+	}
+}
+
+// Remedy's own list tools say what they return, so a count is one call.
+func TestPartnerListToolsShowTheirShape(t *testing.T) {
+	got := codeReturns(partnerOutputSchema(`"sessions":` + objectRows + `,"shown":{"type":"integer"},"total":{"type":"integer"}`))
+	if !strings.Contains(got, "sessions: object[]") || !strings.Contains(got, "total: integer") {
+		t.Fatalf("shape: %q", got)
+	}
+}
+
+// A script that changes state says what state now holds; one that only reads
+// it adds nothing.
+func TestCodeModeSaysWhatStateHolds(t *testing.T) {
+	c := newCodeMode(&fakeExec{}, fakePolicy{}, nil)
+	res := runScript(t, c, context.Background(), `state.files = {a: 1, b: 2}; state.seen = [1, 2, 3]; return "ok";`)
+	if !strings.Contains(string(res.Output), "[state now holds: files (object, 2 keys), seen (array of 3)]") {
+		t.Fatalf("summary: %s", res.Output)
+	}
+	res = runScript(t, c, context.Background(), `return Object.keys(state.files).length;`)
+	if strings.Contains(string(res.Output), "state now holds") {
+		t.Fatalf("an unchanged state adds no note: %s", res.Output)
+	}
+}
+
+// parallel() takes any name, but edits and shell stay direct calls.
+func TestCodeModeRefusesDirectToolsByName(t *testing.T) {
+	ex := &fakeExec{}
+	c := newCodeMode(ex, fakePolicy{}, nil)
+	res := runScript(t, c, context.Background(), `const [r] = await parallel([{tool: "bash", args: {command: "echo hi"}}]); return r.error || "ran";`)
+	if !strings.Contains(string(res.Output), "not callable from a script") {
+		t.Fatalf("bash must be refused inside a script: %s", res.Output)
+	}
+	for _, name := range ex.calls {
+		if name == "bash" {
+			t.Fatal("bash was executed")
+		}
+	}
+}
+
+// The read-on offsets are in JavaScript units, and printed lines count too.
+func TestCodeModeBigResultOffsetsAreJavaScriptUnits(t *testing.T) {
+	c := newCodeMode(&fakeExec{}, fakePolicy{}, nil)
+	c.resultLimit = 2000
+	res := runScript(t, c, context.Background(), `print("p".repeat(1000)); return "ж".repeat(3000);`)
+	out := string(res.Output)
+	if len(out) > 2100 || !strings.Contains(out, "state.lastResult.slice(") {
+		t.Fatalf("printed lines must count toward the limit: %d bytes", len(out))
+	}
+	m := regexp.MustCompile(`only the first (\d+) are shown`).FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("no note: %s", out[len(out)-300:])
+	}
+	shown, _ := strconv.Atoi(m[1])
+	cyr := strings.Count(out, "ж")
+	if shown != cyr {
+		t.Fatalf("note says %d shown, the model saw %d characters", shown, cyr)
 	}
 }

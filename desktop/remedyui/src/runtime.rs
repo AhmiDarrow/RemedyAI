@@ -1135,11 +1135,10 @@ fn drive_stream_inner(
         let on_frame = on_frame.clone();
         let terminal = terminal.clone();
         move |_res: &remedy_ui::net::Response, chunk: &[u8]| {
-            let text = String::from_utf8_lossy(chunk);
             let frames = parser
                 .lock()
                 .ok()
-                .map(|mut p| p.push(&text))
+                .map(|mut p| p.push_bytes(chunk))
                 .unwrap_or_default();
             for f in frames {
                 if matches!(f.kind.as_str(), "done" | "end" | "aborted" | "error") {
@@ -1200,11 +1199,10 @@ pub fn stream_session_events(
         let parser = parser.clone();
         let on_frame = on_frame.clone();
         move |_res: &remedy_ui::net::Response, chunk: &[u8]| {
-            let text = String::from_utf8_lossy(chunk);
             let frames = parser
                 .lock()
                 .ok()
-                .map(|mut p| p.push(&text))
+                .map(|mut p| p.push_bytes(chunk))
                 .unwrap_or_default();
             for f in frames {
                 on_frame(f.kind, f.data);

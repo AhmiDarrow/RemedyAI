@@ -135,6 +135,8 @@ export function messagesToMoments(messages: ChatMessage[]): Moment[] {
     const seen = new Set<string>()
     for (let i = 0; i < (m.tool_calls || []).length; i++) {
       const call = m.tool_calls[i]
+      // A tool script's own calls are part of its one step, not moments.
+      if (call?.parent) continue
       if (QUIET_TOOLS.has(abiName(call?.name || ''))) continue
       const text = describeToolCall(call)
       if (!text || seen.has(text)) continue

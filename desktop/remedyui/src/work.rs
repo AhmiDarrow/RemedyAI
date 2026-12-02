@@ -55,6 +55,8 @@ pub struct NestedCalls {
     pub failed: u32,
     /// The run step's own detail line, before the counts were added.
     pub base: Option<String>,
+    /// Calls whose result is in: a replayed result is not counted twice.
+    pub settled: std::collections::BTreeSet<String>,
 }
 
 impl NestedCalls {
@@ -64,8 +66,11 @@ impl NestedCalls {
         step.detail = Some(n.line());
     }
 
-    fn settle(step: &mut WorkStep, ok: bool) {
+    fn settle(step: &mut WorkStep, id: &str, ok: bool) {
         if let Some(n) = step.nested.as_mut() {
+            if !n.settled.insert(id.to_string()) {
+                return;
+            }
             if ok {
                 n.done += 1;
             } else {
@@ -287,7 +292,9 @@ pub fn on_tool_call(steps: &mut Vec<WorkStep>, breaks: &mut Vec<usize>, partial:
         return;
     }
     let parent = first_str(&v, &["parent"]);
-    if !parent.is_empty() {
+    // A nested call is counted by its id; one without an id cannot be paired
+    // with its result, so it is not folded (the runtime always sends one).
+    if !parent.is_empty() && !given.is_empty() {
         if let Some(run) = steps.iter_mut().find(|s| s.id == parent) {
             if !run.nested.as_ref().is_some_and(|n| n.ids.contains(&given)) {
                 NestedCalls::add(run, given);
@@ -329,7 +336,7 @@ pub fn on_tool_result(steps: &mut Vec<WorkStep>, data: &str) {
     let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(true);
     if !id.is_empty() {
         if let Some(run) = steps.iter_mut().find(|s| s.nested.as_ref().is_some_and(|n| n.ids.contains(&id))) {
-            NestedCalls::settle(run, ok);
+            NestedCalls::settle(run, &id, ok);
             return;
         }
     }
@@ -485,8 +492,8 @@ pub fn steps_from_history(calls: &[Value], results: &[Value]) -> Vec<WorkStep> {
         .collect();
     for (parent, id, ok) in folded {
         if let Some(run) = steps.iter_mut().find(|s| s.id == parent) {
-            NestedCalls::add(run, id);
-            NestedCalls::settle(run, ok);
+            NestedCalls::add(run, id.clone());
+            NestedCalls::settle(run, &id, ok);
         }
     }
     steps

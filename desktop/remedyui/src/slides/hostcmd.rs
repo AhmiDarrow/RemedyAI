@@ -167,7 +167,7 @@ pub fn is_network_path(raw: &str) -> bool {
         .trim()
         .trim_matches(|c| c == '<' || c == '>' || c == '"' || c == '\'');
     let mut v = trimmed;
-    if v.len() >= 5 && v[..5].eq_ignore_ascii_case("file:") {
+    if v.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("file:")) {
         let rest = &v[5..];
         let body = rest.trim_start_matches(['/', '\\']);
         let lead = rest.len() - body.len();

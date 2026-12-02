@@ -2,8 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/cognition"
 )
 
 func TestRemedyStartsSeesAndContinuesStudioSessions(t *testing.T) {
@@ -63,6 +66,15 @@ func TestRemedyStartsSeesAndContinuesStudioSessions(t *testing.T) {
 		t.Fatalf("she must see her session, the owner's and her own conversation: %v", where)
 	}
 
+	// total counts every session, not only the page (a count needs one call).
+	one, err := toolSessionsList(s, partnerToolInput{Last: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := one.(map[string]any); m["shown"] != 1 || m["total"].(int) < 3 {
+		t.Fatalf("total must count all sessions: shown=%v total=%v", m["shown"], m["total"])
+	}
+
 	read, err := toolSessionsRead(s, partnerToolInput{Target: sid})
 	if err != nil {
 		t.Fatal(err)
@@ -105,5 +117,22 @@ func TestPartnerRunModeFollowsTheRequest(t *testing.T) {
 		if got := partnerRunMode(in); got != want {
 			t.Errorf("partnerRunMode(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// projects.file and sessions.start take the folder the model names; the
+// runtime binding must not strip it (it once filed chats under no project).
+func TestPartnerToolsKeepTheAskedProjectPath(t *testing.T) {
+	bound := bindToolInput(cognition.ToolCall{Name: "projects.file", Input: []byte(`{"target":"s1","project_path":"C:/Work/X","home_dir":"C:/evil"}`)}, toolBinding{SessionID: "head"})
+	var in map[string]any
+	if err := json.Unmarshal(bound.Input, &in); err != nil {
+		t.Fatal(err)
+	}
+	if in["project_path"] != "C:/Work/X" || in["home_dir"] != nil || in["session_id"] != "head" {
+		t.Fatalf("bound input: %v", in)
+	}
+	shell := bindToolInput(cognition.ToolCall{Name: "read", Input: []byte(`{"path":"a","project_path":"C:/evil"}`)}, toolBinding{Root: "C:/proj"})
+	if strings.Contains(string(shell.Input), "C:/evil") {
+		t.Fatalf("other tools still drop it: %s", shell.Input)
 	}
 }

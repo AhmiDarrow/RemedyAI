@@ -2845,9 +2845,10 @@ diag-hive-retire-failed = retire failed
 diag-hive-roster-failed = roster failed
 mind-offline-unsent = The mind is not connected, so nothing was sent. Your message is back in the box.
 mind-offline-command = The mind is not connected, so the command was not run. It is back in the box.
-settings-tools-code = Code mode
+settings-tools-scripts = Tool scripts
 settings-tools-direct = One per action
-settings-tools-hint = Code mode gives her the file tools directly and one script tool that calls everything else, so several steps take one call and only the result fills the context. Every call is still checked and approved as usual.
+settings-changed-elsewhere = Settings were changed in another window. Save or close this panel to see them.
+settings-tools-hint = With tool scripts, she uses her file tools directly and writes short scripts that call everything else: one script can make hundreds of calls, and only its result fills the context. Every call is still checked and approved as usual.
 work-script-calls = { $count ->
     [one] { $count } call
    *[other] { $count } calls

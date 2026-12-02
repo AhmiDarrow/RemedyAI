@@ -140,7 +140,7 @@ func toolSessionsSearch(s *Server, in partnerToolInput) (any, error) {
 		return nil, errors.New("say what to look for: query needs at least one word of two letters or more")
 	}
 	n := in.Last
-	if n <= 0 || n > 20 {
+	if n <= 0 {
 		n = 8
 	}
 	hits, err := s.sessions.SearchMessages(words, 400)
@@ -231,6 +231,7 @@ func toolSessionsSearch(s *Server, in partnerToolInput) (any, error) {
 		}
 		return a.latest > b.latest
 	})
+	matched := len(order)
 	if len(order) > n {
 		order = order[:n]
 	}
@@ -248,7 +249,8 @@ func toolSessionsSearch(s *Server, in partnerToolInput) (any, error) {
 	return map[string]any{
 		"query":    strings.Join(words, " "),
 		"sessions": rows,
-		"total":    len(rows),
+		"total":    matched,
+		"shown":    len(rows),
 		"next":     "sessions.read shows more of one; sessions.continue carries it on; grove.open with target shows it to the owner.",
 	}, nil
 }

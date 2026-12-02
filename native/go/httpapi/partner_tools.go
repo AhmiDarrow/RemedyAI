@@ -51,7 +51,13 @@ type partnerToolDef struct {
 	desc   string
 	schema string
 	run    func(s *Server, in partnerToolInput) (any, error)
+	// returns names the result's own fields (JSON Schema properties), so a
+	// script knows the shape it gets back instead of guessing.
+	returns string
 }
+
+// objectRows is a returns field holding a list of objects.
+const objectRows = `{"type":"array","items":{"type":"object"}}`
 
 // partnerToolInput is the union of every partner tool's fields.
 type partnerToolInput struct {
@@ -96,7 +102,8 @@ func partnerToolDefs() []partnerToolDef {
 				"brief":{"type":"boolean","description":"Return IDs, labels, states and short reports only."},
 				"this_conversation":{"type":"boolean","description":"Show children assigned by this conversation."},
 				` + partnerBoundProps + `},"additionalProperties":false}`,
-			run: toolChildrenList,
+			run:     toolChildrenList,
+			returns: `"children":` + objectRows + `,"room":{"type":"string"}`,
 		},
 		{
 			id:   "children.spawn",
@@ -126,7 +133,7 @@ func partnerToolDefs() []partnerToolDef {
 			id:     "children.read",
 			risk:   tools.RiskReadOnly,
 			desc:   "Read the last messages of one child's conversation.",
-			schema: `{"type":"object","required":["child_id"],"properties":{"child_id":{"type":"string"},"last":{"type":"integer","minimum":1,"maximum":20},` + partnerBoundProps + `},"additionalProperties":false}`,
+			schema: `{"type":"object","required":["child_id"],"properties":{"child_id":{"type":"string"},"last":{"type":"integer","minimum":1},` + partnerBoundProps + `},"additionalProperties":false}`,
 			run:    toolChildrenRead,
 		},
 		{
@@ -153,11 +160,12 @@ func partnerToolDefs() []partnerToolDef {
 			run:    toolFaceRestore,
 		},
 		{
-			id:     "routines.list",
-			risk:   tools.RiskReadOnly,
-			desc:   "List the owner's standing routines with their schedule, next run and last result.",
-			schema: `{"type":"object","properties":{` + partnerBoundProps + `},"additionalProperties":false}`,
-			run:    toolRoutinesList,
+			id:      "routines.list",
+			risk:    tools.RiskReadOnly,
+			desc:    "List the owner's standing routines with their schedule, next run and last result.",
+			schema:  `{"type":"object","properties":{` + partnerBoundProps + `},"additionalProperties":false}`,
+			run:     toolRoutinesList,
+			returns: `"routines":` + objectRows,
 		},
 		{
 			id:   "routines.create",
@@ -183,11 +191,12 @@ func partnerToolDefs() []partnerToolDef {
 			run:    toolRoutinesCancel,
 		},
 		{
-			id:     "goals.list",
-			risk:   tools.RiskReadOnly,
-			desc:   "List the owner's goals (Grove plots) with status, next step, and whether autopilot is on.",
-			schema: `{"type":"object","properties":{` + partnerBoundProps + `},"additionalProperties":false}`,
-			run:    toolGoalsList,
+			id:      "goals.list",
+			risk:    tools.RiskReadOnly,
+			desc:    "List the owner's goals (Grove plots) with status, next step, and whether autopilot is on.",
+			schema:  `{"type":"object","properties":{` + partnerBoundProps + `},"additionalProperties":false}`,
+			run:     toolGoalsList,
+			returns: `"goals":` + objectRows,
 		},
 		{
 			id:   "goals.add",
@@ -252,14 +261,13 @@ func RegisterPartnerTools(registry *tools.Registry, server SettingsServerProvide
 			continue
 		}
 		if err := registry.Register(tools.Descriptor{
-			ID:          def.id,
-			Version:     1,
-			Description: def.desc,
-			Runtime:     tools.RuntimeGo,
-			Risk:        def.risk,
-			InputSchema: json.RawMessage(def.schema),
-			OutputSchema: json.RawMessage(`{"type":"object","required":["ok"],"properties":{
-				"ok":{"type":"boolean"},"error":{"type":"string"}},"additionalProperties":true}`),
+			ID:           def.id,
+			Version:      1,
+			Description:  def.desc,
+			Runtime:      tools.RuntimeGo,
+			Risk:         def.risk,
+			InputSchema:  json.RawMessage(def.schema),
+			OutputSchema: partnerOutputSchema(def.returns),
 		}, tools.ExecutorFunc(func(_ context.Context, req tools.Request) (tools.Result, error) {
 			s := server()
 			var in partnerToolInput
@@ -394,7 +402,7 @@ func toolChildrenRead(s *Server, in partnerToolInput) (any, error) {
 	c := *child
 	h.mu.Unlock()
 	n := in.Last
-	if n <= 0 || n > 20 {
+	if n <= 0 {
 		n = 6
 	}
 	msgs, err := s.sessions.ListMessages(c.SessionID, n, 0)
@@ -705,4 +713,13 @@ func partnerApprovalSummary(name, preview string) string {
 		return "Remedy wants to leave you a note" + quote(in.Text, 100) + "."
 	}
 	return "Remedy wants to manage her background work."
+}
+
+func partnerOutputSchema(returns string) json.RawMessage {
+	extra := ""
+	if strings.TrimSpace(returns) != "" {
+		extra = "," + returns
+	}
+	return json.RawMessage(`{"type":"object","required":["ok"],"properties":{` +
+		`"ok":{"type":"boolean"},"error":{"type":"string"}` + extra + `},"additionalProperties":true}`)
 }

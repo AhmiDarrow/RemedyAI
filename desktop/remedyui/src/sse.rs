@@ -17,12 +17,27 @@ pub struct Parser {
     buf: String,
     event: String,
     data: String,
+    /// Bytes after the last newline of the network reads so far: a read can
+    /// end inside a multi-byte character, so they wait for the rest.
+    pending: Vec<u8>,
 }
 
 impl Parser {
     /// An empty parser.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Consumes raw bytes from the network. Only whole lines are decoded (a
+    /// newline is never inside a UTF-8 character), so a character split
+    /// across two reads arrives intact instead of as U+FFFD.
+    pub fn push_bytes(&mut self, chunk: &[u8]) -> Vec<Frame> {
+        self.pending.extend_from_slice(chunk);
+        let Some(end) = self.pending.iter().rposition(|&b| b == b'\n') else {
+            return Vec::new();
+        };
+        let lines: Vec<u8> = self.pending.drain(..=end).collect();
+        self.push(&String::from_utf8_lossy(&lines))
     }
 
     /// Consumes `chunk` and returns every complete frame in order.
@@ -106,6 +121,21 @@ pub fn error_text(data: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_a_character_split_across_reads() {
+        let frame = "data: {\"type\":\"token\",\"text\":\"Grüße 日本\"}\n\n".as_bytes();
+        let mut p = Parser::new();
+        let mut frames = Vec::new();
+        // Cut inside "ü" and inside "日".
+        let cut1 = frame.iter().position(|&b| b == 0xC3).unwrap() + 1;
+        let cut2 = frame.iter().position(|&b| b == 0xE6).unwrap() + 2;
+        frames.extend(p.push_bytes(&frame[..cut1]));
+        frames.extend(p.push_bytes(&frame[cut1..cut2]));
+        frames.extend(p.push_bytes(&frame[cut2..]));
+        assert_eq!(frames.len(), 1);
+        assert!(frames[0].data.contains("Grüße 日本"), "{}", frames[0].data);
+    }
 
     #[test]
     fn splits_event_and_type() {

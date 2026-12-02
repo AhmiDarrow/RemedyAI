@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyLiveToolCall,
   applyLiveToolResult,
+  messageToolsFromSteps,
   nestedSummary,
   isFullProcessMode,
   normalizeToolProcess,
@@ -234,4 +235,21 @@ describe('code-mode scripts', () => {
     expect(saved).toHaveLength(1)
     expect(nestedSummary(saved[0]!)).toBe('2 calls · 1 failed')
   })
+
+  it('keeps the call count when a stopped reply is saved from live steps', () => {
+    const back = messageToolsFromSteps(steps120())
+    const again = stepsFromMessageTools(back.tool_calls, back.tool_results)
+    expect(again).toHaveLength(1)
+    expect(again[0]!.callId).toBe('r1')
+    expect(nestedSummary(again[0]!)).toBe('120 calls · 1 failed')
+  })
 })
+
+function steps120() {
+  let { steps, tools } = applyLiveToolCall([], [], { name: 'run', callId: 'r1', args: { code: 'x' } })
+  for (let i = 0; i < 120; i++) {
+    ;({ steps, tools } = applyLiveToolCall(steps, tools, { name: 'web.fetch', callId: `r1.${i}`, parent: 'r1' }))
+    ;({ steps, tools } = applyLiveToolResult(steps, tools, { name: 'web.fetch', callId: `r1.${i}`, ok: i !== 7 }))
+  }
+  return steps
+}
