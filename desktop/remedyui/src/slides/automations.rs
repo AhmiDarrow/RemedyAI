@@ -3,6 +3,7 @@
 //! instead of the hard-coded greens and yellows in the React file.
 
 use super::api;
+use crate::messages;
 use crate::runtime::Client;
 use remedy_ui::a11y::{Action, Role, Semantics};
 use remedy_ui::core::Color;
@@ -14,7 +15,7 @@ use remedy_ui::style::{StylePatch, RADIUS_FULL};
 use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui, show};
 use serde_json::json;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -61,6 +62,8 @@ pub struct AutomationsModel {
     generation: Rc<Cell<u64>>,
     alive: Rc<Cell<bool>>,
     next_local: Rc<Cell<u64>>,
+    /// Window the panel sits in; its locale words the status lines.
+    ui: Rc<RefCell<Option<Ui>>>,
 }
 
 impl AutomationsModel {
@@ -95,7 +98,24 @@ impl AutomationsModel {
             generation: Rc::new(Cell::new(0)),
             alive: Rc::new(Cell::new(true)),
             next_local: Rc::new(Cell::new(1)),
+            ui: Rc::new(RefCell::new(None)),
         }
+    }
+
+    fn say(&self, id: &str, args: &[(&str, remedy_ui::i18n::Arg)]) -> String {
+        super::say_at(self.ui.borrow().as_ref(), id, args)
+    }
+
+    /// The line for a started task.
+    fn started(&self, cadence: Cadence) -> String {
+        self.say(
+            if cadence == Cadence::Post {
+                "slides-auto-started-repeating"
+            } else {
+                "slides-auto-started-once"
+            },
+            &[],
+        )
     }
 
     fn load(&self) {
@@ -104,7 +124,7 @@ impl AutomationsModel {
         }
         let Some(client) = self.client.get() else {
             self.loading.set(false);
-            self.error.set("not connected".into());
+            self.error.set(self.say("slides-auto-offline", &[]));
             return;
         };
         let generation = self.generation.get().wrapping_add(1);
@@ -168,19 +188,12 @@ impl AutomationsModel {
             self.foragers.set(live_foragers(&rows));
             self.goal.set(String::new());
             self.spawn_ok.set(true);
-            self.spawn_msg.set(
-                if cadence == Cadence::Post {
-                    "Repeating task started."
-                } else {
-                    "Task started."
-                }
-                .into(),
-            );
+            self.spawn_msg.set(self.started(cadence));
             return;
         }
         let Some(client) = self.client.get() else {
             self.spawn_ok.set(false);
-            self.spawn_msg.set("not connected".into());
+            self.spawn_msg.set(self.say("slides-auto-offline", &[]));
             return;
         };
         self.spawning.set(true);
@@ -197,14 +210,7 @@ impl AutomationsModel {
             match res {
                 Ok(v) if v.get("ok").and_then(|o| o.as_bool()).unwrap_or(false) => {
                     model.spawn_ok.set(true);
-                    model.spawn_msg.set(
-                        if cadence == Cadence::Post {
-                            "Repeating task started."
-                        } else {
-                            "Task started."
-                        }
-                        .into(),
-                    );
+                    model.spawn_msg.set(model.started(cadence));
                     model.goal.set(String::new());
                     model.load();
                 }
@@ -213,8 +219,7 @@ impl AutomationsModel {
                     model.spawn_msg.set(
                         v.get("error")
                             .and_then(|e| e.as_str())
-                            .unwrap_or("spawn failed")
-                            .to_string(),
+                            .map_or_else(|| model.say("slides-auto-spawn-failed", &[]), str::to_string),
                     );
                 }
                 Err(e) => {
@@ -246,7 +251,7 @@ impl AutomationsModel {
             return;
         }
         let Some(client) = self.client.get() else {
-            self.action_err.set("not connected".into());
+            self.action_err.set(self.say("slides-auto-offline", &[]));
             return;
         };
         self.busy.set(Some(id.to_string()));
@@ -263,8 +268,7 @@ impl AutomationsModel {
                 Ok(v) => model.action_err.set(
                     v.get("error")
                         .and_then(|e| e.as_str())
-                        .unwrap_or("Could not stop this task.")
-                        .to_string(),
+                        .map_or_else(|| model.say("slides-auto-stop-failed", &[]), str::to_string),
                 ),
                 Err(e) => model.action_err.set(e),
             }
@@ -287,7 +291,7 @@ impl AutomationsModel {
             return;
         }
         let Some(client) = self.client.get() else {
-            self.action_err.set("not connected".into());
+            self.action_err.set(self.say("slides-auto-offline", &[]));
             return;
         };
         self.busy.set(Some(id.to_string()));
@@ -305,8 +309,7 @@ impl AutomationsModel {
                 Ok(v) => model.action_err.set(
                     v.get("error")
                         .and_then(|e| e.as_str())
-                        .unwrap_or("Could not update this task.")
-                        .to_string(),
+                        .map_or_else(|| model.say("slides-auto-update-failed", &[]), str::to_string),
                 ),
                 Err(e) => model.action_err.set(e),
             }
@@ -396,6 +399,7 @@ fn status_color(colors: &remedy_ui::style::ColorRoles, status: &str) -> Color {
 }
 
 pub fn body(ui: &Ui, model: &AutomationsModel) -> El {
+    *model.ui.borrow_mut() = Some(ui.clone());
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
     let root = w::column(ui)
@@ -482,11 +486,13 @@ fn schedule_poll(host: &El, alive: Rc<Cell<bool>>, model: AutomationsModel) {
 fn task_header(ui: &Ui, model: &AutomationsModel, unit: f32, colors: &remedy_ui::style::ColorRoles) -> El {
     let one = badge(ui, colors.ok, {
         let m = model.clone();
-        move || format!("{} one-time", m.foragers.get())
+        let u = ui.clone();
+        move || crate::fmt_ui(&u, "slides-auto-one-time-count", &[("count", m.foragers.get().into())])
     });
     let rep = badge(ui, colors.accent, {
         let m = model.clone();
-        move || format!("{} repeating", m.posts.get())
+        let u = ui.clone();
+        move || crate::fmt_ui(&u, "slides-auto-repeating-count", &[("count", m.posts.get().into())])
     });
     let refresh = show(
         ui,
@@ -503,12 +509,18 @@ fn task_header(ui: &Ui, model: &AutomationsModel, unit: f32, colors: &remedy_ui:
                     move || m.load()
                 })
                 .variant("quiet");
-                let _ = b.clone().semantics(
-                    Semantics::new(Role::Button)
-                        .label("Refresh tasks")
-                        .action(Action::Click),
-                );
-                w::tooltip(&b, "Refresh tasks");
+                let _ = b.clone().semantics({
+                    let u = ui.clone();
+                    move || {
+                        Semantics::new(Role::Button)
+                            .label(messages().text(&u, "slides-auto-refresh"))
+                            .action(Action::Click)
+                    }
+                });
+                w::tooltip(&b, {
+                    let u = ui.clone();
+                    move || messages().text(&u, "slides-auto-refresh")
+                });
                 b
             }
         },
@@ -516,7 +528,12 @@ fn task_header(ui: &Ui, model: &AutomationsModel, unit: f32, colors: &remedy_ui:
     .fallback({
         let ui = ui.clone();
         let muted = colors.muted;
-        move || w::text(&ui, "syncing…").variant("muted").style(StylePatch::new().foreground(muted))
+        move || {
+            let u = ui.clone();
+            w::text(&ui, move || messages().text(&u, "slides-auto-syncing"))
+                .variant("muted")
+                .style(StylePatch::new().foreground(muted))
+        }
     })
     .el();
     w::row(ui)
@@ -524,7 +541,7 @@ fn task_header(ui: &Ui, model: &AutomationsModel, unit: f32, colors: &remedy_ui:
         .gap(unit)
         .padding(pad(unit, unit * 2.0))
         .style(StylePatch::new().background(colors.card))
-        .child(w::text(ui, "BACKGROUND TASKS").variant("muted"))
+        .child(w::text(ui, label(ui, "slides-auto-heading")).variant("muted"))
         .child(one)
         .child(rep)
         .child(w::spacer(ui).layout(|l| l.grow = 1.0))
@@ -544,8 +561,8 @@ fn badge(ui: &Ui, color: Color, label: impl Fn() -> String + 'static) -> El {
 }
 
 fn spawn_form(ui: &Ui, model: &AutomationsModel, unit: f32, colors: &remedy_ui::style::ColorRoles) -> El {
-    let field = w::text_area(ui, "Task instructions")
-        .placeholder("What should Remedy work on in the background?");
+    let field = w::text_area(ui, messages().text(ui, "slides-auto-instructions"))
+        .placeholder(messages().text(ui, "slides-auto-instructions-hint"));
     let f = field.clone();
     let m = model.clone();
     let writing = Rc::new(Cell::new(false));
@@ -583,9 +600,9 @@ fn spawn_form(ui: &Ui, model: &AutomationsModel, unit: f32, colors: &remedy_ui::
         false
     });
 
-    let once = cadence_button(ui, model, Cadence::Forager, "Run once");
-    let repeat = cadence_button(ui, model, Cadence::Post, "Repeat");
-    let steps = w::stepper(ui, "Steps", model.steps, 1.0, 16.0, 1.0);
+    let once = cadence_button(ui, model, Cadence::Forager, "slides-auto-run-once");
+    let repeat = cadence_button(ui, model, Cadence::Post, "slides-auto-repeat");
+    let steps = w::stepper(ui, messages().text(ui, "slides-auto-steps"), model.steps, 1.0, 16.0, 1.0);
     let pulse = show(
         ui,
         {
@@ -595,7 +612,7 @@ fn spawn_form(ui: &Ui, model: &AutomationsModel, unit: f32, colors: &remedy_ui::
         {
             let ui = ui.clone();
             let pulse = model.pulse;
-            move || w::stepper(&ui, "Every (seconds)", pulse, 30.0, 3600.0, 30.0)
+            move || w::stepper(&ui, messages().text(&ui, "slides-auto-every-seconds"), pulse, 30.0, 3600.0, 30.0)
         },
     )
     .el();
@@ -603,12 +620,16 @@ fn spawn_form(ui: &Ui, model: &AutomationsModel, unit: f32, colors: &remedy_ui::
         ui,
         {
             let m = model.clone();
+            let u = ui.clone();
             move || {
-                if m.spawning.get() {
-                    "Starting…".to_string()
-                } else {
-                    "Start task".to_string()
-                }
+                messages().text(
+                    &u,
+                    if m.spawning.get() {
+                        "slides-auto-starting"
+                    } else {
+                        "slides-auto-start"
+                    },
+                )
             }
         },
         {
@@ -675,8 +696,8 @@ fn spawn_form(ui: &Ui, model: &AutomationsModel, unit: f32, colors: &remedy_ui::
         .child(msg)
 }
 
-fn cadence_button(ui: &Ui, model: &AutomationsModel, which: Cadence, label: &'static str) -> El {
-    w::button(ui, label, {
+fn cadence_button(ui: &Ui, model: &AutomationsModel, which: Cadence, key: &'static str) -> El {
+    w::button(ui, label(ui, key), {
         let m = model.clone();
         move || m.cadence.set(which)
     })
@@ -692,18 +713,35 @@ fn cadence_button(ui: &Ui, model: &AutomationsModel, which: Cadence, label: &'st
     })
 }
 
+/// A label that follows the window locale.
+fn label(ui: &Ui, key: &'static str) -> impl Fn() -> String + 'static {
+    let u = ui.clone();
+    move || messages().text(&u, key)
+}
+
+/// The server's status word, in the window locale when the panel knows it.
+fn status_text(ui: &Ui, status: &str) -> String {
+    match status {
+        "asleep" | "running" | "retired" | "cancelled" | "reported" | "blocked" | "pending" => {
+            messages().text(ui, &format!("slides-auto-status-{status}"))
+        }
+        other => other.to_string(),
+    }
+}
+
 fn roster_bar(ui: &Ui, model: &AutomationsModel, unit: f32, colors: &remedy_ui::style::ColorRoles) -> El {
     let m = model.clone();
+    let u = ui.clone();
     w::row(ui)
         .align(Align::Center)
         .gap(unit)
         .padding(pad(unit, unit * 2.0))
         .child(w::text(ui, "").variant("muted").text(move || {
             let n = displayed_ids(&m).len();
-            format!("{n} task{}", if n == 1 { "" } else { "s" })
+            crate::fmt_ui(&u, "slides-auto-task-count", &[("count", n.into())])
         }))
         .child(w::spacer(ui).layout(|l| l.grow = 1.0))
-        .child(w::check(ui, "Include stopped", model.show_stopped))
+        .child(w::check(ui, label(ui, "slides-auto-include-stopped"), model.show_stopped))
         .style(StylePatch::new().foreground(colors.muted))
 }
 
@@ -725,7 +763,13 @@ fn alerts(ui: &Ui, model: &AutomationsModel) -> El {
                         move || m.error.get()
                     })
                     .style(StylePatch::new().foreground(danger))
-                    .semantics(Semantics::new(Role::Status).label("Roster error"))
+                    .semantics({
+                        let u = ui.clone();
+                        move || {
+                            Semantics::new(Role::Status)
+                                .label(messages().text(&u, "slides-auto-roster-error"))
+                        }
+                    })
                     .padding(pad(4.0, 12.0))
             }
         },
@@ -768,8 +812,8 @@ fn empty(ui: &Ui, model: &AutomationsModel) -> El {
             move || {
                 w::empty_state(
                     &ui,
-                    "No background tasks yet",
-                    "Give Remedy a task above. Run it once, or repeat it at an interval.",
+                    messages().text(&ui, "slides-auto-empty-title"),
+                    messages().text(&ui, "slides-auto-empty-body"),
                 )
                 .padding(pad(12.0, 12.0))
             }
@@ -800,27 +844,34 @@ fn task_row(ui: &Ui, model: &AutomationsModel, id: &str) -> El {
     let goal = w::text(ui, "").text({
         let m = model.clone();
         let id = id.clone();
-        move || row_of(&m, &id).map(|r| if r.goal.is_empty() { "untitled".into() } else { r.goal }).unwrap_or_default()
+        let u = ui.clone();
+        move || {
+            row_of(&m, &id)
+                .map(|r| if r.goal.is_empty() { messages().text(&u, "slides-auto-untitled") } else { r.goal })
+                .unwrap_or_default()
+        }
     });
     let meta = w::text(ui, "").variant("muted").text({
         let m = model.clone();
         let id = id.clone();
+        let u = ui.clone();
         move || {
             let Some(row) = row_of(&m, &id) else {
                 return String::new();
             };
-            let kind = if row.cadence == "post" { "Repeating" } else { "One-time" };
+            let kind = messages().text(
+                &u,
+                if row.cadence == "post" { "slides-auto-repeating" } else { "slides-auto-one-time" },
+            );
             let short: String = row.id.chars().take(8).collect();
-            let mut s = format!("{kind} · {} · {short}", row.status);
+            let mut s = format!("{kind} · {} · {short}", status_text(&u, &row.status));
             if row.pulse_count > 0 {
-                s.push_str(&format!(
-                    " · {} pulse{}",
-                    row.pulse_count,
-                    if row.pulse_count == 1 { "" } else { "s" }
-                ));
+                let pulses = crate::fmt_ui(&u, "slides-auto-pulses", &[("count", row.pulse_count.into())]);
+                s.push_str(&format!(" · {pulses}"));
             }
             if row.pulse_s > 0 {
-                s.push_str(&format!(" · every {}s", row.pulse_s));
+                let every = crate::fmt_ui(&u, "slides-auto-every", &[("seconds", row.pulse_s.into())]);
+                s.push_str(&format!(" · {every}"));
             }
             s
         }
@@ -899,7 +950,7 @@ fn task_row(ui: &Ui, model: &AutomationsModel, id: &str) -> El {
                         move || {
                             let press_m = m.clone();
                             let press_id = id.clone();
-                            w::button(&ui, "Reassign", move || {
+                            w::button(&ui, label(&ui, "slides-auto-reassign"), move || {
                                 let current = row_of(&press_m, &press_id)
                                     .map(|r| r.goal)
                                     .unwrap_or_default();
@@ -925,13 +976,14 @@ fn task_row(ui: &Ui, model: &AutomationsModel, id: &str) -> El {
                     {
                         let m = m.clone();
                         let id = id.clone();
+                        let u = ui.clone();
                         move || {
                             if m.busy.get().is_some() {
                                 "…".to_string()
                             } else if m.confirm.get().as_deref() == Some(id.as_str()) {
-                                "Confirm stop".to_string()
+                                messages().text(&u, "slides-auto-confirm-stop")
                             } else {
-                                "Stop".to_string()
+                                messages().text(&u, "slides-auto-stop")
                             }
                         }
                     },
@@ -1019,7 +1071,8 @@ fn task_row(ui: &Ui, model: &AutomationsModel, id: &str) -> El {
 }
 
 fn assign_editor(ui: &Ui, model: &AutomationsModel, id: &str) -> El {
-    let field = w::text_input(ui, "Updated task instructions").placeholder("New goal…");
+    let field = w::text_input(ui, messages().text(ui, "slides-auto-updated-instructions"))
+        .placeholder(messages().text(ui, "slides-auto-new-goal"));
     let f = field.clone();
     let m = model.clone();
     let writing = Rc::new(Cell::new(false));
@@ -1061,7 +1114,7 @@ fn assign_editor(ui: &Ui, model: &AutomationsModel, id: &str) -> El {
         }
         false
     });
-    let save = w::button(ui, "Save", {
+    let save = w::button(ui, label(ui, "slides-auto-save"), {
         let m = model.clone();
         let id = id.clone();
         move || m.assign_goal(&id)
@@ -1076,11 +1129,14 @@ fn assign_editor(ui: &Ui, model: &AutomationsModel, id: &str) -> El {
         move || m.assign.set(None)
     })
     .variant("quiet");
-    let _ = cancel.clone().semantics(
-        Semantics::new(Role::Button)
-            .label("Cancel task edit")
-            .action(Action::Click),
-    );
+    let _ = cancel.clone().semantics({
+        let u = ui.clone();
+        move || {
+            Semantics::new(Role::Button)
+                .label(messages().text(&u, "slides-auto-cancel-edit"))
+                .action(Action::Click)
+        }
+    });
     w::row(ui)
         .align(Align::Center)
         .gap(crate::tokens::space() * 1.5)

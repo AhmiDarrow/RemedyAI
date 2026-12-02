@@ -141,7 +141,7 @@ fn header(ui: &Ui, studio: Studio) -> El {
                     }
                     if count > 0 {
                         sub.push_str("  ·  ");
-                        sub.push_str(&format!("{count} msg{}", if count == 1 { "" } else { "s" }));
+                        sub.push_str(&crate::tr("chat-msg-count", &[("count", count.into())]));
                     }
                     sub
                 })
@@ -227,7 +227,7 @@ fn header(ui: &Ui, studio: Studio) -> El {
                                 }),
                         )
                         .child(
-                            w::text(&u, "Live")
+                            w::text(&u, crate::tr("busy-badge", &[]))
                                 .style(tokens::typo(tokens::META).foreground(accent).weight(620.0)),
                         )
                 }
@@ -415,7 +415,7 @@ fn message_list(ui: &Ui, studio: Studio) -> El {
             l.min_height = Length::Px(0.0);
             l.min_width = Length::Px(0.0);
         })
-        .semantics(Semantics::new(Role::Region).label("Chat messages"));
+        .semantics(Semantics::new(Role::Region).label(crate::tr("chat-messages-region", &[])));
     history.attach(&scroll);
     let content = w::column(ui).fill_width().child(history.follow_layout(col));
     let scroller = follow_scroll(ui, scroll, content, studio.clone());
@@ -587,7 +587,7 @@ fn home_surface(ui: &Ui, studio: Studio) -> El {
             l.basis = Length::Px(0.0);
             l.min_height = Length::Px(0.0);
         })
-        .semantics(Semantics::new(Role::Region).label("Home"))
+        .semantics(Semantics::new(Role::Region).label(crate::tr("chat-home-region", &[])))
         .child(
             w::column(ui)
                 .align(Align::Center)
@@ -650,8 +650,7 @@ fn day_heading_for(studio: &Studio, msg: &ChatMessage) -> Option<String> {
 /// Stands for the messages above the ones built, and builds more of them.
 fn earlier_row(ui: &Ui, studio: Studio, hidden: Signal<usize>) -> El {
     let label = move || match hidden.get() {
-        1 => "Show 1 earlier message".to_string(),
-        n => format!("Show earlier messages ({n} more)"),
+        n => crate::tr("chat-show-earlier", &[("count", n.into())]),
     };
     w::row(ui)
         .justify(Justify::Center)
@@ -777,15 +776,15 @@ pub(crate) fn thinking_row(ui: &Ui, thinking: impl Fn() -> String + 'static, liv
         .text(move || {
             let mark = if open.get() { "▾" } else { "▸" };
             match (live, work::latest_thought(&head_src())) {
-                (true, Some(now)) if !open.get() => format!("{mark} Thinking · {now}"),
-                _ => format!("{mark} Thinking"),
+                (true, Some(now)) if !open.get() => format!("{mark} {}", crate::tr("chat-thinking-now", &[("now", now.into())])),
+                _ => format!("{mark} {}", crate::tr("work-thinking", &[])),
             }
         })
         .style(tokens::typo(tokens::META).foreground(colors.muted))
         .on_click(move || open.update(|v| *v = !*v))
         .semantics(move || {
             Semantics::new(Role::Button)
-                .label("Thinking")
+                .label(crate::tr("work-thinking", &[]))
                 .expanded(open.get())
                 .action(Action::Click)
         });
@@ -1473,10 +1472,11 @@ fn open_reaction_picker(ui: &Ui, anchor: &El, studio: Studio, id: String) {
     });
     for (emoji, label) in logic::REACTIONS {
         let selected = current == *emoji;
+        let label = crate::tr(label, &[]);
         let title = if selected {
-            format!("{label} (selected, press to remove)")
+            crate::tr("chat-reaction-selected", &[("label", label.clone().into())])
         } else {
-            (*label).to_string()
+            label.clone()
         };
         let symbol = *emoji;
         let st = studio.clone();
@@ -1496,7 +1496,7 @@ fn open_reaction_picker(ui: &Ui, anchor: &El, studio: Studio, id: String) {
             })
             .child(reaction_emoji(ui, move || symbol.into()))
             .child(
-                w::text(ui, (*label).to_string()).style(StylePatch::new().foreground(fg)),
+                w::text(ui, label.clone()).style(StylePatch::new().foreground(fg)),
             )
             .style(if selected {
                 StylePatch::new()
@@ -1557,7 +1557,7 @@ fn reaction_bar(ui: &Ui, studio: Studio, id: String) -> El {
                 .semantics(move || {
                     let selected = current.get();
                     Semantics::new(Role::Button)
-                        .label(format!("You reacted {}. Press to remove.", reaction_label(&selected)))
+                        .label(crate::tr("chat-reaction-yours", &[("label", reaction_label(&selected).into())]))
                         .action(Action::Click)
                 })
         }
@@ -1588,7 +1588,7 @@ fn reaction_bar(ui: &Ui, studio: Studio, id: String) -> El {
         .style(StylePatch::new().foreground(muted).radius(crate::tokens::corner(crate::tokens::Corner::Medium)))
         .semantics(|| {
             Semantics::new(Role::Button)
-                .label("Add reaction")
+                .label(crate::tr("chat-add-reaction", &[]))
                 .action(Action::Click)
         });
     *anchor.borrow_mut() = Some(add.clone());
@@ -1607,7 +1607,7 @@ fn agent_reaction(ui: &Ui, studio: Studio, id: String) -> El {
             let id = id.clone();
             let emoji = move || st.saved_reaction(&id, true).unwrap_or_default();
             reaction_emoji(&u, emoji.clone()).semantics(move || {
-                Semantics::new(Role::Label).label(format!("Remedy reacted {}", reaction_label(&emoji())))
+                Semantics::new(Role::Label).label(crate::tr("chat-reaction-hers", &[("label", reaction_label(&emoji()).into())]))
             })
         },
     )
@@ -1810,7 +1810,7 @@ pub(crate) fn latest_overlay(
             if n == 0 {
                 messages().text(&label_ui, idle_label)
             } else {
-                messages().format(&label_ui, count_label, &[("count", (n as i64).into())])
+                crate::fmt_ui(&label_ui, count_label, &[("count", (n as i64).into())])
             }
         }, go.clone())
         .variant("quiet")

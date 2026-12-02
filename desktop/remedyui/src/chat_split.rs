@@ -236,9 +236,9 @@ impl FloatCtl {
         self.close_pop();
         self.set_stage(open_float(self.stage.get(), pane, FloatKind::PopOut));
         let title = if pane == MobilePane::Actions {
-            "Coding / Actions"
+            crate::tr("chat-split-actions-kicker", &[])
         } else {
-            "Chat"
+            crate::tr("chat-split-chat-kicker", &[])
         };
         let ctl = self.clone();
         let studio = self.studio.clone();
@@ -246,7 +246,7 @@ impl FloatCtl {
         let stage = self.stage.clone();
         let on_top = self.on_top.get();
         let win = app.open(
-            WindowSpec::new(title)
+            WindowSpec::new(title.clone())
                 .size(720.0, 640.0)
                 .min_size(360.0, 280.0)
                 .always_on_top(on_top),
@@ -265,7 +265,7 @@ impl FloatCtl {
                         .padding(Insets::all(crate::tokens::space() * 2.0))
                         .layout(|l| l.width = Length::Percent(1.0))
                         .child(
-                            w::text(ui, title)
+                            w::text(ui, title.clone())
                                 .style(StylePatch::new().weight(600.0).text_size(crate::tokens::size(crate::tokens::LABEL))),
                         )
                         .child(w::row(ui).layout(|l| {
@@ -279,7 +279,7 @@ impl FloatCtl {
                                 move || {
                                     let label = messages().text(&u, "chat-split-always-on-top");
                                     if top.get() {
-                                        format!("{label} · on")
+                                        crate::tr("chat-split-on-top-on", &[("label", label.into())])
                                     } else {
                                         label
                                     }
@@ -1690,9 +1690,9 @@ fn group_label(group: &[WorkStep]) -> (String, bool) {
         return (name, failed == 1);
     }
     let label = match failed {
-        0 => format!("{name} ×{}", group.len()),
-        n if n == group.len() => format!("{name} ×{} · all failed", group.len()),
-        n => format!("{name} ×{} · {n} failed", group.len()),
+        0 => crate::tr("chat-group-count", &[("name", name.as_str().into()), ("count", group.len().into())]),
+        n if n == group.len() => crate::tr("chat-group-all-failed", &[("name", name.as_str().into()), ("count", group.len().into())]),
+        n => crate::tr("chat-group-some-failed", &[("name", name.as_str().into()), ("count", group.len().into()), ("failed", n.into())]),
     };
     (label, failed == group.len())
 }

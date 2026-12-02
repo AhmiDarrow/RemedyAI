@@ -6,6 +6,7 @@ use super::api;
 use super::files::flash_status;
 use super::hostcmd;
 use super::paths::encode_query;
+use crate::messages;
 use crate::runtime::{self, Client};
 use remedy_ui::a11y::{Action, Role, Semantics};
 use remedy_ui::input::Key;
@@ -55,6 +56,12 @@ impl ScratchModel {
             status_timer: Rc::new(Cell::new(0)),
             host: Rc::new(RefCell::new(None)),
         }
+    }
+
+    /// A catalog line in the window's locale (en-US before the pad is mounted).
+    fn say(&self, id: &str, args: &[(&str, remedy_ui::i18n::Arg)]) -> String {
+        let ui = self.host.borrow().as_ref().map(|h| h.ui().clone());
+        super::say_at(ui.as_ref(), id, args)
     }
 
     fn flash(&self, msg: String, ms: u64) {
@@ -109,7 +116,7 @@ impl ScratchModel {
         }
         let session = self.session_id.get();
         if write_cache(&session, &value).is_err() {
-            self.flash("Could not persist (storage full?)".into(), 4000);
+            self.flash(self.say("slides-scratch-err-persist", &[]), 4000);
             return;
         }
         self.dirty.set(false);
@@ -131,10 +138,7 @@ impl ScratchModel {
                     let _ = std::fs::remove_file(pending);
                 }
             } else if model.session_id.get() == session {
-                model.flash(
-                    "Saved on this device; server sync will retry when you reopen these notes.".into(),
-                    6000,
-                );
+                model.flash(model.say("slides-scratch-sync-retry", &[]), 6000);
             }
         });
     }
@@ -204,9 +208,9 @@ impl ScratchModel {
         hostcmd::open_text_file(move |res| match res {
             Ok(Some(file)) => {
                 model.save(with_opened(&model.text.get(), &file.text), true);
-                model.flash(format!("Opened {}", file.name), 4000);
+                model.flash(model.say("slides-scratch-opened", &[("name", file.name.clone().into())]), 4000);
             }
-            Ok(None) => model.flash("Open cancelled".into(), 2000),
+            Ok(None) => model.flash(model.say("slides-scratch-open-cancelled", &[]), 2000),
             Err(e) => model.flash(e, 4000),
         });
     }
@@ -224,8 +228,8 @@ impl ScratchModel {
         let name = export_name(&self.session_id.get());
         let model = self.clone();
         hostcmd::save_text_file(name.clone(), text, move |res| match res {
-            Ok(Some(path)) => model.flash(format!("Saved {path}"), 4000),
-            Ok(None) => model.flash("Save cancelled".into(), 2000),
+            Ok(Some(path)) => model.flash(model.say("slides-scratch-saved", &[("path", path.into())]), 4000),
+            Ok(None) => model.flash(model.say("slides-scratch-save-cancelled", &[]), 2000),
             Err(e) => model.flash(e, 4000),
         });
     }
@@ -367,33 +371,33 @@ pub fn body(ui: &Ui, model: &ScratchModel) -> El {
 
 fn toolbar(ui: &Ui, model: &ScratchModel, unit: f32, colors: &remedy_ui::style::ColorRoles) -> El {
     let m = model.clone();
+    let title_ui = ui.clone();
     let title = w::text(ui, "").variant("muted").text(move || {
-        let who = if m.session_id.get().as_deref().is_some_and(|s| !s.is_empty()) {
+        let scope = if m.session_id.get().as_deref().is_some_and(|s| !s.is_empty()) {
             "session"
         } else {
             "global"
         };
-        let tail = if m.loading.get() {
-            "loading…"
+        let state = if m.loading.get() {
+            "loading"
         } else if m.dirty.get() {
-            "saving…"
+            "saving"
         } else {
-            "auto-saves"
+            "auto"
         };
-        format!("Scratch · {who} · {tail}")
+        crate::fmt_ui(
+            &title_ui,
+            "slides-scratch-heading",
+            &[("scope", scope.into()), ("state", state.into())],
+        )
     });
 
     let preview = w::button(
         ui,
         {
             let m = model.clone();
-            move || {
-                if m.markdown.get() {
-                    "Edit".to_string()
-                } else {
-                    "Preview".to_string()
-                }
-            }
+            let u = ui.clone();
+            move || messages().text(&u, edit_or_preview(&m))
         },
         {
             let m = model.clone();
@@ -406,24 +410,21 @@ fn toolbar(ui: &Ui, model: &ScratchModel, unit: f32, colors: &remedy_ui::style::
     });
     let _ = preview.clone().semantics({
         let m = model.clone();
+        let u = ui.clone();
         move || {
             Semantics::new(Role::Button)
-                .label(if m.markdown.get() {
-                    "Edit".to_string()
-                } else {
-                    "Preview".to_string()
-                })
+                .label(messages().text(&u, edit_or_preview(&m)))
                 .checked(m.markdown.get())
                 .action(Action::Click)
         }
     });
 
-    let copy = w::button(ui, "Copy", {
+    let copy = w::button(ui, label(ui, "slides-scratch-copy"), {
         let m = model.clone();
         let ui = ui.clone();
         move || {
             ui.copy_text(m.text.get());
-            m.flash("Copied all".into(), 2800);
+            m.flash(m.say("slides-scratch-copied", &[]), 2800);
         }
     })
     .variant("quiet")
@@ -432,21 +433,21 @@ fn toolbar(ui: &Ui, model: &ScratchModel, unit: f32, colors: &remedy_ui::style::
         move || m.text.get().is_empty()
     });
 
-    let open = w::button(ui, "Open…", {
+    let open = w::button(ui, label(ui, "slides-scratch-open"), {
         let m = model.clone();
         move || m.import()
     })
     .variant("quiet");
-    w::tooltip(&open, "Open a text or Markdown file into this note");
+    w::tooltip(&open, label(ui, "slides-scratch-open-tip"));
 
-    let save = w::button(ui, "Save as…", {
+    let save = w::button(ui, label(ui, "slides-scratch-save-as"), {
         let m = model.clone();
         move || m.export()
     })
     .variant("quiet");
-    w::tooltip(&save, "Export as Markdown file (Ctrl+S)");
+    w::tooltip(&save, label(ui, "slides-scratch-save-tip"));
 
-    let clear = w::button(ui, "Clear", {
+    let clear = w::button(ui, label(ui, "slides-scratch-clear"), {
         let ui = ui.clone();
         let m = model.clone();
         move || confirm_clear(&ui, &m)
@@ -468,14 +469,15 @@ fn toolbar(ui: &Ui, model: &ScratchModel, unit: f32, colors: &remedy_ui::style::
         .child_fn(
             {
                 let m = model.clone();
-                move || if m.markdown.get() { "Edit".into() } else { "Preview".into() }
+                let u = ui.clone();
+                move || messages().text(&u, edit_or_preview(&m))
             },
             preview,
         )
-        .child("Copy", copy)
-        .child("Open…", open)
-        .child("Save as…", save)
-        .child("Clear", clear)
+        .child_fn(label(ui, "slides-scratch-copy"), copy)
+        .child_fn(label(ui, "slides-scratch-open"), open)
+        .child_fn(label(ui, "slides-scratch-save-as"), save)
+        .child_fn(label(ui, "slides-scratch-clear"), clear)
         .el()
         .padding(pad(unit, unit * 2.0))
         .layout(|l| {
@@ -484,18 +486,32 @@ fn toolbar(ui: &Ui, model: &ScratchModel, unit: f32, colors: &remedy_ui::style::
         })
 }
 
+/// A button label that follows the window locale.
+fn label(ui: &Ui, key: &'static str) -> impl Fn() -> String + 'static {
+    let u = ui.clone();
+    move || messages().text(&u, key)
+}
+
+fn edit_or_preview(m: &ScratchModel) -> &'static str {
+    if m.markdown.get() {
+        "slides-scratch-edit"
+    } else {
+        "slides-scratch-preview"
+    }
+}
+
 fn confirm_clear(ui: &Ui, model: &ScratchModel) {
     let m = model.clone();
     let m2 = model.clone();
     w::dialog(
         ui,
-        "Clear this scratch pad?",
-        "Everything written here is erased. This can’t be undone — use “Save as…” first if you want to keep it.",
+        messages().text(ui, "slides-scratch-clear-title"),
+        messages().text(ui, "slides-scratch-clear-body"),
         vec![
-            DialogButton::new("Cancel", "quiet", || {}),
-            DialogButton::new("Clear pad", "danger_solid", move || {
+            DialogButton::new(messages().text(ui, "cancel"), "quiet", || {}),
+            DialogButton::new(messages().text(ui, "slides-scratch-clear-confirm"), "danger_solid", move || {
                 m.save(String::new(), true);
-                m.flash("Cleared".into(), 2800);
+                m.flash(m.say("slides-scratch-cleared", &[]), 2800);
             }),
         ],
     );
@@ -517,7 +533,13 @@ fn status_line(ui: &Ui, model: &ScratchModel) -> El {
                         let m = m.clone();
                         move || m.status.get()
                     })
-                    .semantics(Semantics::new(Role::Status).label("Scratch status"))
+                    .semantics({
+                        let u = ui.clone();
+                        move || {
+                            Semantics::new(Role::Status)
+                                .label(messages().text(&u, "slides-scratch-status-label"))
+                        }
+                    })
                     .padding(pad(2.0, 8.0))
             }
         },
@@ -564,10 +586,11 @@ fn editor(ui: &Ui, model: &ScratchModel, colors: &remedy_ui::style::ColorRoles) 
                     .padding(pad(8.0, 8.0))
                     .child(w::text(&ui, "").text({
                         let m = m.clone();
+                        let u = ui.clone();
                         move || {
                             let t = m.text.get();
                             if t.is_empty() {
-                                "— empty —".into()
+                                messages().text(&u, "slides-scratch-empty")
                             } else {
                                 t
                             }
@@ -604,9 +627,8 @@ fn editor(ui: &Ui, model: &ScratchModel, colors: &remedy_ui::style::ColorRoles) 
 }
 
 fn scratch_field(ui: &Ui, model: &ScratchModel, bg: remedy_ui::core::Color, fg: remedy_ui::core::Color) -> El {
-    let field = w::text_area(ui, "Scratch pad notes").placeholder(
-        "Notes, TODOs, paste dumps… (Markdown ok) · Ctrl+S export · Esc exits fullscreen",
-    );
+    let field = w::text_area(ui, messages().text(ui, "slides-scratch-field"))
+        .placeholder(messages().text(ui, "slides-scratch-placeholder"));
     let writing = Rc::new(Cell::new(false));
     let f = field.clone();
     let m = model.clone();
@@ -667,16 +689,20 @@ fn scratch_field(ui: &Ui, model: &ScratchModel, bg: remedy_ui::core::Color, fg: 
 
 fn stats_line(ui: &Ui, model: &ScratchModel, unit: f32, colors: &remedy_ui::style::ColorRoles) -> El {
     let m = model.clone();
+    let u = ui.clone();
     w::row(ui)
         .padding(pad(unit * 0.5, unit * 2.0))
         .style(StylePatch::new().foreground(colors.muted))
         .child(w::text(ui, "").variant("muted").text(move || {
             let (lines, words, chars) = count_stats(&m.text.get());
-            format!(
-                "{lines} line{} · {words} word{} · {chars} char{}",
-                if lines == 1 { "" } else { "s" },
-                if words == 1 { "" } else { "s" },
-                if chars == 1 { "" } else { "s" },
+            crate::fmt_ui(
+                &u,
+                "slides-scratch-stats",
+                &[
+                    ("lines", lines.into()),
+                    ("words", words.into()),
+                    ("chars", chars.into()),
+                ],
             )
         }))
 }

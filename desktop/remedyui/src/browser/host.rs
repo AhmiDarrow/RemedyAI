@@ -271,7 +271,7 @@ impl Model {
         let cur = self.inner.current_url.borrow().clone();
         if !cur.is_empty() && !cur.starts_with("about:") {
             self.navigate_prepared(&cur, None);
-            self.flash("Restored previous page");
+            self.flash(&crate::tr("browser-restored", &[]));
             return;
         }
         let home = self.home();
@@ -320,7 +320,7 @@ impl Model {
     pub fn go_address(&self, raw: &str) {
         let resolved = resolve_browser_address_bar(raw, None);
         if resolved.is_empty() {
-            self.flash("Enter a URL or a search");
+            self.flash(&crate::tr("browser-enter-url", &[]));
             return;
         }
         self.navigate_url(&resolved, None);
@@ -394,25 +394,25 @@ impl Model {
     pub fn go_back(&self) {
         if let Some(view) = self.view() {
             view.back();
-            self.flash("Back");
+            self.flash(&crate::tr("browser-back", &[]));
         } else {
-            self.flash("Cannot go back");
+            self.flash(&crate::tr("browser-cannot-go-back", &[]));
         }
     }
 
     pub fn go_forward(&self) {
         if let Some(view) = self.view() {
             view.forward();
-            self.flash("Forward");
+            self.flash(&crate::tr("browser-forward", &[]));
         } else {
-            self.flash("Cannot go forward");
+            self.flash(&crate::tr("browser-cannot-go-forward", &[]));
         }
     }
 
     pub fn reload(&self) {
         if let Some(view) = self.view() {
             view.reload();
-            self.flash("Reload");
+            self.flash(&crate::tr("browser-reload", &[]));
         }
     }
 
@@ -429,7 +429,7 @@ impl Model {
         if let Some(view) = self.view() {
             view.navigate("about:blank");
         }
-        self.flash("Browser closed");
+        self.flash(&crate::tr("browser-closed", &[]));
     }
 
     pub fn toggle_shield(&self) {
@@ -446,7 +446,7 @@ impl Model {
         } else {
             self.inner.shield.set(on);
         }
-        self.flash(if on { "Privacy Shield on" } else { "Privacy Shield off" });
+        self.flash(&crate::tr(if on { "browser-shield-on" } else { "browser-shield-off" }, &[]));
     }
 
     pub fn toggle_desktop(&self) {
@@ -461,7 +461,7 @@ impl Model {
         if self.is_live() {
             ua::save_rail_prefs(&RailPrefs { desktop_site: on });
         }
-        self.flash(if on { "Desktop site — reloading…" } else { "Mobile view — reloading…" });
+        self.flash(&crate::tr(if on { "browser-desktop-reloading" } else { "browser-mobile-reloading" }, &[]));
         let url = self.inner.current_url.borrow().clone();
         if let Some(view) = self.view() {
             view.set_user_agent(rail_user_agent(on));
@@ -483,7 +483,7 @@ impl Model {
             }
         }
         self.inner.bookmarks.set(next);
-        self.flash(if on { "Bookmark added" } else { "Bookmark removed" });
+        self.flash(&crate::tr(if on { "browser-bookmark-added" } else { "browser-bookmark-removed" }, &[]));
     }
 
     pub fn bookmarked(&self, url: &str) -> bool {
@@ -513,7 +513,7 @@ impl Model {
             return false;
         }
         if shield::should_block_navigation(url, self.shield_on()) {
-            self.flash(&format!("blocked {url}"));
+            self.flash(&crate::tr("browser-blocked", &[("url", url.into())]));
             return false;
         }
         let lower = url.to_ascii_lowercase();
@@ -635,7 +635,7 @@ impl Model {
                     }),
                     Some("navigation timed out".into()),
                 );
-                let _ = on_ui(Duration::from_secs(1), |m| m.flash("navigation timed out"));
+                let _ = on_ui(Duration::from_secs(1), |m| m.flash(&crate::tr("browser-nav-timeout", &[])));
             }
         });
     }

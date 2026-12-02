@@ -520,7 +520,7 @@ impl Studio {
                 runtime::abort_session(&client, id, move |out| {
                     if let (Err(e), Some(wake)) = (out, wake) {
                         let _ = wake.post(move || {
-                            st.depth.notice.set(format!("Could not stop that chat's running turn ({e})."));
+                            st.depth.notice.set(crate::tr("studio-stop-failed-running", &[("error", e.to_string().into())]));
                         });
                     }
                 });
@@ -634,7 +634,7 @@ impl Studio {
                         Err(e) => studio
                             .depth
                             .notice
-                            .set(format!("Could not load this chat ({e}). Click it again to retry.")),
+                            .set(crate::tr("studio-load-failed", &[("error", e.to_string().into())])),
                     }
                 }
             });
@@ -678,7 +678,7 @@ impl Studio {
             // filing) and say why, so no window believes a change that is not there.
             if let (Err(e), Some(wake)) = (out, wake) {
                 let _ = wake.post(move || {
-                    st.depth.notice.set(format!("That change did not save ({e}). The list shows what Remedy has."));
+                    st.depth.notice.set(crate::tr("studio-change-failed", &[("error", e.to_string().into())]));
                     if let Some(client) = st.runtime() {
                         st.refresh(&client);
                     }
@@ -1023,7 +1023,7 @@ impl Studio {
             runtime::abort_session(&client, &sid, move |out| {
                 if let (Err(e), Some(wake)) = (out, wake) {
                     let _ = wake.post(move || {
-                        st.depth.notice.set(format!("Stop did not reach the runtime ({e}). She may still be working: press Stop again."));
+                        st.depth.notice.set(crate::tr("studio-stop-failed", &[("error", e.to_string().into())]));
                     });
                 }
             });
@@ -1079,7 +1079,7 @@ impl Studio {
                 } else {
                     studio
                         .conn
-                        .set(Conn::Error(err.unwrap_or_else(|| "not connected".into())));
+                        .set(Conn::Error(err.unwrap_or_else(|| crate::tr("studio-not-connected", &[]).into())));
                 }
             });
         });

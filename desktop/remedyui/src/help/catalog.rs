@@ -30,6 +30,27 @@ struct Meta {
     summary: &'static str,
 }
 
+/// Chapter title in the window language.
+pub(crate) fn article_title(id: &str) -> String {
+    crate::settings::bits::tx(&format!("help-article-{id}-title"))
+}
+
+/// Chapter summary in the window language.
+pub(crate) fn article_summary(id: &str) -> String {
+    crate::settings::bits::tx(&format!("help-article-{id}-summary"))
+}
+
+/// Sidebar group name in the window language. `category` is the English group name.
+pub(crate) fn category_name(category: &str) -> String {
+    let slug: String = category
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    crate::settings::bits::tx(&format!("help-cat-{slug}"))
+}
+
 /// The chapter Help opens on.
 pub(crate) const DEFAULT_ID: &str = "00-overview";
 

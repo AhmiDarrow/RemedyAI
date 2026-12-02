@@ -6,6 +6,8 @@
 
 use serde_json::Value;
 
+use super::Say;
+
 /// `you-said`, `remedy-said`, or `remedy-did`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MomentKind {
@@ -299,50 +301,50 @@ fn cap_first(s: &str) -> String {
 }
 
 /// Tool name to a plain verb phrase. `None` means the storyline folds it away.
-pub fn describe_tool_call(call: &ToolCall) -> Option<String> {
+pub fn describe_tool_call(say: Say, call: &ToolCall) -> Option<String> {
     let name = abi_name(&call.name);
     let args = &call.args;
     let text = match name.as_str() {
         "computer.navigate" => {
             let url = arg_str(args, "url");
             if url.is_empty() {
-                "Opened a page".into()
+                say("grove-tool-open-page", &[])
             } else {
-                format!("Opened {}", host_of(&url))
+                say("grove-tool-open-host", &[("host", host_of(&url).into())])
             }
         }
         "computer.act" => {
             let mut bits = Vec::new();
             let url = arg_str(args, "url");
             if !url.is_empty() {
-                bits.push(format!("went to {}", host_of(&url)));
+                bits.push(say("grove-tool-act-went", &[("host", host_of(&url).into())]));
             }
             let click = arg_str(args, "click");
             if !click.is_empty() {
-                bits.push(format!("pressed “{click}”"));
+                bits.push(say("grove-tool-act-pressed", &[("text", click.into())]));
             }
             if !arg_str(args, "type").is_empty() {
-                bits.push("typed into the page".into());
+                bits.push(say("grove-tool-act-typed", &[]));
             }
             let key = arg_str(args, "key");
             if !key.is_empty() {
-                bits.push(format!("pressed {key}"));
+                bits.push(say("grove-tool-act-key", &[("key", key.into())]));
             }
             if bits.is_empty() {
-                "Worked the page".into()
+                say("grove-tool-act-none", &[])
             } else {
-                cap_first(&bits.join(", "))
+                cap_first(&bits.join(say("grove-list-sep", &[]).as_str()))
             }
         }
         "computer.click" => {
             let text = arg_str(args, "text");
             if text.is_empty() {
-                "Clicked on the page".into()
+                say("grove-tool-click-none", &[])
             } else {
-                format!("Pressed “{text}”")
+                say("grove-tool-click", &[("text", text.into())])
             }
         }
-        "computer.type" => "Typed into a field".into(),
+        "computer.type" => say("grove-tool-type", &[]),
         "computer.select" => {
             let value = arg_str(args, "value");
             let text = if value.is_empty() {
@@ -351,18 +353,18 @@ pub fn describe_tool_call(call: &ToolCall) -> Option<String> {
                 value
             };
             if text.is_empty() {
-                "Chose a dropdown option".into()
+                say("grove-tool-select-none", &[])
             } else {
-                format!("Chose “{text}”")
+                say("grove-tool-select", &[("text", text.into())])
             }
         }
-        "computer.fill" => "Filled in a form".into(),
+        "computer.fill" => say("grove-tool-fill", &[]),
         "computer.key" => {
             let key = arg_str(args, "key");
             if key.is_empty() {
-                "Pressed a key".into()
+                say("grove-tool-key-none", &[])
             } else {
-                format!("Pressed {key}")
+                say("grove-tool-key", &[("key", key.into())])
             }
         }
         "computer.app" | "computer.window" => {
@@ -373,9 +375,9 @@ pub fn describe_tool_call(call: &ToolCall) -> Option<String> {
                 app
             };
             if title.is_empty() {
-                "Opened an app".into()
+                say("grove-tool-app-none", &[])
             } else {
-                format!("Opened {title} on this PC")
+                say("grove-tool-app", &[("app", title.into())])
             }
         }
         "computer.screenshot"
@@ -385,32 +387,32 @@ pub fn describe_tool_call(call: &ToolCall) -> Option<String> {
         | "computer.find"
         | "computer.uia.focused"
         | "computer.uia.read.text"
-        | "computer.uia.read_text" => "Looked at the screen".into(),
+        | "computer.uia.read_text" => say("grove-tool-look", &[]),
         "computer.uia.action" => {
             let name = arg_str(args, "name");
             if name.is_empty() {
-                "Used a control on this PC".into()
+                say("grove-tool-uia-none", &[])
             } else {
-                format!("Used “{name}” on this PC")
+                say("grove-tool-uia", &[("name", name.into())])
             }
         }
-        "vault.list" => "Checked which stored secrets exist (never their values)".into(),
+        "vault.list" => say("grove-tool-vault", &[]),
         "file.write" | "file.edit" | "edit" => {
             let path = arg_str(args, "path");
             if path.is_empty() {
-                "Worked on a file".into()
+                say("grove-tool-file-none", &[])
             } else {
-                format!("Worked on {path}")
+                say("grove-tool-file", &[("path", path.into())])
             }
         }
-        "bash.exec" | "shell.exec" | "host.run" => "Ran a command on this PC".into(),
-        "mail.send" => "Sent an email (with your go-ahead)".into(),
+        "bash.exec" | "shell.exec" | "host.run" => say("grove-tool-shell", &[]),
+        "mail.send" => say("grove-tool-mail", &[]),
         "web.search" => {
             let query = arg_str(args, "query");
             if query.is_empty() {
-                "Searched the web".into()
+                say("grove-tool-search-none", &[])
             } else {
-                format!("Searched the web for “{query}”")
+                say("grove-tool-search", &[("query", query.into())])
             }
         }
         _ => return None,
@@ -419,7 +421,7 @@ pub fn describe_tool_call(call: &ToolCall) -> Option<String> {
 }
 
 /// Fold a chat into storyline moments: words, then what Remedy did, in order.
-pub fn messages_to_moments(messages: &[StoryMessage]) -> Vec<Moment> {
+pub fn messages_to_moments(say: Say, messages: &[StoryMessage]) -> Vec<Moment> {
     let mut out = Vec::new();
     for m in messages {
         if m.reverted {
@@ -445,7 +447,7 @@ pub fn messages_to_moments(messages: &[StoryMessage]) -> Vec<Moment> {
             if QUIET_TOOLS.iter().any(|q| *q == abi_name(&call.name)) {
                 continue;
             }
-            let Some(text) = describe_tool_call(call) else {
+            let Some(text) = describe_tool_call(say, call) else {
                 continue;
             };
             if seen.iter().any(|s: &String| s == &text) {
@@ -496,16 +498,16 @@ pub fn latest_exchange(messages: &[StoryMessage]) -> Exchange {
     Exchange { you, remedy }
 }
 
-/// Plain words for a head state. Never the raw token.
-pub fn state_words(state: &str) -> &'static str {
+/// Message id of the plain words for a head state. Never the raw token.
+pub fn state_key(state: &str) -> &'static str {
     match state {
-        "working" => "Working",
-        "queued" => "Waiting for room",
-        "waiting" | "blocked" => "Needs you",
-        "done" => "Done",
-        "stopped" => "Stopped",
-        "error" => "Hit a problem",
-        _ => "Resting",
+        "working" => "grove-state-working",
+        "queued" => "grove-state-queued",
+        "waiting" | "blocked" => "grove-state-needs-you",
+        "done" => "grove-state-done",
+        "stopped" => "grove-state-stopped",
+        "error" => "grove-state-error",
+        _ => "grove-state-resting",
     }
 }
 
@@ -515,7 +517,7 @@ pub fn needs_owner(state: &str) -> bool {
 }
 
 /// "in 3h", "in 12m", "now" — `iso` against `now_ms`.
-pub fn relative_when(iso: Option<&str>, now_ms: i64) -> String {
+pub fn relative_when(say: Say, iso: Option<&str>, now_ms: i64) -> String {
     let Some(iso) = iso.filter(|s| !s.is_empty()) else {
         return String::new();
     };
@@ -526,24 +528,24 @@ pub fn relative_when(iso: Option<&str>, now_ms: i64) -> String {
     let abs = diff.unsigned_abs();
     let mins = ((abs as f64) / 60_000.0).round() as u64;
     if mins < 1 {
-        return if diff >= 0 {
-            "now".into()
-        } else {
-            "just now".into()
-        };
+        return say(if diff >= 0 { "grove-when-now" } else { "grove-when-just-now" }, &[]);
     }
-    let span = if mins < 60 {
-        format!("{mins}m")
+    let (unit, count) = if mins < 60 {
+        ("m", mins)
     } else if mins < 60 * 24 {
-        format!("{}h", ((mins as f64) / 60.0).round() as u64)
+        ("h", ((mins as f64) / 60.0).round() as u64)
     } else {
-        format!("{}d", ((mins as f64) / (60.0 * 24.0)).round() as u64)
+        ("d", ((mins as f64) / (60.0 * 24.0)).round() as u64)
     };
-    if diff >= 0 {
-        format!("in {span}")
-    } else {
-        format!("{span} ago")
-    }
+    let id = match (diff >= 0, unit) {
+        (true, "m") => "grove-when-in-minutes",
+        (true, "h") => "grove-when-in-hours",
+        (true, _) => "grove-when-in-days",
+        (false, "m") => "grove-when-minutes-ago",
+        (false, "h") => "grove-when-hours-ago",
+        (false, _) => "grove-when-days-ago",
+    };
+    say(id, &[("count", count.into())])
 }
 
 /// Parse `YYYY-MM-DDTHH:MM:SSZ` (optional fraction) to Unix milliseconds.
@@ -972,23 +974,23 @@ fn skip_container(bytes: &[u8], start: usize) -> Option<usize> {
 }
 
 /// Headline for a decision card, including "via …" when it did not start here.
-pub fn approval_headline(summary: &str, reason: &str, origin: &str, channel: &str) -> String {
+pub fn approval_headline(say: Say, summary: &str, reason: &str, origin: &str, channel: &str) -> String {
     let base = if summary.trim().is_empty() {
         reason.trim()
     } else {
         summary.trim()
     };
-    let Some(origin) = approval_origin_label(origin, channel) else {
+    let Some(origin) = approval_origin_label(say, origin, channel) else {
         return base.to_string();
     };
     if base.is_empty() {
-        format!("Request via {origin}")
+        say("grove-approval-via", &[("origin", origin.into())])
     } else {
-        format!("{base} · via {origin}")
+        say("grove-approval-headline-via", &[("base", base.into()), ("origin", origin.into())])
     }
 }
 
-fn approval_origin_label(origin: &str, channel: &str) -> Option<String> {
+fn approval_origin_label(say: Say, origin: &str, channel: &str) -> Option<String> {
     let raw = if origin.trim().is_empty() {
         channel.trim()
     } else {
@@ -998,40 +1000,37 @@ fn approval_origin_label(origin: &str, channel: &str) -> Option<String> {
         return None;
     }
     let key = raw.to_lowercase();
-    let known = match key.as_str() {
+    // Product names stay as they are; the rest are phrases.
+    let brand = match key.as_str() {
         "telegram" => "Telegram",
         "discord" => "Discord",
         "whatsapp" => "WhatsApp",
         "signal" => "Signal",
         "slack" => "Slack",
         "sms" => "SMS",
-        "phone" => "a phone call",
-        "voice" => "voice",
-        "email" => "email",
-        "desktop" => "this desktop",
-        "webui" => "the web UI",
-        "api" => "the API",
-        "automation" => "an automation",
-        "cron" => "a scheduled task",
         _ => "",
     };
-    if !known.is_empty() {
-        return Some(known.into());
+    if !brand.is_empty() {
+        return Some(brand.into());
     }
-    if key.starts_with("hive:") {
-        return Some("a hive task".into());
-    }
-    if key.starts_with("partner:child:") {
-        return Some("a side job".into());
-    }
-    if key.starts_with("partner:routine:") {
-        return Some("a routine".into());
-    }
-    if key.starts_with("partner:goal:") {
-        return Some("goal autopilot".into());
-    }
-    if key.starts_with("partner:") {
-        return Some("background work".into());
+    let phrase = match key.as_str() {
+        "phone" => "grove-origin-phone",
+        "voice" => "grove-origin-voice",
+        "email" => "grove-origin-email",
+        "desktop" => "grove-origin-desktop",
+        "webui" => "grove-origin-webui",
+        "api" => "grove-origin-api",
+        "automation" => "grove-origin-automation",
+        "cron" => "grove-origin-cron",
+        k if k.starts_with("hive:") => "grove-origin-hive",
+        k if k.starts_with("partner:child:") => "grove-origin-child",
+        k if k.starts_with("partner:routine:") => "grove-origin-routine",
+        k if k.starts_with("partner:goal:") => "grove-origin-goal",
+        k if k.starts_with("partner:") => "grove-origin-background",
+        _ => "",
+    };
+    if !phrase.is_empty() {
+        return Some(say(phrase, &[]));
     }
     Some(title_token(&raw))
 }
@@ -1076,37 +1075,23 @@ pub fn hello_key(hour: u32) -> &'static str {
     }
 }
 
-/// Grove home starters. A trailing space means "prefill, don't send".
+/// Grove home starters as (chip label id, message id). A message that ends in a
+/// space means "prefill, don't send".
 pub fn home_starters() -> &'static [(&'static str, &'static str)] {
     &[
-        (
-            "What can you help with?",
-            "What kinds of things can you help me with, day to day?",
-        ),
-        ("Plant a goal", "I want to "),
-        (
-            "Plan my day",
-            "Help me plan my day — ask me what’s on my plate.",
-        ),
-        (
-            "Check on my goals",
-            "How are my goals doing? Anything that needs me today?",
-        ),
+        ("grove-starter-help", "grove-starter-help-say"),
+        ("grove-starter-plant", "grove-starter-plant-say"),
+        ("grove-starter-plan", "grove-starter-plan-say"),
+        ("grove-starter-check", "grove-starter-check-say"),
     ]
 }
 
-/// Goal-room starters.
+/// Goal-room starters, in the same shape.
 pub fn goal_starters() -> &'static [(&'static str, &'static str)] {
     &[
-        (
-            "Where are we?",
-            "Catch me up on this goal — where are we, and what’s next?",
-        ),
-        (
-            "Do the next step",
-            "Take the next step on this goal now — I’ll watch.",
-        ),
-        ("Add a note", "A note for this goal: "),
+        ("grove-starter-where", "grove-starter-where-say"),
+        ("grove-starter-next", "grove-starter-next-say"),
+        ("grove-starter-note", "grove-starter-note-say"),
     ]
 }
 
@@ -1349,33 +1334,22 @@ fn looks_like_host(host: &str) -> bool {
 pub fn example_plots() -> &'static [(super::marks::PlotMark, &'static str, &'static str)] {
     use super::marks::PlotMark;
     &[
-        (
-            PlotMark::Receipts,
-            "Sort out this month’s receipts",
-            "Drop a photo — I’ll total and organize them",
-        ),
-        (
-            PlotMark::Trip,
-            "Plan a weekend trip",
-            "Tell me where and when; I’ll research and draft it",
-        ),
-        (
-            PlotMark::Resume,
-            "Polish my resume",
-            "Share it and the role — we’ll tailor it together",
-        ),
-        (
-            PlotMark::Usuals,
-            "Reorder the usuals",
-            "I can shop with you, you approve the checkout",
-        ),
+        (PlotMark::Receipts, "grove-plot-receipts", "grove-plot-receipts-hint"),
+        (PlotMark::Trip, "grove-plot-trip", "grove-plot-trip-hint"),
+        (PlotMark::Resume, "grove-plot-resume", "grove-plot-resume-hint"),
+        (PlotMark::Usuals, "grove-plot-usuals", "grove-plot-usuals-hint"),
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use remedy_ui::i18n::Arg;
     use serde_json::json;
+
+    fn en(id: &str, args: &[(&str, Arg)]) -> String {
+        crate::fmt_in("en-US", id, None, args)
+    }
 
     fn call(name: &str, args: Value) -> ToolCall {
         ToolCall {
@@ -1465,15 +1439,15 @@ mod tests {
     #[test]
     fn tool_calls_become_plain_language() {
         assert_eq!(
-            describe_tool_call(&call("computer_navigate", json!({"url": "https://www.kroger.com/cart"}))).as_deref(),
+            describe_tool_call(&en, &call("computer_navigate", json!({"url": "https://www.kroger.com/cart"}))).as_deref(),
             Some("Opened kroger.com")
         );
         assert_eq!(
-            describe_tool_call(&call("computer.navigate", json!({"url": "https://www.kroger.com/cart"}))).as_deref(),
+            describe_tool_call(&en, &call("computer.navigate", json!({"url": "https://www.kroger.com/cart"}))).as_deref(),
             Some("Opened kroger.com")
         );
         assert_eq!(
-            describe_tool_call(&call(
+            describe_tool_call(&en, &call(
                 "computer_act",
                 json!({"url": "https://www.kroger.com", "click": "Add to Cart"})
             ))
@@ -1481,42 +1455,42 @@ mod tests {
             Some("Went to kroger.com, pressed “Add to Cart”")
         );
         assert_eq!(
-            describe_tool_call(&call("computer.click", json!({"text": "Sign in"}))).as_deref(),
+            describe_tool_call(&en, &call("computer.click", json!({"text": "Sign in"}))).as_deref(),
             Some("Pressed “Sign in”")
         );
         assert_eq!(
-            describe_tool_call(&call("computer_click", json!({"text": "Sign in"}))).as_deref(),
+            describe_tool_call(&en, &call("computer_click", json!({"text": "Sign in"}))).as_deref(),
             Some("Pressed “Sign in”")
         );
         assert_eq!(
-            describe_tool_call(&call("computer_select", json!({"value": "CA"}))).as_deref(),
+            describe_tool_call(&en, &call("computer_select", json!({"value": "CA"}))).as_deref(),
             Some("Chose “CA”")
         );
         assert_eq!(
-            describe_tool_call(&call("computer_fill", json!({"fields": []}))).as_deref(),
+            describe_tool_call(&en, &call("computer_fill", json!({"fields": []}))).as_deref(),
             Some("Filled in a form")
         );
         assert!(
-            describe_tool_call(&call("mail_send", json!({})))
+            describe_tool_call(&en, &call("mail_send", json!({})))
                 .unwrap()
                 .contains("go-ahead")
         );
         assert_eq!(
-            describe_tool_call(&call("host_run", json!({"command": "exit /b 7"}))).as_deref(),
+            describe_tool_call(&en, &call("host_run", json!({"command": "exit /b 7"}))).as_deref(),
             Some("Ran a command on this PC")
         );
     }
 
     #[test]
     fn typed_secrets_stay_off_the_storyline() {
-        let d = describe_tool_call(&call("computer_type", json!({"text": "hunter2-secret"}))).unwrap();
+        let d = describe_tool_call(&en, &call("computer_type", json!({"text": "hunter2-secret"}))).unwrap();
         assert_eq!(d, "Typed into a field");
         assert!(!d.contains("hunter2"));
     }
 
     #[test]
     fn unknown_tools_fold_away() {
-        assert!(describe_tool_call(&call("weird_tool", json!({}))).is_none());
+        assert!(describe_tool_call(&en, &call("weird_tool", json!({}))).is_none());
     }
 
     #[test]
@@ -1527,7 +1501,7 @@ mod tests {
             call("computer_snapshot", json!({})),
             call("computer_act", json!({"click": "Add to Cart"})),
         ];
-        let moments = messages_to_moments(&[
+        let moments = messages_to_moments(&en, &[
             msg("m1", "user", "Do the groceries, peppers not mushrooms"),
             reply,
         ]);
@@ -1554,7 +1528,7 @@ mod tests {
         ];
         let mut reverted = msg("b", "user", "hello");
         reverted.reverted = true;
-        let moments = messages_to_moments(&[msg("s", "system", "internal"), reverted, reply]);
+        let moments = messages_to_moments(&en, &[msg("s", "system", "internal"), reverted, reply]);
         assert_eq!(moments.len(), 1);
         assert_eq!(moments[0].kind, MomentKind::RemedyDid);
     }
@@ -1575,11 +1549,11 @@ mod tests {
     #[test]
     fn head_states_are_plain_words() {
         for s in ["idle", "queued", "working", "waiting", "blocked", "done", "stopped", "error", ""] {
-            let w = state_words(s);
+            let w = en(state_key(s), &[]);
             assert!(!w.is_empty());
-            assert!(!matches!(w, "queued" | "blocked" | "error" | "idle"));
+            assert!(!matches!(w.as_str(), "queued" | "blocked" | "error" | "idle"));
         }
-        assert_eq!(state_words("waiting"), state_words("blocked"));
+        assert_eq!(state_key("waiting"), state_key("blocked"));
         assert!(needs_owner("waiting") && needs_owner("blocked") && needs_owner("error"));
         for s in ["working", "queued", "done", "stopped", "idle", ""] {
             assert!(!needs_owner(s));
@@ -1589,13 +1563,13 @@ mod tests {
     #[test]
     fn relative_when_covers_future_past_and_junk() {
         let now = parse_rfc3339_ms("2026-11-19T12:00:00Z").unwrap();
-        assert_eq!(relative_when(Some("2026-11-19T12:00:20Z"), now), "now");
-        assert_eq!(relative_when(Some("2026-11-19T11:59:40Z"), now), "just now");
-        assert_eq!(relative_when(Some("2026-11-19T12:12:00Z"), now), "in 12m");
-        assert_eq!(relative_when(Some("2026-11-19T15:00:00Z"), now), "in 3h");
-        assert_eq!(relative_when(Some("2026-11-17T12:00:00Z"), now), "2d ago");
-        assert_eq!(relative_when(Some("not a date"), now), "");
-        assert_eq!(relative_when(None, now), "");
+        assert_eq!(relative_when(&en, Some("2026-11-19T12:00:20Z"), now), "now");
+        assert_eq!(relative_when(&en, Some("2026-11-19T11:59:40Z"), now), "just now");
+        assert_eq!(relative_when(&en, Some("2026-11-19T12:12:00Z"), now), "in 12m");
+        assert_eq!(relative_when(&en, Some("2026-11-19T15:00:00Z"), now), "in 3h");
+        assert_eq!(relative_when(&en, Some("2026-11-17T12:00:00Z"), now), "2d ago");
+        assert_eq!(relative_when(&en, Some("not a date"), now), "");
+        assert_eq!(relative_when(&en, None, now), "");
     }
 
     #[test]
@@ -1698,26 +1672,26 @@ mod tests {
     #[test]
     fn headlines_name_where_a_request_came_from() {
         assert_eq!(
-            approval_headline("Remedy wants to run a shell command", "x", "telegram", ""),
+            approval_headline(&en, "Remedy wants to run a shell command", "x", "telegram", ""),
             "Remedy wants to run a shell command · via Telegram"
         );
-        assert_eq!(approval_headline("ok", "r", "", ""), "ok");
-        assert_eq!(approval_origin_label("matrix_bridge", "").as_deref(), Some("Matrix Bridge"));
-        assert_eq!(approval_origin_label("hive:parent", "").as_deref(), Some("a hive task"));
+        assert_eq!(approval_headline(&en, "ok", "r", "", ""), "ok");
+        assert_eq!(approval_origin_label(&en, "matrix_bridge", "").as_deref(), Some("Matrix Bridge"));
+        assert_eq!(approval_origin_label(&en, "hive:parent", "").as_deref(), Some("a hive task"));
         assert_eq!(
-            approval_origin_label("partner:child:5f2e-41a8", "").as_deref(),
+            approval_origin_label(&en, "partner:child:5f2e-41a8", "").as_deref(),
             Some("a side job")
         );
         assert_eq!(
-            approval_origin_label("PARTNER:routine:rt-1", "").as_deref(),
+            approval_origin_label(&en, "PARTNER:routine:rt-1", "").as_deref(),
             Some("a routine")
         );
         assert_eq!(
-            approval_origin_label("partner:goal:abc", "").as_deref(),
+            approval_origin_label(&en, "partner:goal:abc", "").as_deref(),
             Some("goal autopilot")
         );
         assert_eq!(
-            approval_origin_label("partner:other", "").as_deref(),
+            approval_origin_label(&en, "partner:other", "").as_deref(),
             Some("background work")
         );
     }

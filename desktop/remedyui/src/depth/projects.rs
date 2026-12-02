@@ -73,7 +73,7 @@ pub(crate) fn push(studio: &Studio) {
             Ok(v) => v.get("detail").and_then(|d| d.as_str()).map(str::to_string),
         };
         if let (Some(why), Some(wake)) = (detail, wake) {
-            let _ = wake.post(move || st.depth.notice.set(format!("Project layout did not save: {why}")));
+            let _ = wake.post(move || st.depth.notice.set(crate::tr("depth-project-layout-failed", &[("reason", why.as_str().into())])));
         }
     });
 }

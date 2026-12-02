@@ -12,6 +12,7 @@ use remedy_ui::{El, Ui, show};
 
 use super::model::{self, DownloadJob};
 use crate::runtime::Client;
+use crate::settings::bits::{tx};
 
 #[derive(Clone)]
 pub struct Downloads {
@@ -65,6 +66,7 @@ impl Downloads {
 
 /// Sits above the studio. A running download hides the update chip.
 pub fn top_strip(ui: &Ui, downloads: Downloads, on_update: impl Fn() + 'static) -> El {
+    crate::settings::bits::bind_ui(ui);
     let jobs = downloads.jobs.clone();
     let ready = downloads.update_ready.clone();
     let on_update = Rc::new(on_update);
@@ -92,7 +94,7 @@ pub fn top_strip(ui: &Ui, downloads: Downloads, on_update: impl Fn() + 'static) 
                     move || jobs_chip.get().is_empty() && ready_chip.get(),
                     move || {
                         let on_update = on_update.clone();
-                        w::button(&ui_chip, "A new version is ready", move || on_update())
+                        w::button(&ui_chip, tx("setup-a-new-version-is-ready"), move || on_update())
                             .variant("quiet")
                             .layout(|l| l.width = Length::Percent(1.0))
                     },
@@ -116,7 +118,7 @@ fn bar(ui: &Ui, jobs: Signal<Vec<DownloadJob>>) -> El {
         .style(StylePatch::new().background(colors.panel))
         .layout(|l| l.width = Length::Percent(1.0))
         .child(
-            w::progress(ui, "Download", fraction)
+            w::progress(ui, tx("lightbox-download"), fraction)
                 .style(StylePatch::new().foreground(colors.accent))
                 .layout(|l| {
                     l.width = Length::Percent(1.0);

@@ -20,7 +20,28 @@ pub(crate) use state::{Grove, HomeTab, StudioHandoff};
 
 use std::cell::RefCell;
 
+use remedy_ui::i18n::Arg;
 use remedy_ui::{App, El, Ui};
+
+/// A message lookup, so pure line-builders stay free of a window and tests can
+/// pass `|id, args| crate::fmt_in("en-US", id, None, args)`.
+type Say<'a> = &'a dyn Fn(&str, &[(&str, Arg)]) -> String;
+
+/// A Grove message in the window's locale; tracked, so closures re-run on a switch.
+fn tr(ui: &Ui, id: &str) -> String {
+    crate::messages().text(ui, id)
+}
+
+/// [`tr`] with arguments.
+fn say(ui: &Ui, id: &str, args: &[(&str, Arg)]) -> String {
+    crate::fmt_ui(ui, id, args)
+}
+
+/// [`say`] as an owned closure, for the line-builders that take a [`Say`].
+fn sayer(ui: &Ui) -> impl Fn(&str, &[(&str, Arg)]) -> String + Clone + 'static {
+    let ui = ui.clone();
+    move |id, args| crate::fmt_ui(&ui, id, args)
+}
 
 thread_local! {
     static LIVE: RefCell<Option<Grove>> = const { RefCell::new(None) };

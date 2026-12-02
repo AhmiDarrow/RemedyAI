@@ -144,7 +144,6 @@ pub(crate) struct DayBar {
 
 /// Date ranges the Tauri range menu offers, in menu order. Default is 7 days.
 pub(crate) const RANGE_DAYS: [u32; 4] = [1, 7, 30, 90];
-pub(crate) const RANGE_LABELS: [&str; 4] = ["1 day", "7 days", "30 days", "90 days"];
 
 pub(crate) fn range_days(index: usize) -> u32 {
     RANGE_DAYS.get(index).copied().unwrap_or(7)
@@ -550,10 +549,6 @@ pub(crate) fn fill_label(fill: Option<f64>) -> String {
 
 pub(crate) fn percent_fixed(rate: f64, digits: usize) -> String {
     format!("{}%", format_fixed(rate * 100.0, digits))
-}
-
-pub(crate) fn provider_label(provider: &str) -> String {
-    if provider.is_empty() { "unknown".into() } else { provider.to_string() }
 }
 
 pub(crate) fn continuity_fill(c: &Continuity) -> Option<f64> {

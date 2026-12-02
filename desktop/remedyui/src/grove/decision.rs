@@ -17,6 +17,7 @@ use remedy_ui::{El, Ui, show};
 use super::api::Approval;
 use super::logic::{self, CommandExplain};
 use super::state::Grove;
+use super::{say, sayer, tr};
 
 pub(super) fn layer(ui: &Ui, grove: Grove) -> El {
     let card = card(ui, grove);
@@ -57,15 +58,12 @@ fn card(ui: &Ui, grove: Grove) -> El {
             let grove = grove.clone();
             move || {
                 let g = grove.clone();
+                let u = ui.clone();
                 w::button(
                     &ui,
                     move || {
                         let n = g.ordered_decisions().len();
-                        if n == 1 {
-                            "1 decision waiting".into()
-                        } else {
-                            format!("{n} decisions waiting")
-                        }
+                        say(&u, "grove-decision-waiting", &[("count", n.into())])
                     },
                     {
                         let g = grove.clone();
@@ -74,7 +72,7 @@ fn card(ui: &Ui, grove: Grove) -> El {
                 )
                 .semantics(
                     Semantics::new(Role::Button)
-                        .label("Show the decision waiting for you")
+                        .label(tr(&ui, "grove-decision-show"))
                         .action(Action::Click),
                 )
             }
@@ -141,37 +139,40 @@ fn open_card(ui: &Ui, grove: Grove) -> El {
     let g_key = grove.clone();
     let body = body.on_key(move |e| on_decision_key(e, &g_key)).semantics({
         let g = grove.clone();
+        let u = ui.clone();
         move || {
             let headline = g
                 .current_decision()
-                .map(|d| headline_of(&d))
+                .map(|d| headline_of(&u, &d))
                 .unwrap_or_default();
             Semantics::new(Role::Dialog).label(headline).modal(false)
         }
     });
 
     let g = grove.clone();
+    let u = ui.clone();
     let kicker = w::text(&ui, "").text(move || {
         let Some(d) = g.current_decision() else {
             return String::new();
         };
         if d.sensitive {
-            "Your call — money, password or send".into()
+            tr(&u, "grove-decision-kicker-sensitive")
         } else {
-            "Remedy is asking".into()
+            tr(&u, "grove-decision-kicker")
         }
     });
     let g = grove.clone();
+    let u = ui.clone();
     let count = w::text(&ui, "").variant("muted").text(move || {
         let n = g.ordered_decisions().len();
         if n > 1 {
-            format!("1 of {n}")
+            say(&u, "grove-decision-count", &[("count", n.into())])
         } else {
             String::new()
         }
     });
     let g = grove.clone();
-    let later = w::button(&ui, "Later", move || g.tuck(true));
+    let later = w::button(&ui, tr(&ui, "grove-decision-later"), move || g.tuck(true));
     let top = w::row(&ui)
         .align(Align::Center)
         .justify(Justify::SpaceBetween)
@@ -181,12 +182,13 @@ fn open_card(ui: &Ui, grove: Grove) -> El {
         .child(later);
 
     let g = grove.clone();
+    let u = ui.clone();
     let headline = w::heading(&ui, 3, move || {
         g.current_decision()
             .map(|d| {
-                let h = headline_of(&d);
+                let h = headline_of(&u, &d);
                 if h.is_empty() {
-                    "Remedy needs your OK to continue.".into()
+                    tr(&u, "grove-decision-fallback")
                 } else {
                     h
                 }
@@ -194,16 +196,17 @@ fn open_card(ui: &Ui, grove: Grove) -> El {
             .unwrap_or_default()
     });
     let g = grove.clone();
+    let u = ui.clone();
     let sub = w::text(&ui, "").text(move || {
         let Some(d) = g.current_decision() else {
             return String::new();
         };
         if d.sensitive {
-            "Nothing happens until you say yes. This step always asks, in every mode.".into()
+            tr(&u, "grove-decision-sub-sensitive")
         } else if d.blocking {
-            "Remedy is paused here until you decide.".into()
+            tr(&u, "grove-decision-sub-blocking")
         } else {
-            "Remedy will pick this up once you decide.".into()
+            tr(&u, "grove-decision-sub")
         }
     });
     let explain = explain_block(&ui, grove.clone());
@@ -211,8 +214,8 @@ fn open_card(ui: &Ui, grove: Grove) -> El {
     body.child(top).child(headline).child(sub).child(explain).child(actions)
 }
 
-fn headline_of(d: &Approval) -> String {
-    logic::approval_headline(&d.summary, &d.reason, &d.origin, &d.channel)
+fn headline_of(ui: &Ui, d: &Approval) -> String {
+    logic::approval_headline(&sayer(ui), &d.summary, &d.reason, &d.origin, &d.channel)
 }
 
 fn explain_block(ui: &Ui, grove: Grove) -> El {
@@ -230,17 +233,20 @@ fn explain_block(ui: &Ui, grove: Grove) -> El {
                 let Some(d) = g.current_decision() else {
                     return ui.el("grove-explain-empty");
                 };
-                let head = headline_of(&d);
+                let head = headline_of(&ui, &d);
                 let mut col = w::column(&ui).gap(ui.theme().spacing.unit);
                 if !logic::is_generic_reason(&d.reason) && d.reason != head {
                     col = col.child(w::text(&ui, d.reason.clone()));
                 }
-                col = col.child(w::text(&ui, "Exactly what Remedy would do:").variant("muted"));
+                col = col.child(w::text(&ui, tr(&ui, "grove-decision-exact")).variant("muted"));
                 match logic::explain_command(&d.command) {
                     CommandExplain::Raw(s) => col = col.child(w::text(&ui, s).variant("code")),
                     CommandExplain::Fields(rows) => {
                         for row in rows {
-                            col = col.child(w::text(&ui, format!("{}: {}", row.label, row.value)));
+                            col = col.child(w::text(
+                                &ui,
+                                say(&ui, "grove-decision-field", &[("label", row.label.into()), ("value", row.value.into())]),
+                            ));
                         }
                     }
                 }
@@ -260,15 +266,16 @@ fn explain_block(ui: &Ui, grove: Grove) -> El {
 fn actions(ui: &Ui, grove: Grove) -> El {
     let unit = ui.theme().spacing.unit;
     let g = grove.clone();
+    let u = ui.clone();
     let yes = w::button(
         ui,
         move || {
             if g.decision_busy.get() {
-                "Working…".to_string()
+                tr(&u, "life-task-working")
             } else if g.current_decision().is_some_and(|d| d.sensitive) {
-                "Yes, go ahead".to_string()
+                tr(&u, "grove-decision-go-ahead")
             } else {
-                "Yes".to_string()
+                tr(&u, "life-task-yes")
             }
         },
         {
@@ -282,13 +289,14 @@ fn actions(ui: &Ui, grove: Grove) -> El {
         move || g.decision_busy.get()
     });
     let g = grove.clone();
+    let u = ui.clone();
     let no = w::button(
         ui,
         move || {
             if g.current_decision().is_some_and(|d| d.sensitive) {
-                "Not now".to_string()
+                tr(&u, "grove-decision-not-now")
             } else {
-                "No".to_string()
+                tr(&u, "life-task-no")
             }
         },
         {
@@ -301,13 +309,14 @@ fn actions(ui: &Ui, grove: Grove) -> El {
         move || g.decision_busy.get()
     });
     let g = grove.clone();
+    let u = ui.clone();
     let explain = w::button(
         ui,
         move || {
             let open = g
                 .current_decision()
                 .is_some_and(|d| g.explain_id.get().as_deref() == Some(d.id.as_str()));
-            if open { "Hide details".to_string() } else { "Explain".to_string() }
+            tr(&u, if open { "grove-decision-hide" } else { "life-task-explain" })
         },
         {
             let g = grove.clone();
@@ -323,7 +332,7 @@ fn actions(ui: &Ui, grove: Grove) -> El {
             let g = grove.clone();
             move || {
                 let g = g.clone();
-                w::button(&ui, "Allow for this chat", {
+                w::button(&ui, tr(&ui, "grove-decision-allow"), {
                     let g = g.clone();
                     move || g.decide(true, "session")
                 })

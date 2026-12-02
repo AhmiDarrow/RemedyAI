@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::depth::api;
+use crate::messages;
 use crate::depth::logic::{
     chat_markdown_url, classify_diff_line, is_diff_language, looks_like_unified_diff,
     remote_image_host, sanitize_assistant_text, DiffLineKind,
@@ -439,8 +440,11 @@ fn chart_block(ui: &Ui, chart: &Chart) -> El {
                 remedy_ui::viz::SparklineOptions::default().fill(true).dot(true).height(unit * 14.0),
             );
             let span = match (chart.labels.first(), chart.labels.last()) {
-                (Some(a), Some(b)) if chart.labels.len() > 1 => format!("{a} – {b} · low {} · high {}", fmt(lo), fmt(hi)),
-                _ => format!("low {} · high {}", fmt(lo), fmt(hi)),
+                (Some(a), Some(b)) if chart.labels.len() > 1 => crate::tr(
+                    "depth-chart-range",
+                    &[("first", a.as_str().into()), ("last", b.as_str().into()), ("low", fmt(lo).into()), ("high", fmt(hi).into())],
+                ),
+                _ => crate::tr("depth-chart-low-high", &[("low", fmt(lo).into()), ("high", fmt(hi).into())]),
             };
             col = col.child(line).child(w::text(ui, span).variant("muted"));
         }
@@ -501,7 +505,7 @@ fn code_block(ui: &Ui, lang: &str, text: &str) -> El {
                 }),
         );
     let u = ui.clone();
-    let copy_btn = w::icon_button(ui, w::Icon::Copy, "Copy", move || {
+    let copy_btn = w::icon_button(ui, w::Icon::Copy, || crate::tr("depth-copy", &[]), move || {
         u.copy_text(copy.clone());
     })
     .style(StylePatch::new().foreground(colors.muted));
@@ -619,9 +623,9 @@ fn image_block(ui: &Ui, alt: &str, url: &str, on_image: impl Fn(String, Image) +
         .fallback({
             let u = ui.clone();
             let label = if alt.is_empty() {
-                "Load image".to_string()
+                messages().text(ui, "depth-image-load")
             } else {
-                format!("Load image · {alt}")
+                crate::fmt_ui(ui, "depth-image-load-alt", &[("alt", alt.as_str().into())])
             };
             move || {
                 let shown = shown.clone();
@@ -635,7 +639,7 @@ fn image_block(ui: &Ui, alt: &str, url: &str, on_image: impl Fn(String, Image) +
 }
 
 fn loaded_image(ui: &Ui, src: &str, alt: &str, on_image: impl Fn(String, Image) + Clone + 'static) -> El {
-    let alt = if alt.is_empty() { "Image".to_string() } else { alt.to_string() };
+    let alt = if alt.is_empty() { messages().text(ui, "depth-image-alt") } else { alt.to_string() };
     let src_owned = src.to_string();
     if let Some(image) = decode_local(src) {
         return editable_image(ui, image, alt, src_owned, on_image);
@@ -650,13 +654,16 @@ fn loaded_image(ui: &Ui, src: &str, alt: &str, on_image: impl Fn(String, Image) 
             api::fetch_bytes(&url, move |out| {
                 let decoded = out.and_then(|bytes| {
                     if bytes.len() > api::IMAGE_CAP {
-                        return Err("That image is too large to show.".into());
+                        return Err("depth-image-too-large".into());
                     }
-                    decode_bytes(&bytes).ok_or_else(|| "Could not read that image.".into())
+                    decode_bytes(&bytes).ok_or_else(|| "depth-image-unreadable".into())
                 });
                 let _ = wake.post(move || match decoded {
                     Ok(image) => drop(slot_set.try_set(Some(image))),
-                    Err(e) => drop(err_set.try_set(e)),
+                    Err(e) => {
+                        let e = if e.starts_with("depth-image-") { crate::tr(&e, &[]) } else { e };
+                        let _ = err_set.try_set(e);
+                    }
                 });
             });
         }
@@ -691,7 +698,7 @@ fn loaded_image(ui: &Ui, src: &str, alt: &str, on_image: impl Fn(String, Image) 
 
 fn editable_image(ui: &Ui, image: Image, alt: String, src: String, open: impl Fn(String, Image) + 'static) -> El {
     use remedy_ui::a11y::{Action, Role, Semantics};
-    let label = format!("Edit {alt}");
+    let label = crate::fmt_ui(ui, "depth-image-edit", &[("alt", alt.as_str().into())]);
     let displayed = image.clone();
     w::image(ui, displayed, alt)
         .layout(|l| {

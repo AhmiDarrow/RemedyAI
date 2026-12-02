@@ -613,11 +613,11 @@ fn library(ui: &Ui, studio: Studio) -> El {
             if total == 0 {
                 String::new()
             } else {
-                format!("{shown} of {total}")
+                crate::tr("depth-library-shown", &[("shown", shown.into()), ("total", total.into())])
             }
         }
     });
-    let more = w::button(ui, "Show more", {
+    let more = w::button(ui, || crate::tr("depth-show-more", &[]), {
         let st = studio.clone();
         move || more_library(&st)
     })
@@ -665,7 +665,7 @@ fn skill_button(ui: &Ui, studio: Studio, row: SkillRow) -> El {
         .style(StylePatch::new().border(line).border_width(1.0))
         .padding(Insets::all(unit * 2.0))
         .child(
-            w::text(ui, tag)
+            w::text(ui, move || logic::skill_tag_label(tag))
                 .style(StylePatch::new().foreground(tag_color).border(line).border_width(1.0))
                 .padding(Insets::symmetric(unit, unit * 1.5)),
         )

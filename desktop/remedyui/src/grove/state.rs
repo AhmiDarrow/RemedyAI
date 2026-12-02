@@ -11,6 +11,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use remedy_ui::playback::{MediaSource, Microphone, MicrophoneOptions, MicrophoneState, Player, PlayerOptions};
+use remedy_ui::i18n::Arg;
 use remedy_ui::reactive::{waker, Signal};
 use serde_json::{json, Value};
 
@@ -234,6 +235,9 @@ pub(crate) struct Grove {
     pub busy_ui: Signal<bool>,
     pub draft_empty: Signal<bool>,
     pub local_only: bool,
+    /// Window locale, so notes raised off the UI thread are worded in it.
+    /// The frame refreshes it from the window.
+    pub(crate) locale: Signal<String>,
     persist: bool,
     samples: Arc<Mutex<Vec<f32>>>,
     client: Signal<Option<Client>>,
@@ -266,6 +270,11 @@ fn put_mic(mic: Microphone) {
 }
 
 impl Grove {
+    /// A Grove message in the window's locale, for notes made off a widget.
+    pub(crate) fn say(&self, id: &str, args: &[(&str, Arg)]) -> String {
+        crate::fmt_in(&self.locale.get(), id, None, args)
+    }
+
     pub(crate) fn new(studio: Studio, persist: bool) -> Self {
         let prefs = if persist { store::load() } else { Prefs::default() };
         let surface = if prefs.surface == "studio" {
@@ -344,6 +353,7 @@ impl Grove {
             busy_ui: Signal::new(false),
             draft_empty: Signal::new(true),
             local_only: false,
+            locale: Signal::new("en-US".into()),
             persist,
             samples: Arc::new(Mutex::new(Vec::new())),
             client: Signal::new(None),
@@ -783,7 +793,7 @@ impl Grove {
         self.follow_chat.update(|nonce| *nonce = nonce.wrapping_add(1));
         if self.local_only {
             self.push_message("user", &trimmed, Vec::new());
-            self.push_message("assistant", "Got it — I'll take that from here.", Vec::new());
+            self.push_message("assistant", &self.say("grove-reply-local", &[]), Vec::new());
             self.attachments.set(Vec::new());
             self.release_busy();
             return true;
@@ -807,18 +817,18 @@ impl Grove {
     /// Returns whether the talk field may be cleared.
     fn run_command(&self, command: String) -> bool {
         if self.streaming.get() && !logic::command_runs_mid_reply(&command) {
-            self.attach_error.set("That command waits until this reply finishes. /stop stops it.".into());
+            self.attach_error.set(self.say("grove-cmd-waits", &[]));
             self.release_busy();
             return false;
         }
         self.push_message("user", &command, Vec::new());
         if self.local_only {
-            self.push_message("assistant", "Commands run once Remedy is connected.", Vec::new());
+            self.push_message("assistant", &self.say("grove-cmd-offline", &[]), Vec::new());
             self.release_busy();
             return true;
         }
         if self.client.get().is_none() {
-            self.push_message("assistant", "Commands run once Remedy is connected.", Vec::new());
+            self.push_message("assistant", &self.say("grove-cmd-offline", &[]), Vec::new());
             self.release_busy();
             return true;
         }
@@ -859,10 +869,10 @@ impl Grove {
                             }
                             _ => {}
                         }
-                        let answer = if text.is_empty() { "Done.".to_string() } else { text };
+                        let answer = if text.is_empty() { g.say("grove-cmd-done", &[]) } else { text };
                         g.push_message("assistant", &answer, Vec::new());
                     }
-                    Err(e) => g.push_message("assistant", &format!("That command did not run: {e}"), Vec::new()),
+                    Err(e) => g.push_message("assistant", &g.say("grove-cmd-failed", &[("error", e.into())]), Vec::new()),
                 }
             },
         );
@@ -930,7 +940,7 @@ impl Grove {
                 crate::runtime::abort_session(&client, &sid, move |out| {
                     if let (Err(e), Some(wake)) = (out, wake) {
                         let _ = wake.post(move || {
-                            g.note.set(format!("Stop did not reach the runtime ({e}). She may still be working: press Stop again."));
+                            g.note.set(g.say("grove-stop-failed", &[("error", e.into())]));
                         });
                     }
                 });
@@ -971,9 +981,7 @@ impl Grove {
                     g.open_goal(&goal.id);
                     g.refresh_board();
                 }
-                Err(_) => g
-                    .plant_error
-                    .set("I couldn't plant that goal just now — try again in a moment.".into()),
+                Err(_) => g.plant_error.set(g.say("grove-plant-failed", &[])),
             },
         );
         true
@@ -1054,9 +1062,9 @@ impl Grove {
                     Ok(hint) => {
                         let text = if hint.is_empty() {
                             if approve {
-                                "Okay — going ahead.".into()
+                                g.say("grove-decision-yes", &[])
                             } else {
-                                "Okay — I won’t.".into()
+                                g.say("grove-decision-no", &[])
                             }
                         } else {
                             hint
@@ -1067,7 +1075,7 @@ impl Grove {
                     }
                     Err(e) => g.set_flash(
                         if e.is_empty() {
-                            "That didn’t go through — try again.".into()
+                            g.say("grove-err-retry", &[])
                         } else {
                             e
                         },
@@ -1132,7 +1140,7 @@ impl Grove {
                 mic.stop();
             }
             self.mic_on.set(false);
-            if self.note.get() == "Hearing…" {
+            if self.note.get() == self.say("grove-hearing", &[]) {
                 self.note.set(String::new());
             }
             let samples = self
@@ -1158,7 +1166,7 @@ impl Grove {
             let msg = mic
                 .error()
                 .map(|e| e.to_string())
-                .unwrap_or_else(|| "The microphone did not open.".into());
+                .unwrap_or_else(|| self.say("grove-mic-failed", &[]));
             self.mic_error.set(msg);
             return;
         }
@@ -1169,29 +1177,29 @@ impl Grove {
     fn transcribe(&self, samples: Vec<f32>) {
         self.mic_on.set(false);
         if samples.is_empty() {
-            if self.note.get() == "Hearing…" {
+            if self.note.get() == self.say("grove-hearing", &[]) {
                 self.note.set(String::new());
             }
-            self.mic_error.set("No speech captured.".into());
+            self.mic_error.set(self.say("grove-mic-silent", &[]));
             return;
         }
         if self.local_only {
-            if self.note.get() == "Hearing…" {
+            if self.note.get() == self.say("grove-hearing", &[]) {
                 self.note.set(String::new());
             }
-            self.mic_error.set("Voice needs the local mind.".into());
+            self.mic_error.set(self.say("grove-mic-needs-mind", &[]));
             return;
         }
-        self.note.set("Hearing…".into());
+        self.note.set(self.say("grove-hearing", &[]));
         let wav = api::wav_bytes(&samples, 48_000);
         self.spawn(
             move |c| api::transcribe(c, wav),
             |g, out| match out {
                 Ok(heard) if heard.trim().is_empty() => {
-                    if g.note.get() == "Hearing…" {
+                    if g.note.get() == g.say("grove-hearing", &[]) {
                         g.note.set(String::new());
                     }
-                    g.mic_error.set("Nothing to transcribe.".into());
+                    g.mic_error.set(g.say("grove-mic-nothing", &[]));
                 }
                 Ok(heard) => {
                     g.note.set(String::new());
@@ -1207,7 +1215,7 @@ impl Grove {
                     g.prefill.set(Some(next));
                 }
                 Err(e) => {
-                    if g.note.get() == "Hearing…" {
+                    if g.note.get() == g.say("grove-hearing", &[]) {
                         g.note.set(String::new());
                     }
                     g.mic_error.set(e);
@@ -1218,7 +1226,7 @@ impl Grove {
 
     pub(crate) fn pick_files(&self, app: &remedy_ui::App) {
         let mut dialog = remedy_ui::host::FileDialog::default();
-        dialog.title = "Attach a file, receipt, or image".into();
+        dialog.title = self.say("grove-attach-title", &[]);
         dialog.multiple = true;
         let g = self.clone();
         app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| g.upload_paths(paths));
@@ -1272,7 +1280,7 @@ impl Grove {
                             g.note.set(note);
                         }
                     }
-                    Err(_) => g.note.set("That did not go through — try again.".into()),
+                    Err(_) => g.note.set(g.say("grove-err-try-again", &[])),
                 }
                 g.refresh_head();
             },
@@ -1283,7 +1291,7 @@ impl Grove {
         let id = id.to_string();
         self.spawn(move |c| api::stop_child(&c, &id), |g, out| {
             if out.is_ok() {
-                g.note.set("Stopped.".into());
+                g.note.set(g.say("grove-stopped", &[]));
             }
             g.refresh_head();
         });
@@ -1298,15 +1306,16 @@ impl Grove {
         self.spawn(
             move |c| api::set_heartbeat(&c, &json!({ "enabled": on })),
             move |g, out| {
-                g.note.set(
+                g.note.set(g.say(
                     if out.is_err() {
-                        "That did not go through — try again.".into()
+                        "grove-err-try-again"
                     } else if on {
-                        "Remedy will keep watch.".into()
+                        "grove-watch-on"
                     } else {
-                        "Remedy stopped keeping watch.".into()
+                        "grove-watch-off"
                     },
-                );
+                    &[],
+                ));
                 g.refresh_head();
             },
         );
@@ -1318,13 +1327,13 @@ impl Grove {
         self.spawn(move |c| api::set_vigil(&c, on), move |g, out| match out {
             Ok(()) => {
                 g.vigil_on.set(on);
-                g.note.set(if on { "Her nights are hers now.".into() } else { "Nights are off.".into() });
+                g.note.set(g.say(if on { "grove-nights-on" } else { "grove-nights-off" }, &[]));
             }
             Err(_) => {
                 // Put the switch back where the runtime still has it. The
                 // settings panel may be closed by now.
                 let _ = shown.try_set(!on);
-                g.note.set("That did not go through — try again.".into());
+                g.note.set(g.say("grove-err-try-again", &[]));
             }
         });
     }
@@ -1344,10 +1353,10 @@ impl Grove {
             |g, out| {
                 // A failed save leaves the settings open with what was entered.
                 if out.is_ok() {
-                    g.note.set("Saved.".into());
+                    g.note.set(g.say("grove-saved", &[]));
                     g.settings_open.set(false);
                 } else {
-                    g.note.set("That did not go through — try again.".into());
+                    g.note.set(g.say("grove-err-try-again", &[]));
                 }
                 g.refresh_head();
             },
@@ -1359,13 +1368,16 @@ impl Grove {
         self.spawn(
             move |c| api::set_owner_channel(&c, channel.as_ref()),
             move |g, out| {
-                g.note.set(if out.is_err() {
-                    "That did not go through — try again.".into()
-                } else if noted.is_some() {
-                    "Updates will reach you there too.".into()
-                } else {
-                    "Updates stay in Grove.".into()
-                });
+                g.note.set(g.say(
+                    if out.is_err() {
+                        "grove-err-try-again"
+                    } else if noted.is_some() {
+                        "grove-channel-set"
+                    } else {
+                        "grove-channel-grove"
+                    },
+                    &[],
+                ));
                 g.refresh_head();
             },
         );
@@ -1390,7 +1402,7 @@ impl Grove {
             move |c| api::run_routine(&c, &id),
             move |g, out| {
                 if out.is_ok() {
-                    g.note.set(format!("{title} — on it."));
+                    g.note.set(g.say("grove-routine-on-it", &[("title", title.as_str().into())]));
                 }
                 g.refresh_head();
             },
@@ -1418,12 +1430,12 @@ impl Grove {
                 match out {
                     Ok(()) => {
                         g.routine_open.set(false);
-                        g.note.set("Routine saved.".into());
+                        g.note.set(g.say("grove-routine-saved", &[]));
                         // The dialog may already be gone (Cancel, Escape).
                         let _ = saved.try_set(true);
                     }
                     Err(why) => {
-                        let text = if why.trim().is_empty() { "Could not save that routine.".to_string() } else { why };
+                        let text = if why.trim().is_empty() { g.say("grove-routine-save-failed", &[]) } else { why };
                         let _ = err.try_set(text);
                     }
                 }
@@ -1468,8 +1480,7 @@ impl Grove {
     pub(crate) fn go(&self, raw: &str) {
         let url = logic::resolve_address(raw);
         if url.is_empty() {
-            self.stage_status
-                .set("That address cannot be opened.".into());
+            self.stage_status.set(self.say("grove-stage-bad-address", &[]));
             return;
         }
         self.stage_url.set(url.clone());
@@ -1477,9 +1488,7 @@ impl Grove {
         if let Some(model) = crate::browser::live() {
             model.navigate_here(&url);
         }
-        self.stage_status.set(
-            "Asked the stage to open this address. The browser host owns the page.".into(),
-        );
+        self.stage_status.set(self.say("grove-stage-asked", &[]));
         self.save();
         let sid = self.session_id.get();
         self.spawn(
@@ -1496,14 +1505,14 @@ impl Grove {
         let mut list = self.bookmarks.get();
         let starred = if let Some(i) = list.iter().position(|b| b.url == url) {
             list.remove(i);
-            self.stage_status.set("Bookmark removed".into());
+            self.stage_status.set(self.say("grove-stage-unbookmarked", &[]));
             false
         } else {
             list.push(Bookmark {
                 title: url.clone(),
                 url: url.clone(),
             });
-            self.stage_status.set("Bookmarked".into());
+            self.stage_status.set(self.say("grove-stage-bookmarked", &[]));
             true
         };
         self.bookmarks.set(list);
@@ -1782,8 +1791,7 @@ impl Grove {
 
     fn launch(&self, job: SendJob) {
         let Some(client) = self.client.get() else {
-            self.attach_error
-                .set("The mind is not connected, so nothing was sent. Your message is back in the box.".into());
+            self.attach_error.set(self.say("mind-offline-unsent", &[]));
             self.streaming.set(false);
             self.give_back(&job.text, job.attachments.clone());
             self.release_busy();
@@ -1824,7 +1832,7 @@ impl Grove {
                         let _ = wake.post(move || {
                             grove.remember_session(home, sid);
                             if grove.streaming.get() {
-                                grove.set_flash("Message received. I’ll work it in as I go.".into(), false);
+                                grove.set_flash(grove.say("grove-steer-received", &[]), false);
                             }
                             grove.release_busy();
                         });
@@ -1837,7 +1845,7 @@ impl Grove {
                         let _ = wake.post(move || {
                             if grove.streaming.get() {
                                 grove.queued_steer.set(Some(next));
-                                grove.set_flash("I’ll take your message next.".into(), false);
+                                grove.set_flash(grove.say("grove-steer-next", &[]), false);
                             } else {
                                 grove.streaming.set(true);
                                 grove.launch(next);
@@ -1915,7 +1923,7 @@ impl Grove {
             }
             "tool_call" => {
                 if let Some(call) = tool_from_frame(data) {
-                    if let Some(line) = logic::describe_tool_call(&call) {
+                    if let Some(line) = logic::describe_tool_call(&|id, a| self.say(id, a), &call) {
                         self.process.update(|rows| {
                             if rows.last().map(String::as_str) != Some(line.as_str()) {
                                 rows.push(line);
@@ -1975,7 +1983,7 @@ impl Grove {
                         );
                         crate::depth::put_player(player);
                     }),
-                    Err(error) => grove.set_flash(format!("Could not speak the reply. {error}"), true),
+                    Err(error) => grove.set_flash(grove.say("grove-speak-failed", &[("error", error.to_string().into())]), true),
                 }
             });
         }
@@ -2037,14 +2045,14 @@ impl Grove {
     /// on the refresh), then show the board as the runtime has it.
     fn after_board<T>(&self, out: Result<T, String>) {
         if let Err(e) = out {
-            self.note.set(format!("That did not go through ({e}). Try again."));
+            self.note.set(self.say("grove-err-retry-detail", &[("error", e.into())]));
         }
         self.refresh_board();
     }
 
     fn after_action<T>(&self, out: Result<T, String>) {
         if out.is_err() {
-            self.note.set("That did not go through — try again.".into());
+            self.note.set(self.say("grove-err-try-again", &[]));
         }
         self.refresh_head();
     }
@@ -2059,7 +2067,7 @@ impl Grove {
         }
         let Some(client) = self.client.get() else {
             // A click must never do nothing silently.
-            self.note.set("Remedy is not connected right now. Try again in a moment.".into());
+            self.note.set(self.say("grove-offline", &[]));
             return;
         };
         let Ok(waker) = waker() else {
@@ -2239,7 +2247,7 @@ impl Grove {
             self.stage_draft.set_if_changed(url.into());
         }
         self.stage_status
-            .set_if_changed(format!("Browser activity: {action}"));
+            .set_if_changed(self.say("grove-stage-activity", &[("action", action.into())]));
         true
     }
 }

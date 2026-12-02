@@ -13,6 +13,7 @@ use super::chrome;
 use super::model::{self, MIND_SUBTITLE, MIND_TITLE};
 use crate::logo;
 use crate::runtime::Client;
+use crate::settings::bits::{tx, txf};
 
 #[derive(Clone)]
 pub struct Mind {
@@ -164,7 +165,7 @@ impl Mind {
                         })
                         .and_then(|n| n.as_f64())
                         .filter(|n| *n > 0.0)
-                        .map(|n| format!("{:.1} GB", n / 1_073_741_824.0))
+                        .map(|n| txf("setup-gb", &[("v0", format!("{:.1}", n / 1_073_741_824.0).into())]))
                         .unwrap_or_default();
                     let size2 = size.clone();
                     let asked2 = asked.clone();
@@ -213,6 +214,7 @@ impl Mind {
 }
 
 pub fn mind_view(ui: &Ui, mind: Mind) -> El {
+    crate::settings::bits::bind_ui(ui);
     let unit = ui.theme().spacing.unit;
     let phase = mind.phase.clone();
     let label = Signal::new(model::mind_status_line(&phase.get(), &mind.bytes.get(), mind.percent.get()));
@@ -225,9 +227,9 @@ pub fn mind_view(ui: &Ui, mind: Mind) -> El {
         .align(remedy_ui::layout::Align::Center)
         .layout(|l| l.width = Length::Percent(1.0))
         .child(logo::wordmark(ui, 40.0))
-        .child(chrome::heading(ui, MIND_TITLE))
-        .child(chrome::sub(ui, MIND_SUBTITLE));
-    let bar = w::progress(ui, "Mind download progress", mind.percent.clone());
+        .child(chrome::heading(ui, &tx(MIND_TITLE)))
+        .child(chrome::sub(ui, &tx(MIND_SUBTITLE)));
+    let bar = w::progress(ui, tx("setup-mind-download-progress"), mind.percent.clone());
     let status = w::text(ui, "").variant("muted").text(move || label2.get());
     let progress = w::column(ui)
         .gap(unit)
@@ -276,7 +278,7 @@ pub fn mind_view(ui: &Ui, mind: Mind) -> El {
                     let mind = mind.clone();
                     let ui_quiet = ui.clone();
                     move || {
-                        chrome::quiet(&ui_quiet, "Traditional setup", move || mind.traditional.set(true))
+                        chrome::quiet(&ui_quiet, tx("setup-traditional-setup"), move || mind.traditional.set(true))
                     }
                 },
             ),
@@ -299,15 +301,13 @@ fn ask_block(ui: &Ui, mind: Mind) -> El {
             let size = mind.size.clone();
             move || {
                 let size = size.get();
-                let amount = if size.is_empty() { "a large download".to_string() } else { format!("a {size} download") };
-                format!(
-                    "Her mind is a model that runs on this computer. It is {amount} from Hugging Face and GitHub. Nothing is fetched until you say so."
-                )
+                let amount = if size.is_empty() { tx("setup-a-large-download").to_string() } else { txf("setup-a-download", &[("size", size.to_string().into())]) };
+                txf("setup-her-mind-is-a-model-that", &[("amount", amount.to_string().into())])
             }
         }))
         .child(chrome::actions(
             ui,
-            vec![chrome::primary(ui, "Download", {
+            vec![chrome::primary(ui, tx("lightbox-download"), {
                 let mind = mind.clone();
                 move || mind.allow_download()
             })],
@@ -318,19 +318,19 @@ fn error_block(ui: &Ui, mind: Mind) -> El {
     let unit = ui.theme().spacing.unit;
     w::column(ui)
         .gap(unit)
-        .child(w::text(ui, "The mind couldn’t start").variant("strong"))
+        .child(w::text(ui, tx("setup-the-mind-couldn-t-start")).variant("strong"))
         .child(w::text(ui, "").variant("muted").text({
             let err = mind.error.clone();
-            move || format!("{} We’ll open Traditional setup so you can keep going. You can retry the mind anytime.", err.get())
+            move || txf("setup-we-ll-open-traditional-setup-so", &[("v0", err.get().to_string().into())])
         }))
         .child(chrome::actions(
             ui,
             vec![
-                chrome::primary(ui, "Retry", {
+                chrome::primary(ui, tx("setup-retry"), {
                     let mind = mind.clone();
                     move || mind.retry()
                 }),
-                chrome::quiet(ui, "Traditional setup", move || mind.traditional.set(true)),
+                chrome::quiet(ui, tx("setup-traditional-setup"), move || mind.traditional.set(true)),
             ],
         ))
 }

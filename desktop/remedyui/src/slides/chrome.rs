@@ -2,6 +2,7 @@
 //! Rail placement (side, width, icon strip) belongs to the rails port.
 //! This frame is what those rails mount, or a placeholder column until then.
 
+use crate::messages;
 use super::{SlideId, SlideMeta, Workspace, slide_meta};
 use remedy_ui::a11y::{Action, Role, Semantics};
 use remedy_ui::core::{Color, Insets};
@@ -77,7 +78,8 @@ fn header(ui: &Ui, ws: &Workspace, unit: f32, colors: &remedy_ui::style::ColorRo
     let title = w::text(ui, "")
         .text({
             let ws = ws.clone();
-            move || open_meta(&ws).label.to_string()
+            let u = ui.clone();
+            move || messages().text(&u, open_meta(&ws).key)
         })
         .truncate();
     let mut row = w::row(ui)
@@ -108,7 +110,8 @@ fn header(ui: &Ui, ws: &Workspace, unit: f32, colors: &remedy_ui::style::ColorRo
             },
             move || {
                 let ws = ws_pop.clone();
-                glyph(&ui_pop, "↗", move || format!("Pop out {}", open_meta(&ws).label), {
+                let u = ui_pop.clone();
+                glyph(&ui_pop, "↗", move || named(&u, "slides-pop-out", &ws), {
                     let ws = ws_pop.clone();
                     move || {
                         if let Some(id) = ws.open.get() {
@@ -132,7 +135,8 @@ fn header(ui: &Ui, ws: &Workspace, unit: f32, colors: &remedy_ui::style::ColorRo
             },
             move || {
                 let ws = ws_full.clone();
-                glyph(&ui_full, "⛶", move || format!("Fullscreen {}", open_meta(&ws).label), {
+                let u = ui_full.clone();
+                glyph(&ui_full, "⛶", move || named(&u, "slides-fullscreen-named", &ws), {
                     let ws = ws_full.clone();
                     move || {
                         if let Some(id) = ws.open.get() {
@@ -151,7 +155,10 @@ fn header(ui: &Ui, ws: &Workspace, unit: f32, colors: &remedy_ui::style::ColorRo
     row.child(glyph(
         &ui_hide,
         "×",
-        move || format!("Hide {}", open_meta(&ws_hide).label),
+        {
+            let u = ui.clone();
+            move || named(&u, "slides-hide", &ws_hide)
+        },
         move || ws_hide_press.hide(),
     ))
 }
@@ -212,7 +219,8 @@ pub fn popout_layer(ui: &Ui, ws: &Workspace) -> El {
         })
         .semantics({
             let ws = ws.clone();
-            move || Semantics::new(Role::Dialog).label(pop_meta(&ws).label)
+            let u = ui.clone();
+            move || Semantics::new(Role::Dialog).label(messages().text(&u, pop_meta(&ws).key))
         })
         .child(popout_chrome(ui, ws, &colors, line))
         .child(bodies(ui, ws, true).layout(|l| {
@@ -239,28 +247,33 @@ fn popout_chrome(ui: &Ui, ws: &Workspace, colors: &remedy_ui::style::ColorRoles,
     let unit = ui.theme().spacing.unit;
     let title = w::text(ui, "").text({
         let ws = ws.clone();
-        move || pop_meta(&ws).label.to_string()
+        let u = ui.clone();
+        move || messages().text(&u, pop_meta(&ws).key)
     });
     let hint = w::text(ui, "").variant("muted").text({
         let ws = ws.clone();
+        let u = ui.clone();
         move || {
-            if ws.fullscreen.get() {
-                "Esc · exit fullscreen".to_string()
+            let key = if ws.fullscreen.get() {
+                "slides-esc-exit-fullscreen"
             } else {
-                "Esc · close".to_string()
-            }
+                "slides-esc-close"
+            };
+            messages().text(&u, key)
         }
     });
     let full = w::button(
         ui,
         {
             let ws = ws.clone();
+            let u = ui.clone();
             move || {
-                if ws.fullscreen.get() {
-                    "↘ Exit fullscreen".to_string()
+                let key = if ws.fullscreen.get() {
+                    "slides-exit-fullscreen-btn"
                 } else {
-                    "⛶ Fullscreen".to_string()
-                }
+                    "slides-fullscreen-btn"
+                };
+                messages().text(&u, key)
             }
         },
         {
@@ -271,23 +284,32 @@ fn popout_chrome(ui: &Ui, ws: &Workspace, colors: &remedy_ui::style::ColorRoles,
     .variant("quiet");
     let _ = full.clone().semantics({
         let ws = ws.clone();
+        let u = ui.clone();
         move || {
-            let label = if ws.fullscreen.get() {
-                "Exit fullscreen"
+            let key = if ws.fullscreen.get() {
+                "slides-exit-fullscreen"
             } else {
-                "Fullscreen"
+                "slides-fullscreen"
             };
-            Semantics::new(Role::Button).label(label).action(Action::Click)
+            Semantics::new(Role::Button)
+                .label(messages().text(&u, key))
+                .action(Action::Click)
         }
     });
-    let close = w::button(ui, "✕ Close", {
+    let close_ui = ui.clone();
+    let close = w::button(ui, move || messages().text(&close_ui, "slides-popout-close"), {
         let ws = ws.clone();
         move || ws.close_popout()
     })
     .variant("danger_solid");
-    let _ = close
-        .clone()
-        .semantics(Semantics::new(Role::Button).label("Close").action(Action::Click));
+    let _ = close.clone().semantics({
+        let u = ui.clone();
+        move || {
+            Semantics::new(Role::Button)
+                .label(messages().text(&u, "close"))
+                .action(Action::Click)
+        }
+    });
 
     w::row(ui)
         .align(Align::Center)
@@ -332,7 +354,7 @@ fn on_escape(ws: &Workspace, e: &KeyEvent) -> bool {
 
 fn open_meta(ws: &Workspace) -> SlideMeta {
     ws.open.get().map(slide_meta).unwrap_or(SlideMeta {
-        label: "Workspace",
+        key: "slides-workspace",
         short: "·",
         popout: false,
     })
@@ -340,7 +362,7 @@ fn open_meta(ws: &Workspace) -> SlideMeta {
 
 fn pop_meta(ws: &Workspace) -> SlideMeta {
     ws.popout.get().or_else(|| ws.open.get()).map(slide_meta).unwrap_or(SlideMeta {
-        label: "Workspace",
+        key: "slides-workspace",
         short: "·",
         popout: true,
     })
@@ -376,6 +398,12 @@ fn glyph(
         .semantics(move || Semantics::new(Role::Button).label((*read)()).action(Action::Click));
     w::tooltip(&b, move || (*tip)());
     b
+}
+
+/// A message that names the open slide: "Pop out Terminal".
+fn named(ui: &Ui, id: &str, ws: &Workspace) -> String {
+    let name = messages().text(ui, open_meta(ws).key);
+    crate::fmt_ui(ui, id, &[("name", name.into())])
 }
 
 fn pad(y: f32, x: f32) -> Insets {

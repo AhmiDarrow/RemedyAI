@@ -9,6 +9,7 @@ use super::bits;
 use super::form;
 use super::logic;
 use super::state::Settings;
+use crate::settings::bits::{tx, txf, tx_or};
 
 pub fn sections(ui: &Ui, s: Settings) -> El {
     form::stack(ui)
@@ -31,61 +32,61 @@ fn you_agent(ui: &Ui, s: Settings) -> El {
         }
         let lang = if lang.trim().is_empty() { "auto".into() } else { lang };
         super::http::put_settings(s, json!({ "ui_language": lang }), move |out| {
-            s.report(out, "Language saved.");
+            s.report(out, tx("settings-language-saved"));
         });
     });
-    let help = form::hint(ui, "Help articles stay in English.");
+    let help = form::hint(ui, tx("settings-help-articles-stay-in-english"));
     let help = bits::visible_when(help, move || s.mode.get() == "advanced" || logic::searching(&s.search.get()));
     let persona_hint = w::text(ui, move || persona_hint(&s.persona.get()).to_string()).variant("small");
     form::block(ui, s, "you-agent", move |ui, s| {
         let langs = s.ui_languages.get();
         form::stack(ui)
-            .child(bits::picker(ui, "Language", &langs, s.ui_language))
-            .child(form::hint(ui, "Menus follow this language. Auto uses the system language."))
+            .child(bits::picker(ui, tx("settings-language"), &langs, s.ui_language))
+            .child(form::hint(ui, tx("settings-menus-follow-this-language-auto-uses")))
             .child(help.clone())
-            .child(bits::field(ui, "Your name", s.user_name, "Ada"))
-            .child(bits::field(ui, "Partner name", s.agent_name, "Remedy"))
+            .child(bits::field(ui, tx("settings-your-name"), s.user_name, "Ada"))
+            .child(bits::field(ui, tx("settings-partner-name"), s.agent_name, "Remedy"))
             .child(bits::choice(
                 ui,
-                "Partner",
-                &[("female", "Female"), ("male", "Male"), ("neutral", "Neutral")],
+                tx("settings-partner"),
+                &[("female", tx("settings-female")), ("male", tx("settings-male")), ("neutral", tx("settings-neutral"))],
                 s.agent_gender,
             ))
             .child(bits::picker(
                 ui,
-                "Communication style",
+                tx("settings-communication-style"),
                 &[
-                    ("balanced".into(), "Balanced".into()),
-                    ("warm".into(), "Warm".into()),
-                    ("candid".into(), "Candid".into()),
-                    ("efficient".into(), "Efficient".into()),
-                    ("detailed".into(), "Detailed".into()),
-                    ("playful".into(), "Playful".into()),
+                    ("balanced".into(), tx("settings-balanced").into()),
+                    ("warm".into(), tx("settings-warm").into()),
+                    ("candid".into(), tx("settings-candid").into()),
+                    ("efficient".into(), tx("settings-efficient").into()),
+                    ("detailed".into(), tx("settings-detailed").into()),
+                    ("playful".into(), tx("settings-playful").into()),
                 ],
                 s.persona,
             ))
             .child(persona_hint.clone())
             .child(bits::choice(
                 ui,
-                "While she works",
-                &[("steps", "Regular updates"), ("key", "Key moments"), ("end", "Mostly at the end")],
+                tx("settings-while-she-works"),
+                &[("steps", tx("settings-regular-updates")), ("key", tx("settings-key-moments")), ("end", tx("settings-mostly-at-the-end"))],
                 s.work_updates,
             ))
             .child(form::hint(
                 ui,
-                "Regular updates share findings as work progresses. Key moments covers milestones and changes of plan. Mostly at the end keeps the chat quiet unless you ask or Remedy needs your input.",
+                tx("settings-regular-updates-share-findings-as-work"),
             ))
     })
 }
 
-fn persona_hint(id: &str) -> &'static str {
+fn persona_hint(id: &str) -> String {
     match id {
-        "warm" => "An encouraging friend: patient, notices your progress, honest all the same.",
-        "candid" => "Tells it straight: names weak spots, pushes back, gives a real recommendation.",
-        "efficient" => "A sharp peer on a deadline: the answer first, few words, still keeps you posted.",
-        "detailed" => "Walks you through it: context, options, trade-offs and why.",
-        "playful" => "Casual and warm with light humour, and drops it when something matters.",
-        _ => "A trusted colleague: warm, plain and direct, and says what she thinks.",
+        "warm" => tx("settings-an-encouraging-friend-patient-notices-your"),
+        "candid" => tx("settings-tells-it-straight-names-weak-spots"),
+        "efficient" => tx("settings-a-sharp-peer-on-a-deadline"),
+        "detailed" => tx("settings-walks-you-through-it-context-options"),
+        "playful" => tx("settings-casual-and-warm-with-light-humour"),
+        _ => tx("settings-a-trusted-colleague-warm-plain-and"),
     }
 }
 
@@ -109,7 +110,7 @@ fn voice(ui: &Ui, s: Settings) -> El {
                 return;
             }
             crate::depth::note_speak_replies(on);
-            bits::ask(s, "POST", "voice/settings", Some(json!({ "speak_replies": on })), "Voice updated.");
+            bits::ask(s, "POST", "voice/settings", Some(json!({ "speak_replies": on })), tx("settings-voice-updated"));
         });
         Effect::new(move || {
             let on = stt_on.get();
@@ -120,25 +121,25 @@ fn voice(ui: &Ui, s: Settings) -> El {
             if on == server {
                 return;
             }
-            bits::ask(s, "POST", "voice/settings", Some(json!({ "stt_enabled": on })), "Hearing updated.");
+            bits::ask(s, "POST", "voice/settings", Some(json!({ "stt_enabled": on })), tx("settings-hearing-updated"));
         });
         let status = w::text(ui, move || voice_status_line(&s.voice.get())).variant("small");
         let advanced = form::stack(ui)
-            .child(form::toggle(ui, "Voice input", "Turn speech into text on this computer.", stt_on))
-            .child(form::action(ui, "Download hearing", "quiet", move || {
-                bits::ask(s, "POST", "voice/install", Some(json!({ "component": "stt" })), "Hearing download started.");
+            .child(form::toggle(ui, tx("settings-voice-input"), tx("settings-turn-speech-into-text-on-this"), stt_on))
+            .child(form::action(ui, tx("settings-download-hearing"), "quiet", move || {
+                bits::ask(s, "POST", "voice/install", Some(json!({ "component": "stt" })), tx("settings-hearing-download-started"));
             }));
         let advanced = bits::visible_when(advanced, move || s.mode.get() == "advanced" || logic::searching(&s.search.get()));
         form::stack(ui)
             .child(status)
             .child(form::toggle(
                 ui,
-                "Speak replies aloud",
-                "Speech is generated on this computer once Remedy’s voice is ready.",
+                tx("settings-speak-replies-aloud"),
+                tx("settings-speech-is-generated-on-this-computer"),
                 speak,
             ))
-            .child(form::action(ui, "Download Remedy’s voice", "primary", move || {
-                bits::ask(s, "POST", "voice/install", Some(json!({ "component": "all" })), "Voice download started.");
+            .child(form::action(ui, tx("settings-download-remedy-s-voice"), "primary", move || {
+                bits::ask(s, "POST", "voice/install", Some(json!({ "component": "all" })), tx("settings-voice-download-started"));
             }))
             .child(advanced)
     })
@@ -150,16 +151,16 @@ fn voice_bool(v: &serde_json::Value, group: &str, key: &str) -> bool {
 
 fn voice_status_line(v: &serde_json::Value) -> String {
     if v.is_null() {
-        return "Voice status loads when this section is open.".into();
+        return tx("settings-voice-status-loads-when-this-section").into();
     }
     let tts = v.get("tts").and_then(|t| t.get("installed")).and_then(|x| x.as_bool()).unwrap_or(false);
     let stt = v.get("stt").and_then(|t| t.get("installed")).and_then(|x| x.as_bool()).unwrap_or(false);
     if tts {
-        "Remedy’s voice is ready on this computer.".into()
+        tx("settings-remedy-s-voice-is-ready-on").into()
     } else if stt {
-        "Hearing is installed. Remedy’s speaking voice is not on this computer yet.".into()
+        tx("settings-hearing-is-installed-remedy-s-speaking").into()
     } else {
-        "Remedy’s voice is not on this computer yet.".into()
+        tx("settings-remedy-s-voice-is-not-on").into()
     }
 }
 
@@ -169,29 +170,29 @@ fn workspace(ui: &Ui, s: Settings) -> El {
             .align(remedy_ui::layout::Align::Center)
             .gap(form::gap(ui))
             .fill_width()
-            .child(form::bound_line(ui, "Project folder", s.project_path, "C:\\Users\\You\\Projects\\MyApp").grow(1.0))
-            .child(form::action(ui, "Browse", "quiet", move || bits::browse_folder(s)));
+            .child(form::bound_line(ui, tx("project-path"), s.project_path, r"C:\Users\You\Projects\MyApp").grow(1.0))
+            .child(form::action(ui, tx("settings-browse"), "quiet", move || bits::browse_folder(s)));
         form::stack(ui)
-            .child(form::label(ui, "Default project"))
+            .child(form::label(ui, tx("settings-default-project")))
             .child(path)
-            .child(form::hint(ui, "Tools and files use this folder. Click Save to load the project. An empty folder uses the default workspace in Access & permissions."))
-            .child(bits::field(ui, "Browser homepage", s.browser_home, logic::DEFAULT_BROWSER_HOME))
-            .child(form::hint(ui, "In-app Browser home. Blank becomes the Remedy GitHub repo. Use http(s) only."))
+            .child(form::hint(ui, tx("settings-tools-and-files-use-this-folder")))
+            .child(bits::field(ui, tx("settings-browser-homepage"), s.browser_home, logic::DEFAULT_BROWSER_HOME))
+            .child(form::hint(ui, tx("settings-in-app-browser-home-blank-becomes")))
             .child(form::toggle(
                 ui,
-                "Browser Privacy Shield",
-                "Saves the preference on this computer. Filter-list download and blocking are not in this shell.",
+                tx("settings-browser-privacy-shield"),
+                tx("settings-saves-the-preference-on-this-computer"),
                 s.privacy_shield,
             ))
-            .child(form::action(ui, "Update lists", "quiet", move || {
-                s.banner.set("Filter lists are not downloaded by this shell.".into());
+            .child(form::action(ui, tx("settings-update-lists"), "quiet", move || {
+                s.banner.set(tx("settings-filter-lists-are-not-downloaded-by").into());
             }))
     })
 }
 
 fn theme(ui: &Ui, s: Settings) -> El {
     form::block(ui, s, "theme", move |ui, s| {
-        let palettes = form::flow(ui, "Theme palettes", "Choose a color palette.", true, move |ui| {
+        let palettes = form::flow(ui, tx("settings-theme-palettes"), tx("settings-choose-a-color-palette"), true, move |ui| {
             let mut rows = form::stack(ui);
             for item in logic::theme_menu() {
                 let id = item.id;
@@ -231,43 +232,43 @@ fn theme(ui: &Ui, s: Settings) -> El {
             }
             rows
         });
-        let fonts = form::flow(ui, "Fonts and accent", "Choose fonts for reading, headings, and code.", true, move |ui| fonts(ui, s));
+        let fonts = form::flow(ui, tx("settings-fonts-and-accent"), tx("settings-choose-fonts-for-reading-headings-and"), true, move |ui| fonts(ui, s));
         form::stack(ui)
-            .child(form::label(ui, "Color palette"))
-            .child(form::hint(ui, "Forest is the Remedy default. Colorblind palettes keep their own accents."))
+            .child(form::label(ui, tx("settings-color-palette")))
+            .child(form::hint(ui, tx("settings-forest-is-the-remedy-default-colorblind")))
             .child(palettes)
-            .child(bits::choice(ui, "Workspace theme", &[
-                ("workbench", "Workbench"), ("open", "Open canvas"), ("notebook", "Notebook"),
+            .child(bits::choice(ui, tx("settings-workspace-theme"), &[
+                ("workbench", tx("settings-workbench")), ("open", tx("settings-open-canvas")), ("notebook", tx("settings-notebook")),
             ], s.workspace_style))
             .child(form::hint(ui, move || match s.workspace_style.get().as_str() {
-                "open" => "Open canvas uses flush panes, slim dividers, and underlined controls.",
-                "notebook" => "Notebook uses inset pages, rounded panels, and soft menus.",
-                _ => "Workbench uses square controls, framed panes, and stronger dividers.",
+                "open" => tx("settings-open-canvas-uses-flush-panes-slim"),
+                "notebook" => tx("settings-notebook-uses-inset-pages-rounded-panels"),
+                _ => tx("settings-workbench-uses-square-controls-framed-panes"),
             }.to_owned()))
-            .child(bits::choice(ui, "Density", &[("cozy", "Cozy"), ("compact", "Compact")], s.density))
-            .child(form::hint(ui, "Compact fits more messages and session rows in view. Cozy leaves more space around them."))
-            .child(bits::choice(ui, "Message style", &[
-                ("square", "Square cards"), ("rounded", "Rounded bubbles"), ("plain", "Plain text"),
+            .child(bits::choice(ui, tx("settings-density"), &[("cozy", tx("settings-cozy")), ("compact", tx("settings-compact"))], s.density))
+            .child(form::hint(ui, tx("settings-compact-fits-more-messages-and-session")))
+            .child(bits::choice(ui, tx("settings-message-style"), &[
+                ("square", tx("settings-square-cards")), ("rounded", tx("settings-rounded-bubbles")), ("plain", tx("settings-plain-text")),
             ], s.message_style))
-            .child(form::hint(ui, "Square cards use filled panels with an edge. Plain text keeps just the speaker and message."))
-            .child(bits::choice(ui, "Text edges", &[("system", "System"), ("smooth", "Smooth")], s.text_edges))
-            .child(form::hint(ui, "System uses Windows' ClearType when it is on: the crispest text on most screens. Smooth draws one shade per pixel."))
+            .child(form::hint(ui, tx("settings-square-cards-use-filled-panels-with")))
+            .child(bits::choice(ui, tx("settings-text-edges"), &[("system", tx("settings-system")), ("smooth", tx("settings-smooth"))], s.text_edges))
+            .child(form::hint(ui, tx("settings-system-uses-windows-cleartype-when-it")))
             .child(drawing(ui))
             .child(bits::choice(
                 ui,
-                "Text size",
-                &[("sm", "Small"), ("md", "Medium"), ("lg", "Large"), ("xl", "Extra large")],
+                tx("settings-font"),
+                &[("sm", tx("font-sm")), ("md", tx("font-md")), ("lg", tx("font-lg")), ("xl", tx("font-xl"))],
                 s.font_scale,
             ))
-            .child(form::hint(ui, "Ctrl+= and Ctrl+- change text size from anywhere."))
-            .child(form::toggle(ui, "Reduce motion", "Keep movement short and still.", s.reduce_motion))
+            .child(form::hint(ui, tx("settings-ctrl-and-ctrl-change-text-size")))
+            .child(form::toggle(ui, tx("settings-reduce-motion"), tx("settings-keep-movement-short-and-still"), s.reduce_motion))
             .child(form::toggle(
                 ui,
-                "Remedy's presence",
-                "A small geometric mark that shows whether she is idle, listening, thinking, working, done, or in error. Off leaves a quieter shell.",
+                tx("settings-remedy-s-presence"),
+                tx("settings-a-small-geometric-mark-that-shows"),
                 s.show_presence,
             ))
-            .child(form::toggle(ui, "High contrast", "Stronger text and borders, including when the system asks for it.", s.high_contrast))
+            .child(form::toggle(ui, tx("settings-high-contrast"), tx("settings-stronger-text-and-borders-including-when"), s.high_contrast))
             .child(fonts)
             .child(theme_pack_editor(ui))
     })
@@ -286,19 +287,19 @@ fn fonts(ui: &Ui, s: Settings) -> El {
         };
         let pairs = logic::font_choices(role, &installed, &value.get());
         body = body
-            .child(bits::picker(ui, title, &pairs, value))
-            .child(form::hint(ui, (*hint).to_string()));
+            .child(bits::picker(ui, tx_or(title), &pairs, value))
+            .child(form::hint(ui, tx_or(hint)));
     }
-    body.child(bits::field(ui, "Custom accent", s.custom_accent, "#3D8F6E"))
-        .child(form::hint(ui, "Leave blank to use the palette’s accent."))
-        .child(form::action(ui, "Reset fonts", "quiet", move || super::prefs::reset_fonts(s)))
+    body.child(bits::field(ui, tx("settings-custom-accent"), s.custom_accent, "#3D8F6E"))
+        .child(form::hint(ui, tx("settings-leave-blank-to-use-the-palette")))
+        .child(form::action(ui, tx("settings-reset-fonts"), "quiet", move || super::prefs::reset_fonts(s)))
 }
 
 fn theme_pack_editor(ui: &Ui) -> El {
     let Some(custom) = crate::theme_custom::current() else {
         return form::stack(ui);
     };
-    form::flow(ui, "Theme packs", "Import a pack or edit the one saved on this PC.", true, move |ui| {
+    form::flow(ui, tx("settings-theme-packs"), tx("settings-import-a-pack-or-edit-the"), true, move |ui| {
         remedy_ui::customize::theme_editor(ui, &custom)
     })
 }
@@ -316,15 +317,12 @@ fn drawing(ui: &Ui) -> El {
     form::stack(ui)
         .child(bits::choice(
             ui,
-            "Drawing",
-            &[("gpu", "Graphics card"), ("auto", "Automatic"), ("cpu", "Processor")],
+            tx("settings-drawing"),
+            &[("gpu", tx("settings-graphics-card")), ("auto", tx("settings-automatic")), ("cpu", tx("settings-processor"))],
             choice,
         ))
         .child(form::hint(
             ui,
-            format!(
-                "Graphics card is the fastest; it falls back to the processor if it fails. Automatic starts on the processor and moves when the window gets busy. Applies the next time Remedy starts. Drawing now with {}.",
-                crate::prefs::drawing_report()
-            ),
+            txf("settings-graphics-card-is-the-fastest-it", &[("v0", crate::prefs::drawing_report().to_string().into())]),
         ))
 }

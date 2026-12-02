@@ -15,6 +15,7 @@ use remedy_ui::{El, Ui};
 
 use super::logic;
 use super::state::{self, Settings};
+use crate::settings::bits::{tx};
 
 pub fn gap(ui: &Ui) -> f32 {
     ui.theme().spacing.unit
@@ -28,8 +29,8 @@ pub fn hint(ui: &Ui, text: impl IntoProp<String>) -> El {
     w::text(ui, text).variant("small")
 }
 
-pub fn label(ui: &Ui, text: &str) -> El {
-    w::text(ui, text.to_string()).variant("strong")
+pub fn label(ui: &Ui, text: impl AsRef<str>) -> El {
+    w::text(ui, text.as_ref().to_string()).variant("strong")
 }
 
 pub fn notice(ui: &Ui, tone: &str, text: impl IntoProp<String>) -> El {
@@ -55,7 +56,7 @@ pub fn bound_line(
     ui: &Ui,
     name: impl Into<String>,
     value: Signal<String>,
-    placeholder: &str,
+    placeholder: impl Into<String>,
 ) -> El {
     let field = w::text_input(ui, name).placeholder(placeholder);
     let initial = value.get();
@@ -81,8 +82,8 @@ pub fn bound_line(
     el
 }
 
-pub fn secret_line(ui: &Ui, name: &str) -> El {
-    let field = w::secret_input(ui, name).placeholder("Leave blank to keep the saved key");
+pub fn secret_line(ui: &Ui, name: impl AsRef<str>) -> El {
+    let field = w::secret_input(ui, name.as_ref()).placeholder(tx("settings-leave-blank-to-keep-the-saved-2"));
     state::store_api_key(field.clone());
     w::row(ui)
         .align(Align::Center)
@@ -92,7 +93,7 @@ pub fn secret_line(ui: &Ui, name: &str) -> El {
         .child(w::reveal_toggle(ui, &field))
 }
 
-pub fn pick(ui: &Ui, name: &str, pairs: &[(String, String)], value: Signal<String>) -> El {
+pub fn pick(ui: &Ui, name: impl AsRef<str>, pairs: &[(String, String)], value: Signal<String>) -> El {
     let mut ids: Vec<String> = pairs.iter().map(|(id, _)| id.clone()).collect();
     let mut labels: Vec<String> = pairs.iter().map(|(_, label)| label.clone()).collect();
     if ids.is_empty() {
@@ -102,7 +103,7 @@ pub fn pick(ui: &Ui, name: &str, pairs: &[(String, String)], value: Signal<Strin
     let current = value.get();
     let start = ids.iter().position(|id| id == &current).unwrap_or(0);
     let selected = Signal::new(start);
-    let el = w::select(ui, name, labels, selected);
+    let el = w::select(ui, name.as_ref().to_string(), labels, selected);
     let ids_from_index = ids.clone();
     Effect::new(move || {
         let i = selected.get();
@@ -122,10 +123,10 @@ pub fn pick(ui: &Ui, name: &str, pairs: &[(String, String)], value: Signal<Strin
     el
 }
 
-pub fn segments(ui: &Ui, name: &str, pairs: &[(&str, &str)], value: Signal<String>) -> El {
+pub fn segments(ui: &Ui, name: impl AsRef<str>, pairs: &[(&str, impl AsRef<str>)], value: Signal<String>) -> El {
     let _ = name;
     if pairs.is_empty() {
-        return hint(ui, "No choices.");
+        return hint(ui, tx("settings-no-choices"));
     }
     let colors = ui.theme().colors.clone();
     let mut row = w::row(ui)
@@ -141,7 +142,7 @@ pub fn segments(ui: &Ui, name: &str, pairs: &[(&str, &str)], value: Signal<Strin
         let value = value.clone();
         let colors = colors.clone();
         row = row.child(
-            w::button(ui, (*label).to_string(), {
+            w::button(ui, label.as_ref().to_string(), {
                 let value = value.clone();
                 let id = id.clone();
                 move || value.set_if_changed(id.clone())
@@ -153,9 +154,10 @@ pub fn segments(ui: &Ui, name: &str, pairs: &[(&str, &str)], value: Signal<Strin
     row
 }
 
-pub fn toggle(ui: &Ui, title: &str, description: &str, value: Signal<bool>) -> El {
+pub fn toggle(ui: &Ui, title: impl AsRef<str>, description: impl AsRef<str>, value: Signal<bool>) -> El {
     let col = stack(ui);
-    let col = col.child(w::switch(ui, title.to_string(), value));
+    let col = col.child(w::switch(ui, title.as_ref().to_string(), value));
+    let description = description.as_ref();
     if description.is_empty() {
         col
     } else {
@@ -180,12 +182,12 @@ pub fn action(
 
 pub fn flow(
     ui: &Ui,
-    title: &str,
-    summary: &str,
+    title: impl AsRef<str>,
+    summary: impl AsRef<str>,
     immediate: bool,
     build: impl Fn(&Ui) -> El + 'static,
 ) -> El {
-    let title_owned = title.to_string();
+    let title_owned = title.as_ref().to_string();
     let build: std::rc::Rc<dyn Fn(&Ui) -> El> = std::rc::Rc::new(build);
     let open_title = title_owned.clone();
     let open_build = build.clone();
@@ -196,19 +198,19 @@ pub fn flow(
         .child(action(ui, title_owned, "quiet", move || {
             open_flow(&ui_open, open_title.clone(), immediate, open_build.clone());
         }))
-        .child(hint(ui, summary.to_string()))
+        .child(hint(ui, summary.as_ref().to_string()))
 }
 
 fn open_flow(ui: &Ui, title: String, immediate: bool, build: std::rc::Rc<dyn Fn(&Ui) -> El>) {
     let note = if immediate {
-        "Changes here apply separately from the main Settings form."
+        tx("settings-changes-here-apply-separately-from-the")
     } else {
-        "Use Save in Settings to apply your changes."
+        tx("settings-use-save-in-settings-to-apply")
     };
     let holder: std::rc::Rc<std::cell::RefCell<Option<w::Modal>>> =
         std::rc::Rc::new(std::cell::RefCell::new(None));
     let close_holder = holder.clone();
-    let done = action(ui, "Done", "primary", move || {
+    let done = action(ui, tx("life-task-done"), "primary", move || {
         if let Some(modal) = close_holder.borrow_mut().take() {
             modal.close();
         }
@@ -256,9 +258,6 @@ pub fn block(
         return ui.el("settings-missing");
     };
     let colors = ui.theme().colors.clone();
-    let title = logic::shown_title(sec).to_string();
-    let accessible_title = title.clone();
-    let summary = logic::shown_summary(sec).to_string();
     let mark = w::text(ui, {
         let s = s;
         move || -> String {
@@ -274,10 +273,10 @@ pub fn block(
         .gap(gap(ui))
         .fill_width()
         .child(mark)
-        .child(w::text(ui, title).variant("strong").grow(1.0))
+        .child(w::text(ui, move || logic::shown_title(sec)).variant("strong").grow(1.0))
         .semantics(move || {
             Semantics::new(Role::Button)
-                .label(accessible_title.clone())
+                .label(logic::shown_title(sec))
                 .expanded(s.is_open(id))
                 .action(Action::Click)
         })
@@ -288,7 +287,7 @@ pub fn block(
                 s.note_opened(id);
             }
         });
-    let sum = hint(ui, summary);
+    let sum = hint(ui, move || logic::shown_summary(sec));
     let sum_flag = sum.clone();
     sum.clone().bind(move || {
         sum_flag.clone().hidden(s.is_open(id));
@@ -396,11 +395,13 @@ fn settings_dialog_keeps_done_visible_and_preserves_the_draft() {
     assert!(app.ui().expect("settings window").failures().is_empty());
 }
 
-pub fn foldout(ui: &Ui, title: &'static str, build: impl Fn(&Ui) -> El + 'static) -> El {
+pub fn foldout(ui: &Ui, title: impl Into<String>, build: impl Fn(&Ui) -> El + 'static) -> El {
     let open = Signal::new(false);
+    let title: String = title.into();
+    let name = title.clone();
     let header = w::button(ui, title, move || open.update(|on| *on = !*on))
         .variant("quiet")
-        .semantics(move || Semantics::new(Role::Button).label(title).expanded(open.get()).action(Action::Click));
+        .semantics(move || Semantics::new(Role::Button).label(name.clone()).expanded(open.get()).action(Action::Click));
     stack(ui).child(header).child(lazy_body(ui, move || open.get(), build))
 }
 

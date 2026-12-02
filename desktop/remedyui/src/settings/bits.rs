@@ -9,20 +9,65 @@ use serde_json::{Value, json};
 use super::http;
 use super::state::Settings;
 use super::{form, logic, prefs};
+use remedy_ui::i18n::Arg;
+use std::cell::RefCell;
+use std::sync::Mutex;
 
-pub fn field(ui: &Ui, name: &str, value: Signal<String>, placeholder: &str) -> El {
+thread_local!(static UI: RefCell<Option<Ui>> = const { RefCell::new(None) });
+/// Last window locale seen on the UI thread, for text built on worker threads.
+static LOCALE: Mutex<String> = Mutex::new(String::new());
+
+/// Remembers the window so [`tx`] and [`txf`] follow its locale. Settings, Setup and
+/// Help call this when they build.
+pub(crate) fn bind_ui(ui: &Ui) {
+    UI.with(|c| *c.borrow_mut() = Some(ui.clone()));
+}
+
+/// Message `id` in the window locale. Tracked inside reactive closures; English
+/// before a window is bound.
+pub(crate) fn tx(id: &str) -> String {
+    txf(id, &[])
+}
+
+/// Message `id`, or `text` itself when it is plain text that never had a message.
+pub(crate) fn tx_or(id: &str) -> String {
+    let text = tx(id);
+    if text.starts_with('<') && text.ends_with('>') { id.to_string() } else { text }
+}
+
+/// Message `id` with placeholder values.
+pub(crate) fn txf(id: &str, args: &[(&str, Arg)]) -> String {
+    let ui = UI.with(|c| c.borrow().clone());
+    if let Some(ui) = ui {
+        let tag = ui.locale();
+        if let Ok(mut last) = LOCALE.lock() {
+            if *last != tag {
+                *last = tag.clone();
+            }
+        }
+        return crate::fmt_in(&tag, id, None, args);
+    }
+    let tag = LOCALE.lock().map(|l| l.clone()).unwrap_or_default();
+    let tag = if tag.is_empty() { "en-US".to_string() } else { tag };
+    crate::fmt_in(&tag, id, None, args)
+}
+
+pub fn field(ui: &Ui, name: impl AsRef<str>, value: Signal<String>, placeholder: impl Into<String>) -> El {
+    let name = name.as_ref();
     form::stack(ui)
         .child(form::label(ui, name))
         .child(form::bound_line(ui, name, value, placeholder))
 }
 
-pub fn choice(ui: &Ui, name: &str, pairs: &[(&str, &str)], value: Signal<String>) -> El {
+pub fn choice(ui: &Ui, name: impl AsRef<str>, pairs: &[(&str, impl AsRef<str>)], value: Signal<String>) -> El {
+    let name = name.as_ref();
     form::stack(ui)
         .child(form::label(ui, name))
         .child(form::segments(ui, name, pairs, value))
 }
 
-pub fn picker(ui: &Ui, name: &str, pairs: &[(String, String)], value: Signal<String>) -> El {
+pub fn picker(ui: &Ui, name: impl AsRef<str>, pairs: &[(String, String)], value: Signal<String>) -> El {
+    let name = name.as_ref();
     form::stack(ui)
         .child(form::label(ui, name))
         .child(form::pick(ui, name, pairs, value))
@@ -97,32 +142,32 @@ pub fn open_in_browser_rail(url: &str) {
 
 pub fn browse_folder(s: Settings) {
     let Some(app) = prefs::host() else {
-        s.banner.set("Folder picker is not available in this preview.".into());
+        s.banner.set(tx("settings-folder-picker-is-not-available-in").into());
         return;
     };
     let mut dialog = remedy_ui::host::FileDialog::default();
-    dialog.title = "Choose a project folder".into();
+    dialog.title = tx("settings-choose-a-project-folder").into();
     dialog.folders = true;
     app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| {
         if let Some(path) = paths.into_iter().next() {
             s.project_path.set(path.display().to_string());
-            s.banner.set("Folder selected — click Save to load project and reload Remedy".into());
+            s.banner.set(tx("settings-folder-selected-click-save-to-load").into());
         }
     });
 }
 
 pub fn browse_default_workspace(s: Settings) {
     let Some(app) = prefs::host() else {
-        s.banner.set("Folder picker is not available in this preview.".into());
+        s.banner.set(tx("settings-folder-picker-is-not-available-in").into());
         return;
     };
     let mut dialog = remedy_ui::host::FileDialog::default();
-    dialog.title = "Choose the default workspace folder".into();
+    dialog.title = tx("settings-choose-the-default-workspace-folder").into();
     dialog.folders = true;
     app.file_dialog(crate::prefs::main_window().as_ref(), dialog, move |paths| {
         if let Some(path) = paths.into_iter().next() {
             s.default_workspace.set(path.display().to_string());
-            s.banner.set("Default workspace selected — click Save to keep this folder.".into());
+            s.banner.set(tx("settings-default-workspace-selected-click-save-to").into());
         }
     });
 }
@@ -130,20 +175,20 @@ pub fn browse_default_workspace(s: Settings) {
 pub fn use_default_workspace(s: Settings) {
     let path = logic::default_workspace_display(&s.default_workspace.get());
     if let Err(err) = std::fs::create_dir_all(&path) {
-        s.banner.set(format!("Could not create workspace folder: {err}"));
+        s.banner.set(txf("settings-could-not-create-workspace-folder", &[("err", err.to_string().into())]));
         return;
     }
     s.default_workspace.set(path);
-    s.banner.set("Workspace folder ready — click Save to keep this path.".into());
+    s.banner.set(tx("settings-workspace-folder-ready-click-save-to").into());
 }
 
-pub fn ask(s: Settings, method: &str, path: &str, body: Option<Value>, ok: &str) {
+pub fn ask(s: Settings, method: &str, path: &str, body: Option<Value>, ok: impl AsRef<str>) {
     if s.preview {
-        s.banner.set("Not available in this preview.".into());
+        s.banner.set(tx("settings-not-available-in-this-preview").into());
         return;
     }
     let path = path.to_string();
-    let ok = ok.to_string();
+    let ok = ok.as_ref().to_string();
     http::request(s, method, path, body, move |out| s.report(out, &ok));
 }
 

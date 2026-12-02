@@ -32,6 +32,11 @@ pub fn current_window() -> Option<Window> {
     current_host().map(|(_, w)| w)
 }
 
+/// Looks `id` up in the locale of the bound window (en-US when there is none).
+fn say(id: &str, args: &[(&str, remedy_ui::i18n::Arg)]) -> String {
+    super::say_at(current_window().and_then(|w| w.ui()).as_ref(), id, args)
+}
+
 pub fn current_app() -> Option<App> {
     current_host().map(|(a, _)| a).or_else(crate::settings::host)
 }
@@ -59,17 +64,17 @@ pub fn save_text_file(
 ) {
     let name = sanitize_export_filename(&default_name);
     let Some((app, window)) = current_host() else {
-        done(Err("no window for save dialog".into()));
+        done(Err(say("slides-err-no-window", &[])));
         return;
     };
     let mut dialog = FileDialog::default();
-    dialog.title = "Export Remedy session".into();
+    dialog.title = say("slides-dialog-export", &[]);
     dialog.save = true;
     dialog.file_name = Some(name);
     dialog.filters = vec![
-        ("Text".into(), vec!["txt".into()]),
-        ("Markdown".into(), vec!["md".into()]),
-        ("All files".into(), vec!["*".into()]),
+        (say("slides-filter-text", &[]), vec!["txt".into()]),
+        (say("slides-filter-markdown", &[]), vec!["md".into()]),
+        (say("slides-filter-all", &[]), vec!["*".into()]),
     ];
     app.file_dialog(Some(&window), dialog, move |paths| {
         let Some(path) = paths.into_iter().next() else {
@@ -78,7 +83,7 @@ pub fn save_text_file(
         };
         match std::fs::write(&path, contents.as_bytes()) {
             Ok(()) => done(Ok(Some(path.to_string_lossy().to_string()))),
-            Err(e) => done(Err(format!("write failed: {e}"))),
+            Err(e) => done(Err(say("slides-err-write", &[("error", e.to_string().into())]))),
         }
     });
 }
@@ -86,14 +91,14 @@ pub fn save_text_file(
 /// Native open dialog. Files over 8 MB are refused. `Ok(None)` is a cancel.
 pub fn open_text_file(done: impl FnOnce(Result<Option<OpenedText>, String>) + 'static) {
     let Some((app, window)) = current_host() else {
-        done(Err("no window for open dialog".into()));
+        done(Err(say("slides-err-no-window", &[])));
         return;
     };
     let mut dialog = FileDialog::default();
-    dialog.title = "Open a text file".into();
+    dialog.title = say("slides-dialog-open-text", &[]);
     dialog.filters = vec![
-        ("Text and Markdown".into(), vec!["txt".into(), "md".into()]),
-        ("All files".into(), vec!["*".into()]),
+        (say("slides-filter-text-markdown", &[]), vec!["txt".into(), "md".into()]),
+        (say("slides-filter-all", &[]), vec!["*".into()]),
     ];
     app.file_dialog(Some(&window), dialog, move |paths| {
         let Some(path) = paths.into_iter().next() else {
@@ -103,14 +108,12 @@ pub fn open_text_file(done: impl FnOnce(Result<Option<OpenedText>, String>) + 's
         let meta = match std::fs::metadata(&path) {
             Ok(m) => m,
             Err(e) => {
-                done(Err(format!("stat failed: {e}")));
+                done(Err(say("slides-err-read", &[("error", e.to_string().into())])));
                 return;
             }
         };
         if meta.len() > 8_000_000 {
-            done(Err(
-                "File too large (8 MB max).".into(),
-            ));
+            done(Err(say("slides-err-file-too-large", &[])));
             return;
         }
         match std::fs::read_to_string(&path) {
@@ -126,7 +129,7 @@ pub fn open_text_file(done: impl FnOnce(Result<Option<OpenedText>, String>) + 's
                     name,
                 })));
             }
-            Err(e) => done(Err(format!("read failed: {e}"))),
+            Err(e) => done(Err(say("slides-err-read", &[("error", e.to_string().into())]))),
         }
     });
 }
@@ -143,11 +146,11 @@ pub struct OpenedText {
 #[allow(dead_code)]
 pub fn pick_folder(done: impl FnOnce(Result<Option<String>, String>) + 'static) {
     let Some((app, window)) = current_host() else {
-        done(Err("no window for folder picker".into()));
+        done(Err(say("slides-err-no-window", &[])));
         return;
     };
     let mut dialog = FileDialog::default();
-    dialog.title = "Select project folder".into();
+    dialog.title = say("slides-dialog-pick-folder", &[]);
     dialog.folders = true;
     app.file_dialog(Some(&window), dialog, move |paths| {
         done(Ok(paths
@@ -192,11 +195,11 @@ pub fn macos_terminal_cd_script(dir: &str) -> String {
 /// Refuses network paths before touching the filesystem.
 pub fn open_path(path: String) -> Result<String, String> {
     if is_network_path(&path) {
-        return Err("network paths are not opened from Remedy".into());
+        return Err(say("slides-err-network-path", &[]));
     }
     let p = PathBuf::from(path.trim());
     if !p.exists() {
-        return Err(format!("path not found: {}", p.display()));
+        return Err(say("slides-err-path-not-found", &[("path", p.display().to_string().into())]));
     }
     #[cfg(target_os = "windows")]
     {
@@ -213,7 +216,7 @@ pub fn open_path(path: String) -> Result<String, String> {
     #[cfg(not(any(windows, unix)))]
     {
         let _ = p;
-        Err("open_path unsupported on this platform".into())
+        Err(say("slides-err-unsupported", &[]))
     }
 }
 
@@ -221,11 +224,11 @@ pub fn open_path(path: String) -> Result<String, String> {
 /// Network paths are refused, same as [`open_path`].
 pub fn launch_path(path: String) -> Result<String, String> {
     if is_network_path(&path) {
-        return Err("network paths are not opened from Remedy".into());
+        return Err(say("slides-err-network-path", &[]));
     }
     let p = PathBuf::from(path.trim());
     if !p.exists() {
-        return Err(format!("path not found: {}", p.display()));
+        return Err(say("slides-err-path-not-found", &[("path", p.display().to_string().into())]));
     }
     #[cfg(target_os = "windows")]
     {
@@ -242,7 +245,7 @@ pub fn launch_path(path: String) -> Result<String, String> {
     #[cfg(not(any(windows, unix)))]
     {
         let _ = p;
-        Err("launch_path unsupported on this platform".into())
+        Err(say("slides-err-unsupported", &[]))
     }
 }
 
@@ -270,7 +273,7 @@ pub(crate) fn shell_open(target: &std::ffi::OsStr) -> Result<(), String> {
 #[cfg(target_os = "windows")]
 fn launch_path_windows(p: &Path) -> Result<String, String> {
     shell_open(p.as_os_str()).map_err(|e| format!("open: {e}"))?;
-    Ok(format!("Opened {}", p.display()))
+    Ok(say("slides-opened", &[("path", p.display().to_string().into())]))
 }
 
 /// Escape `s` for the inside of a PowerShell single-quoted string. PowerShell
@@ -295,7 +298,7 @@ fn launch_path_macos(p: &Path) -> Result<String, String> {
         .status()
         .map_err(|e| format!("open: {e}"))?;
     if status.success() {
-        Ok(format!("Opened {}", p.display()))
+        Ok(say("slides-opened", &[("path", p.display().to_string().into())]))
     } else {
         Err(format!("open failed: {status}"))
     }
@@ -311,7 +314,7 @@ fn launch_path_unix(p: &Path) -> Result<String, String> {
         .status()
         .map_err(|e| format!("open: {e}"))?;
     if status.success() {
-        Ok(format!("Opened {}", p.display()))
+        Ok(say("slides-opened", &[("path", p.display().to_string().into())]))
     } else {
         Err(format!("open failed: {status}"))
     }
@@ -335,7 +338,7 @@ fn open_path_windows(p: &Path) -> Result<String, String> {
     }
     .map_err(|e| format!("open_path: {e}"))?;
     let _ = status;
-    Ok(format!("Opened {}", p.display()))
+    Ok(say("slides-opened", &[("path", p.display().to_string().into())]))
 }
 
 #[cfg(target_os = "macos")]
@@ -346,7 +349,7 @@ fn open_path_macos(p: &Path) -> Result<String, String> {
     }
     let status = c.arg(p).status().map_err(|e| format!("open_path: {e}"))?;
     if status.success() {
-        Ok(format!("Opened {}", p.display()))
+        Ok(say("slides-opened", &[("path", p.display().to_string().into())]))
     } else {
         Err(format!("open_path failed: {status}"))
     }
@@ -369,7 +372,7 @@ fn open_path_unix(p: &Path) -> Result<String, String> {
         .spawn()
         .map_err(|e| format!("open_path: {e}"))?;
     reap_detached(child);
-    Ok(format!("Opened {}", target.display()))
+    Ok(say("slides-opened", &[("path", target.display().to_string().into())]))
 }
 
 #[cfg(unix)]
@@ -407,7 +410,7 @@ pub fn open_terminal(cwd: Option<String>) -> Result<String, String> {
     #[cfg(not(any(windows, unix)))]
     {
         let _ = dir_s;
-        Err("open_terminal unsupported on this platform".into())
+        Err(say("slides-err-unsupported", &[]))
     }
 }
 
@@ -424,7 +427,7 @@ fn open_terminal_windows(dir_s: &str) -> Result<String, String> {
         c.args(["-NoExit", "-NoLogo", "-Command", &cd_cmd]);
         c.creation_flags(CREATE_NEW_CONSOLE);
         if c.spawn().is_ok() {
-            return Ok(format!("Opened {label} in {dir_s}"));
+            return Ok(opened_in(label, dir_s));
         }
     }
     if Command::new("wt.exe")
@@ -432,7 +435,7 @@ fn open_terminal_windows(dir_s: &str) -> Result<String, String> {
         .spawn()
         .is_ok()
     {
-        return Ok(format!("Opened Windows Terminal (PowerShell) in {dir_s}"));
+        return Ok(opened_in("Windows Terminal (PowerShell)", dir_s));
     }
     // The folder goes in as the working directory, never as command text:
     // cmd would run whatever follows a `&` in its name.
@@ -442,7 +445,7 @@ fn open_terminal_windows(dir_s: &str) -> Result<String, String> {
         .creation_flags(CREATE_NEW_CONSOLE)
         .spawn();
     match spawned {
-        Ok(_) => Ok(format!("Opened cmd in {dir_s}")),
+        Ok(_) => Ok(opened_in("cmd", dir_s)),
         Err(e) => Err(format!("open terminal failed: {e}")),
     }
 }
@@ -455,7 +458,7 @@ fn open_terminal_macos(dir_s: &str) -> Result<String, String> {
         .status()
         .map_err(|e| format!("open terminal failed: {e}"))?;
     if status.success() {
-        Ok(format!("Opened Terminal in {dir_s}"))
+        Ok(opened_in("Terminal", dir_s))
     } else {
         Err(format!("osascript failed: {status}"))
     }
@@ -480,7 +483,7 @@ fn open_terminal_unix(dir_s: &str) -> Result<String, String> {
     ];
     for (term, args) in terms {
         if Command::new(term).args(*args).spawn().is_ok() {
-            return Ok(format!("Opened {term} in {dir_s}"));
+            return Ok(opened_in(term, dir_s));
         }
     }
     if linux_env_is_wslg() {
@@ -493,11 +496,19 @@ fn open_terminal_unix(dir_s: &str) -> Result<String, String> {
                 .spawn()
                 .is_ok()
             {
-                return Ok(format!("Opened Windows PowerShell in {dir_s}"));
+                return Ok(opened_in("Windows PowerShell", dir_s));
             }
         }
     }
-    Err("No terminal emulator found".into())
+    Err(say("slides-err-no-terminal", &[]))
+}
+
+#[allow(dead_code)]
+fn opened_in(what: &str, dir: &str) -> String {
+    say(
+        "slides-opened-in",
+        &[("what", what.into()), ("dir", dir.into())],
+    )
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -610,7 +621,7 @@ mod tests {
         ] {
             assert!(is_network_path(p), "{p} should be refused");
             let err = open_path(p.to_string()).unwrap_err();
-            assert!(err.contains("network paths"), "{p}: {err}");
+            assert!(err.to_lowercase().contains("network paths"), "{p}: {err}");
         }
         for p in [
             r"C:\Users\me\a.png",

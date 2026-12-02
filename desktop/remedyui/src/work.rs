@@ -280,7 +280,7 @@ pub fn on_tool_result(steps: &mut Vec<WorkStep>, data: &str) {
     let error = if ok {
         None
     } else if preview.is_empty() && output.is_empty() {
-        Some("tool failed".to_string())
+        Some(crate::tr("work-tool-failed", &[]))
     } else if !preview.is_empty() {
         Some(preview)
     } else {
@@ -312,7 +312,7 @@ pub fn on_step(steps: &mut Vec<WorkStep>, data: &str) {
     let status = parse_status(&v).unwrap_or(StepStatus::Running);
     let err = optional_str(&v, &["error", "message"]);
     let error = if status == StepStatus::Error {
-        Some(err.unwrap_or_else(|| "tool failed".to_string()))
+        Some(err.unwrap_or_else(|| crate::tr("work-tool-failed", &[])))
     } else {
         None
     };
@@ -341,7 +341,7 @@ pub fn on_step_error(steps: &mut Vec<WorkStep>, data: &str) {
     let name = first_str(&v, &["name", "tool"]);
     let id = first_str(&v, &["call_id", "id"]);
     let err = optional_str(&v, &["error", "message", "detail"])
-        .unwrap_or_else(|| "tool failed".to_string());
+        .unwrap_or_else(|| crate::tr("work-tool-failed", &[]));
     mark_or_push(steps, &id, &name, StepStatus::Error, Some(err), None);
 }
 
@@ -515,7 +515,7 @@ pub fn step_inline_summary(
     error: Option<&str>,
 ) -> Option<String> {
     if let Some(err) = error.map(str::trim).filter(|s| !s.is_empty()) {
-        return Some(one_line(&format!("Error: {err}"), 160));
+        return Some(one_line(&crate::tr("work-error-line", &[("error", err.into())]), 160));
     }
     if let Some(raw) = args_text.map(str::trim).filter(|s| !s.is_empty()) {
         if let Ok(obj) = serde_json::from_str::<Value>(raw) {
@@ -612,13 +612,13 @@ fn checklist_line(items: &[Value]) -> String {
     let text = |t: &Value| ["content", "text", "title"].iter().find_map(|k| stringish(t.get(*k)));
     let status = |t: &Value| t.get("status").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
     let done = items.iter().filter(|t| matches!(status(t).as_str(), "done" | "completed" | "complete")).count();
-    let mut line = format!("{done} of {} done", items.len());
+    let mut line = crate::tr("work-checklist-progress", &[("done", done.into()), ("total", items.len().into())]);
     if let Some(now) = items
         .iter()
         .find(|t| matches!(status(t).as_str(), "in_progress" | "doing" | "active"))
         .and_then(text)
     {
-        line.push_str(&format!(" · now: {now}"));
+        line = crate::tr("work-checklist-now", &[("done", done.into()), ("total", items.len().into()), ("now", now.into())]);
     }
     one_line(&line, 160)
 }
@@ -761,7 +761,7 @@ fn read_results(values: &[Value]) -> Vec<HistRes> {
             let err = if err.is_none() && v.get("ok").and_then(|x| x.as_bool()) == Some(false) {
                 Some(
                     optional_str(v, &["preview", "output", "message"])
-                        .unwrap_or_else(|| "tool failed".to_string()),
+                        .unwrap_or_else(|| crate::tr("work-tool-failed", &[])),
                 )
             } else {
                 err

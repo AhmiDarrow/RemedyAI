@@ -2,6 +2,7 @@
 //! lock the Tauri flow without opening a window.
 
 use serde_json::Value;
+use crate::settings::bits::{tx, txf};
 
 /// First-run wizard, the house-rules conversation, or the mind download.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,13 +83,13 @@ pub const STEP_READY: usize = 6;
 
 /// Chip labels, in wizard order.
 pub const STEP_LABELS: [&str; 7] = [
-    "Welcome",
-    "Provider",
-    "Folder",
-    "Style",
-    "Chat apps",
-    "On this PC",
-    "Ready",
+    "setup-welcome",
+    "usage-col-provider",
+    "setup-folder",
+    "setup-style",
+    "setup-chat-apps",
+    "setup-on-this-pc",
+    "browser-ready",
 ];
 
 /// Steps the recommended path skips (full provider/style extras stay on More options).
@@ -129,9 +130,9 @@ pub fn progress_fraction(step: usize, short: bool) -> f32 {
     i as f32 / denom
 }
 
-pub const KEY_ERROR: &str = "Enter an API key, or choose Demo (no signup) / Ollama for free use.";
+pub const KEY_ERROR: &str = "setup-enter-an-api-key-or-choose";
 pub const XAI_KEY_ERROR: &str =
-    "Sign in with xAI or enter an API key. Or pick Demo / Ollama for free use.";
+    "setup-sign-in-with-xai-or-enter";
 
 pub fn key_error(provider: &str) -> &'static str {
     if provider == "xai" {
@@ -513,12 +514,12 @@ pub fn adopt_base_url(new_id: &str, current_url: &str, catalog: &[(&str, &str)])
     }
 }
 
-pub const OFFER_TITLE: &str = "House rules";
-pub const OFFER_BODY: &str = "Remedy now has smarter token saving, local muscle sharing, and talking with other bots (A2A and MCP). It's worth a few minutes to go over the house rules together.";
-pub const OFFER_PRIMARY: &str = "Let's go";
-pub const OFFER_SECONDARY: &str = "Not now";
+pub const OFFER_TITLE: &str = "setup-house-rules";
+pub const OFFER_BODY: &str = "setup-remedy-now-has-smarter-token-saving";
+pub const OFFER_PRIMARY: &str = "setup-let-s-go";
+pub const OFFER_SECONDARY: &str = "library-dismiss";
 
-pub const KICKOFF: &str = "Hi — I'm Remedy. Let's set a few house rules so I can live with you the way you like. Every question is skippable, and you can skip all of them and keep the defaults. You can also switch to Traditional setup anytime; I won't lose what you've already said. What should I call you, and what should you call me?";
+pub const KICKOFF: &str = "setup-hi-i-m-remedy-let-s";
 
 pub const TOPIC_KEYS: &[(&str, &[&str])] = &[
     ("names", &["user_name", "name", "agent_gender"]),
@@ -558,75 +559,75 @@ pub fn default_questions() -> Vec<Question> {
     const RAW: &[(&str, &str, &str)] = &[
         (
             "names",
-            "Names",
-            "What should I call you, and what should you call me? You can keep Remedy, or pick another name.",
+            "setup-names",
+            "setup-what-should-i-call-you-and",
         ),
         (
             "language",
-            "Language",
-            "Which language should I use? The default is this computer's language, and I can follow what you type.",
+            "settings-language",
+            "setup-which-language-should-i-use-the",
         ),
         (
             "tone",
-            "Tone",
-            "How should I talk — balanced, concise, detailed, or playful?",
+            "settings-tone",
+            "setup-how-should-i-talk-balanced-concise",
         ),
         (
             "provider",
-            "Provider",
-            "If you want a cloud model as muscle, which provider should I use? You can skip this and add a key later in Settings. I will not write API keys into logs or the house-rules file.",
+            "usage-col-provider",
+            "setup-if-you-want-a-cloud-model",
         ),
         (
             "workspace",
-            "Workspace",
-            "Is there a default project folder I should use for tools and files? You can leave this empty.",
+            "setup-workspace",
+            "setup-is-there-a-default-project-folder",
         ),
         (
             "proactive",
-            "How proactive",
-            "Should I reach out between visits, and keep my own drives going? Reaching out stays off unless you say yes.",
+            "setup-how-proactive",
+            "setup-should-i-reach-out-between-visits",
         ),
         (
             "privacy",
-            "Privacy and audit",
-            "Should I keep a visible audit of inner work, and turn on privacy mode that strips personal details from provider traffic?",
+            "setup-privacy-and-audit",
+            "setup-should-i-keep-a-visible-audit",
         ),
         (
             "tokens",
-            "Token saving",
-            "I can handle easy chats and pictures here on this PC, and send the muscle a short description instead of the raw image. That saves your tokens. Want that?",
+            "setup-token-saving",
+            "setup-i-can-handle-easy-chats-and",
         ),
         (
             "gpu",
-            "Local muscle and the GPU",
-            "If a local muscle (a bigger model on this PC) is running, how should we share the GPU? Auto is fine for most machines. On a 12 GB card, yielding the mind to the CPU lets a 9B muscle run at full speed.",
+            "setup-local-muscle-and-the-gpu",
+            "setup-if-a-local-muscle-a-bigger",
         ),
         (
             "consent",
-            "Consent",
-            "I will always ask before spending money, sending messages, or deleting things — that's recommended and already the rule. Should I also ask before other tools run, or use the usual in-project auto mode?",
+            "setup-consent",
+            "setup-i-will-always-ask-before-spending",
         ),
         (
             "interop",
-            "Other bots",
-            "Should other bots be able to talk to me (A2A or MCP), and should I answer them automatically? Both stay off until you turn them on. Inbound connections stay on this computer and need a token.",
+            "setup-other-bots",
+            "setup-should-other-bots-be-able-to",
         ),
         (
             "updates",
-            "Updates",
-            "Updates happen in the app. Should I check for them automatically and let you know, or only when you ask? Installs always wait for you.",
+            "settings-updates",
+            "setup-updates-happen-in-the-app-should",
         ),
         (
             "launch",
-            "Start with the computer",
-            "Should I start with this computer so I'm ready when you are?",
+            "setup-start-with-the-computer",
+            "setup-should-i-start-with-this-computer",
         ),
     ];
     RAW.iter()
         .map(|(id, title, prompt)| Question {
             id: (*id).into(),
-            title: (*title).into(),
-            prompt: (*prompt).into(),
+            title: tx(title),
+            prompt: tx(prompt),
         })
         .collect()
 }
@@ -654,11 +655,11 @@ pub fn topic_status(id: &str, skipped: &[String], draft_keys: &[String]) -> Topi
     }
 }
 
-pub fn topic_status_label(status: TopicStatus) -> &'static str {
+pub fn topic_status_label(status: TopicStatus) -> String {
     match status {
-        TopicStatus::Skipped => "skipped",
-        TopicStatus::Set => "set",
-        TopicStatus::Open => "open",
+        TopicStatus::Skipped => tx("setup-topic-skipped"),
+        TopicStatus::Set => tx("setup-topic-set"),
+        TopicStatus::Open => tx("setup-topic-open"),
     }
 }
 
@@ -670,28 +671,28 @@ pub fn mind_failure_message(reason: &str, detail: &str) -> String {
     match reason {
         "low_ram" => {
             if detail.is_empty() {
-                "This computer does not have enough memory to start the mind comfortably.".into()
+                tx("setup-this-computer-does-not-have-enough").into()
             } else {
                 detail.into()
             }
         }
         "verify" => {
             if detail.is_empty() {
-                "The mind download could not be verified. You can retry, or continue with Traditional setup.".into()
+                tx("setup-the-mind-download-could-not-be").into()
             } else {
                 detail.into()
             }
         }
         "download" => {
             if detail.is_empty() {
-                "The mind could not be downloaded. You can retry, or continue with Traditional setup.".into()
+                tx("setup-the-mind-could-not-be-downloaded").into()
             } else {
                 detail.into()
             }
         }
         _ => {
             if detail.is_empty() {
-                "The mind could not start. You can retry, or continue with Traditional setup."
+                tx("setup-the-mind-could-not-start-you")
                     .into()
             } else {
                 detail.into()
@@ -700,27 +701,27 @@ pub fn mind_failure_message(reason: &str, detail: &str) -> String {
     }
 }
 
-pub fn mind_phase_label(phase: &str) -> &'static str {
+pub fn mind_phase_label(phase: &str) -> String {
     match phase {
-        "preparing" => "Getting everything ready…",
-        "downloading" => "Downloading Remedy’s mind…",
-        "extracting" => "Unpacking the mind…",
-        "verifying" => "Verifying the download…",
-        "starting" => "Starting the mind…",
-        "ready" => "The mind is ready.",
-        _ => "Working…",
+        "preparing" => tx("setup-getting-everything-ready"),
+        "downloading" => tx("setup-downloading-remedy-s-mind"),
+        "extracting" => tx("setup-unpacking-the-mind"),
+        "verifying" => tx("setup-verifying-the-download"),
+        "starting" => tx("setup-starting-the-mind"),
+        "ready" => tx("setup-the-mind-is-ready"),
+        _ => tx("life-task-working"),
     }
 }
 
-pub const MIND_TITLE: &str = "Getting Remedy’s mind ready";
-pub const MIND_SUBTITLE: &str = "This is the last step of install. When her mind is ready, she’ll take it from here — a short conversation to set house rules. You can switch to Traditional setup at any time.";
+pub const MIND_TITLE: &str = "setup-getting-remedy-s-mind-ready";
+pub const MIND_SUBTITLE: &str = "setup-this-is-the-last-step-of";
 
-pub const SPLASH_STARTING: &str = "Starting Remedy";
-pub const SPLASH_CONNECTING: &str = "Connecting to local server";
-pub const SPLASH_READY: &str = "Ready";
-pub const SPLASH_FAILED: &str = "Server connection failed. Is Remedy installed?";
+pub const SPLASH_STARTING: &str = "setup-starting-remedy";
+pub const SPLASH_CONNECTING: &str = "setup-connecting-to-local-server";
+pub const SPLASH_READY: &str = "browser-ready";
+pub const SPLASH_FAILED: &str = "setup-server-connection-failed-is-remedy-installed";
 pub const SPLASH_TIMEOUT: &str =
-    "Server failed to start after ~90s. On a fresh install, wait a moment and Retry.";
+    "setup-server-failed-to-start-after-90s";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdatePhase {
@@ -731,13 +732,13 @@ pub enum UpdatePhase {
     Failed,
 }
 
-pub fn update_subtitle(phase: UpdatePhase) -> &'static str {
+pub fn update_subtitle(phase: UpdatePhase) -> String {
     match phase {
-        UpdatePhase::Ready => "A new version is ready",
-        UpdatePhase::Downloading => "Downloading update…",
-        UpdatePhase::Finishing => "Finishing — Remedy will restart shortly",
-        UpdatePhase::StartingApp => "Starting Remedy…",
-        UpdatePhase::Failed => "Update failed",
+        UpdatePhase::Ready => tx("setup-a-new-version-is-ready"),
+        UpdatePhase::Downloading => tx("setup-downloading-update"),
+        UpdatePhase::Finishing => tx("setup-finishing-remedy-will-restart-shortly"),
+        UpdatePhase::StartingApp => tx("setup-starting-remedy-2"),
+        UpdatePhase::Failed => tx("setup-update-failed"),
     }
 }
 
@@ -836,7 +837,8 @@ fn voice_job(v: &Value) -> Option<DownloadJob> {
                 .and_then(|m| m.as_str())
                 .filter(|m| !m.is_empty())
         })
-        .unwrap_or("Remedy's voice")
+        .map(str::to_string)
+        .unwrap_or_else(|| tx("setup-remedy-s-voice"))
         .to_string();
     let percent = active
         .iter()
@@ -889,7 +891,8 @@ fn vision_job(v: &Value) -> Option<DownloadJob> {
         .and_then(|m| m.as_str())
         .filter(|m| !m.is_empty())
         .or_else(|| p.get("current_file").and_then(|m| m.as_str()))
-        .unwrap_or("Local model")
+        .map(str::to_string)
+        .unwrap_or_else(|| tx("diag-rmb"))
         .trim()
         .to_string();
     Some(DownloadJob {
@@ -924,7 +927,8 @@ fn hf_job(v: &Value) -> Option<DownloadJob> {
         .and_then(|m| m.as_str())
         .filter(|m| !m.is_empty())
         .or_else(|| v.get("filename").and_then(|m| m.as_str()))
-        .unwrap_or("Language model")
+        .map(str::to_string)
+        .unwrap_or_else(|| tx("setup-language-model"))
         .trim()
         .to_string();
     Some(DownloadJob {
@@ -980,10 +984,10 @@ pub struct OfferCopy {
 impl Default for OfferCopy {
     fn default() -> Self {
         Self {
-            title: OFFER_TITLE.into(),
-            body: OFFER_BODY.into(),
-            primary: OFFER_PRIMARY.into(),
-            secondary: OFFER_SECONDARY.into(),
+            title: tx(OFFER_TITLE),
+            body: tx(OFFER_BODY),
+            primary: tx(OFFER_PRIMARY),
+            secondary: tx(OFFER_SECONDARY),
         }
     }
 }
@@ -1004,10 +1008,10 @@ pub fn offer_from_session(session: &Value) -> Option<OfferCopy> {
         return None;
     }
     Some(OfferCopy {
-        title: offer_text(offer, "title", OFFER_TITLE),
-        body: offer_text(offer, "body", OFFER_BODY),
-        primary: offer_text(offer, "primary", OFFER_PRIMARY),
-        secondary: offer_text(offer, "secondary", OFFER_SECONDARY),
+        title: offer_text(offer, "title", &tx(OFFER_TITLE)),
+        body: offer_text(offer, "body", &tx(OFFER_BODY)),
+        primary: offer_text(offer, "primary", &tx(OFFER_PRIMARY)),
+        secondary: offer_text(offer, "secondary", &tx(OFFER_SECONDARY)),
     })
 }
 
@@ -1077,7 +1081,7 @@ pub fn gb_pair(done: f64, total: f64) -> String {
         return String::new();
     }
     let gb = 1024f64 * 1024.0 * 1024.0;
-    format!("{:.1} GB / {:.1} GB", done / gb, total / gb)
+    txf("setup-gb-gb", &[("v0", format!("{:.1}", done / gb).into()), ("v1", format!("{:.1}", total / gb).into())])
 }
 
 pub fn mind_status_line(phase: &str, bytes: &str, fraction: Option<f32>) -> String {
@@ -1093,20 +1097,20 @@ pub fn mind_status_line(phase: &str, bytes: &str, fraction: Option<f32>) -> Stri
     line
 }
 
-pub const SETTINGS_UNREACHABLE: &str = "Could not reach your Remedy settings (the local server is not responding or this browser is not signed in to it). Your setup is untouched. Use Retry, or reopen the Web UI from the desktop app.";
-pub const UPDATE_TITLE: &str = "Remedy Update";
-pub const UPDATE_LATER: &str = "Later";
-pub const UPDATE_RELAUNCH: &str = "Update & Relaunch";
-pub const UPDATE_RETRY: &str = "Retry";
-pub const UPDATE_CLOSE: &str = "Close";
-pub const UPDATE_PLEASE_WAIT: &str = "Please wait…";
-pub const UPDATE_HANG_TIGHT: &str = "App restarts automatically — hang tight";
-pub const UPDATE_STARTING: &str = "Starting download…";
-pub const UPDATE_MANUAL: &str = "You can install manually from:";
-pub const UPDATE_GITHUB: &str = "Download the latest installer from GitHub Releases.";
-pub const UPDATE_NO_URL: &str = "No installer URL for this release.";
-pub const UPDATE_WRONG: &str = "Something went wrong.";
-pub const UPDATE_VERSION: &str = "Version";
+pub const SETTINGS_UNREACHABLE: &str = "setup-could-not-reach-your-remedy-settings";
+pub const UPDATE_TITLE: &str = "setup-remedy-update";
+pub const UPDATE_LATER: &str = "setup-later";
+pub const UPDATE_RELAUNCH: &str = "settings-update-relaunch";
+pub const UPDATE_RETRY: &str = "setup-retry";
+pub const UPDATE_CLOSE: &str = "close";
+pub const UPDATE_PLEASE_WAIT: &str = "setup-please-wait";
+pub const UPDATE_HANG_TIGHT: &str = "setup-app-restarts-automatically-hang-tight";
+pub const UPDATE_STARTING: &str = "settings-starting-download";
+pub const UPDATE_MANUAL: &str = "setup-you-can-install-manually-from";
+pub const UPDATE_GITHUB: &str = "setup-download-the-latest-installer-from-github";
+pub const UPDATE_NO_URL: &str = "setup-no-installer-url-for-this-release";
+pub const UPDATE_WRONG: &str = "setup-something-went-wrong";
+pub const UPDATE_VERSION: &str = "about-version";
 
 pub fn platform_keys() -> &'static [&'static str] {
     if cfg!(windows) {
@@ -1164,17 +1168,17 @@ pub fn parse_latest(body: &str, keys: &[&str]) -> Option<ReleaseInfo> {
     None
 }
 
-pub const OLLAMA_HINT: &str = "Requires Ollama installed locally. No cloud API key.";
+pub const OLLAMA_HINT: &str = "setup-requires-ollama-installed-locally-no-cloud";
 pub const WORKSPACE_PLACEHOLDER: &str = "e.g. C:\\Users\\You\\Projects\\MyApp";
-pub const SERVER_UNREACHABLE: &str = "Could not reach the local server to save setup.";
+pub const SERVER_UNREACHABLE: &str = "setup-could-not-reach-the-local-server-2";
 pub const XAI_SAVE_FAILED: &str =
-    "Signed in with xAI, but could not save the provider. You can enter an API key instead.";
+    "setup-signed-in-with-xai-but-could";
 pub const MIND_ANSWER_FAILED: &str =
-    "The mind could not answer. You can retry, or switch to Traditional setup.";
+    "setup-the-mind-could-not-answer-you";
 
 #[cfg(not(windows))]
 /// Tauri's message when this build cannot hand the installer off itself.
-pub const UPDATE_PLATFORM: &str = "In-app updates are available on Windows, Linux AppImage, and macOS. Install from GitHub Releases.";
+pub const UPDATE_PLATFORM: &str = "setup-in-app-updates-are-available-on";
 
 #[cfg(test)]
 mod tests {
@@ -1313,13 +1317,13 @@ mod tests {
             "update_offer": {"available": true, "title": "", "body": "Custom body"}
         }))
         .expect("offer");
-        assert_eq!(copy.title, OFFER_TITLE);
+        assert_eq!(copy.title, tx(OFFER_TITLE));
         assert_eq!(copy.body, "Custom body");
-        assert_eq!(copy.primary, OFFER_PRIMARY);
-        assert!(OFFER_BODY.contains("smarter token saving"));
-        assert!(OFFER_BODY.contains("A2A and MCP"));
-        assert!(OFFER_BODY.contains("house rules"));
-        assert!(!OFFER_BODY.contains("built-in mind"));
+        assert_eq!(copy.primary, tx(OFFER_PRIMARY));
+        assert!(tx(OFFER_BODY).contains("smarter token saving"));
+        assert!(tx(OFFER_BODY).contains("A2A and MCP"));
+        assert!(tx(OFFER_BODY).contains("house rules"));
+        assert!(!tx(OFFER_BODY).contains("built-in mind"));
     }
 
     #[test]

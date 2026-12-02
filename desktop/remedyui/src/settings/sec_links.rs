@@ -15,6 +15,7 @@ use super::form;
 use super::logic;
 use super::state::{self, Settings};
 use crate::runtime;
+use crate::settings::bits::{tx, txf, tx_or};
 
 pub fn sections(ui: &Ui, s: Settings) -> El {
     form::stack(ui)
@@ -32,7 +33,7 @@ fn phone(ui: &Ui, s: Settings) -> El {
         let status = w::text(ui, move || {
             let v = s.phone.get();
             if v.is_null() {
-                "Phone status loads when this section is open.".into()
+                tx("settings-phone-status-loads-when-this-section").into()
             } else {
                 bits::str_of(&v, "message")
             }
@@ -47,11 +48,11 @@ fn phone(ui: &Ui, s: Settings) -> El {
         );
         form::stack(ui)
             .child(status)
-            .child(form::flow(ui, "Telephony terms", "Read the terms, then agree on this computer.", false, move |ui| {
+            .child(form::flow(ui, tx("settings-telephony-terms"), tx("settings-read-the-terms-then-agree-on"), false, move |ui| {
                 w::text(ui, logic::phone_terms()).variant("small")
             }))
-            .child(form::action(ui, "Agree to the terms", "primary", move || {
-                bits::ask(s, "POST", "telephony/terms", Some(json!({ "accept": true })), "Terms recorded on this computer.");
+            .child(form::action(ui, tx("settings-agree-to-the-terms"), "primary", move || {
+                bits::ask(s, "POST", "telephony/terms", Some(json!({ "accept": true })), tx("settings-terms-recorded-on-this-computer"));
             }))
             .child(lines)
     })
@@ -60,7 +61,7 @@ fn phone(ui: &Ui, s: Settings) -> El {
 fn phone_lines(ui: &Ui, s: Settings) -> El {
     let rows = s.phone.get().get("lines").and_then(|v| v.as_array()).cloned().unwrap_or_default();
     if rows.is_empty() {
-        return form::hint(ui, "No phone lines reported yet.");
+        return form::hint(ui, tx("settings-no-phone-lines-reported-yet"));
     }
     let mut col = form::stack(ui);
     for line in rows {
@@ -71,17 +72,17 @@ fn phone_lines(ui: &Ui, s: Settings) -> El {
         let achievable = line.get("achievable").and_then(|v| v.as_bool()).unwrap_or(false);
         let missing = bits::str_of(&line, "missing");
         let label = name.clone();
-        let hint = if missing.is_empty() { "Ready to choose.".into() } else { missing };
+        let hint = if missing.is_empty() { tx("settings-ready-to-choose").into() } else { missing };
         col = col.child(form::stack(ui).child(form::hint(ui, format!("{name} — {hint}"))).child(form::action(
             ui,
-            format!("Choose {label}"),
+            txf("settings-choose", &[("label", label.to_string().into())]),
             "quiet",
             move || {
                 if !achievable {
-                    s.banner.set("This line is not achievable yet.".into());
+                    s.banner.set(tx("settings-this-line-is-not-achievable-yet").into());
                     return;
                 }
-                bits::ask(s, "POST", "telephony/choose", Some(json!({ "name": label })), "Phone line chosen.");
+                bits::ask(s, "POST", "telephony/choose", Some(json!({ "name": label })), tx("settings-phone-line-chosen"));
             },
         )));
     }
@@ -115,9 +116,9 @@ fn connect(ui: &Ui, s: Settings) -> El {
                 put_connect_bind(s, &pick);
             })
         });
-        let loop_warn = form::notice(&ui, "warn", logic::CONNECT_LOOPBACK_WARNING);
+        let loop_warn = form::notice(&ui, "warn", tx(logic::CONNECT_LOOPBACK_WARNING));
         let loop_warn = bits::visible_when(loop_warn, move || logic::is_connect_loopback(&bind.get()));
-        let panes = form::foldout(&ui, "Phone permissions", move |ui| pane_list(ui, s));
+        let panes = form::foldout(&ui, tx("settings-phone-permissions"), move |ui| pane_list(ui, s));
         let qr = show(
             &ui,
             {
@@ -126,7 +127,7 @@ fn connect(ui: &Ui, s: Settings) -> El {
             },
             {
                 let ui = ui.clone();
-                move || w::text(&ui, "Pairing code appears here.").variant("muted")
+                move || w::text(&ui, tx("settings-pairing-code-appears-here")).variant("muted")
             },
         )
         .fallback({
@@ -135,40 +136,40 @@ fn connect(ui: &Ui, s: Settings) -> El {
             move || {
                 qr_code(
                     &ui,
-                    "Pairing code",
+                    tx("settings-pairing-code"),
                     s.pair_qr,
-                    QrOptions::default().description("Connect pairing QR code".into()),
+                    QrOptions::default().description(tx("settings-connect-pairing-qr-code").into()),
                 )
             }
         })
         .el();
         form::stack(&ui)
-            .child(form::toggle(&ui, "Connect is on", "Phones on this network can reach this PC.", enabled))
-            .child(form::action(&ui, "Apply on/off", "primary", move || put_connect_flag(s, "enabled", enabled.get())))
-            .child(form::toggle(&ui, "Paused", "Keep the pairing and stop accepting phones for now.", paused))
-            .child(form::action(&ui, if false { "" } else { "Pause or resume" }, "quiet", move || {
+            .child(form::toggle(&ui, tx("settings-connect-is-on"), tx("settings-phones-on-this-network-can-reach"), enabled))
+            .child(form::action(&ui, tx("settings-apply-on-off"), "primary", move || put_connect_flag(s, "enabled", enabled.get())))
+            .child(form::toggle(&ui, tx("settings-paused"), tx("settings-keep-the-pairing-and-stop-accepting"), paused))
+            .child(form::action(&ui, tx("settings-pause-or-resume"), "quiet", move || {
                 if paused.get() {
-                    bits::ask(s, "POST", "connect/pause", Some(json!({})), "Connect paused.");
+                    bits::ask(s, "POST", "connect/pause", Some(json!({})), tx("settings-connect-paused"));
                 } else {
-                    bits::ask(s, "POST", "connect/resume", Some(json!({})), "Connect resumed.");
+                    bits::ask(s, "POST", "connect/resume", Some(json!({})), tx("settings-connect-resumed"));
                 }
             }))
-            .child(form::label(&ui, "Bind address"))
-            .child(bits::field(&ui, "Bind host", bind, "192.168.1.20"))
+            .child(form::label(&ui, tx("settings-bind-address")))
+            .child(bits::field(&ui, tx("settings-bind-host"), bind, "192.168.1.20"))
             .child(host)
             .child(loop_warn)
-            .child(form::action(&ui, "Use this bind address", "quiet", move || put_connect_bind(s, &bind.get())))
+            .child(form::action(&ui, tx("settings-use-this-bind-address"), "quiet", move || put_connect_bind(s, &bind.get())))
             .child(panes)
             .child(form::flow(
                 &ui,
-                "Get the phone app",
-                "A code to scan that downloads the Android app",
+                tx("settings-get-the-phone-app"),
+                tx("settings-a-code-to-scan-that-downloads"),
                 false,
                 phone_app_download,
             ))
-            .child(form::action(&ui, "Show pairing code", "primary", move || {
+            .child(form::action(&ui, tx("settings-show-pairing-code"), "primary", move || {
                 if s.preview {
-                    s.banner.set("Not available in this preview.".into());
+                    s.banner.set(tx("settings-not-available-in-this-preview").into());
                     return;
                 }
                 super::http::request(s, "POST", "connect/pair/start".into(), Some(json!({})), move |out| match out {
@@ -176,28 +177,28 @@ fn connect(ui: &Ui, s: Settings) -> El {
                         // The one-line link when the runtime gives one (an older runtime gives only the lines).
                         let link = state::jstr(&v, "link", "");
                         s.pair_qr.set(if link.is_empty() { state::jstr(&v, "qr", "") } else { link });
-                        s.banner.set("Pairing code ready.".into());
+                        s.banner.set(tx("settings-pairing-code-ready").into());
                     }
                     Err(e) => s.banner.set(e),
                 });
             }))
             .child(qr)
-            .child(form::action(&ui, "Copy pairing code", "quiet", {
+            .child(form::action(&ui, tx("settings-copy-pairing-code"), "quiet", {
                 let ui = ui.clone();
                 move || {
                     let code = s.pair_qr.get();
                     if code.trim().is_empty() {
-                        s.banner.set("Show the pairing code first.".into());
+                        s.banner.set(tx("settings-show-the-pairing-code-first").into());
                     } else {
                         ui.copy_text(code);
-                        s.banner.set("Pairing code copied. It works once, for a minute.".into());
+                        s.banner.set(tx("settings-pairing-code-copied-it-works-once").into());
                     }
                 }
             }))
             .child(device_list(&ui, s))
-            .child(form::action(&ui, "Tailscale status", "quiet", move || bits::ask(s, "GET", "connect/tailscale/status", None, "Tailscale status updated.")))
-            .child(form::action(&ui, "Install Tailscale", "quiet", move || bits::ask(s, "POST", "connect/tailscale/install", Some(json!({})), "Tailscale install started.")))
-            .child(form::action(&ui, "Tailscale login", "quiet", move || bits::ask(s, "POST", "connect/tailscale/login", Some(json!({})), "Tailscale login started.")))
+            .child(form::action(&ui, tx("settings-tailscale-status"), "quiet", move || bits::ask(s, "GET", "connect/tailscale/status", None, tx("settings-tailscale-status-updated"))))
+            .child(form::action(&ui, tx("settings-install-tailscale"), "quiet", move || bits::ask(s, "POST", "connect/tailscale/install", Some(json!({})), tx("settings-tailscale-install-started"))))
+            .child(form::action(&ui, tx("settings-tailscale-login"), "quiet", move || bits::ask(s, "POST", "connect/tailscale/login", Some(json!({})), tx("settings-tailscale-login-started"))))
             .child(mobile_reach(&ui, s))
     })
 }
@@ -214,16 +215,16 @@ fn phone_app_download(ui: &Ui) -> El {
     form::stack(ui)
         .child(form::hint(
             ui,
-            "Point the phone's camera at this code to download Remedy for Android from the latest release on GitHub. Android asks you to allow the install, because the app does not come from a store. Then come back here and choose Show pairing code.",
+            tx("settings-point-the-phone-s-camera-at"),
         ))
         .child(qr_code(
             ui,
-            "Phone app download",
+            tx("settings-phone-app-download"),
             url,
-            QrOptions::default().description("Download link for the Remedy phone app".into()),
+            QrOptions::default().description(tx("settings-download-link-for-the-remedy-phone").into()),
         ))
         .child(w::text(ui, PHONE_APP_URL).variant("small"))
-        .child(form::action(ui, "Copy download link", "quiet", move || {
+        .child(form::action(ui, tx("settings-copy-download-link"), "quiet", move || {
             copy_ui.copy_text(PHONE_APP_URL.to_string());
         }))
 }
@@ -245,13 +246,13 @@ fn sync_connect_flag(s: Settings, local: Signal<bool>, key: &'static str) {
 fn put_connect_flag(s: Settings, key: &str, on: bool) {
     let mut body = connect_body(s);
     body[key] = json!(on);
-    bits::ask(s, "PUT", "connect", Some(body), "Connect updated.");
+    bits::ask(s, "PUT", "connect", Some(body), tx("settings-connect-updated"));
 }
 
 fn put_connect_bind(s: Settings, host: &str) {
     let mut body = connect_body(s);
     body["bind_host"] = json!(host);
-    bits::ask(s, "PUT", "connect", Some(body), "Bind address updated.");
+    bits::ask(s, "PUT", "connect", Some(body), tx("settings-bind-address-updated"));
 }
 
 fn connect_body(s: Settings) -> Value {
@@ -270,7 +271,7 @@ fn connect_body(s: Settings) -> Value {
 }
 
 fn pane_list(ui: &Ui, s: Settings) -> El {
-    let mut col = form::stack(ui).child(form::label(ui, "What the phone can do"));
+    let mut col = form::stack(ui).child(form::label(ui, tx("settings-what-the-phone-can-do")));
     let panes = logic::merge_connect_panes(s.connect.get().get("panes").unwrap_or(&Value::Null));
     for key in logic::PANE_KEYS {
         let on = Signal::new(panes.get(*key).and_then(|v| v.as_bool()).unwrap_or(false));
@@ -282,15 +283,15 @@ fn pane_list(ui: &Ui, s: Settings) -> El {
                 }
             });
         }
-        let toggle = form::toggle(ui, logic::pane_label(key), if locked { "Approvals stay on." } else { "" }, on);
+        let toggle = form::toggle(ui, tx_or(logic::pane_label(key)), if locked { tx("settings-approvals-stay-on") } else { String::new() }, on);
         let toggle = if locked { toggle.disabled(true) } else { toggle };
         let key_owned = (*key).to_string();
-        col = col.child(toggle).child(form::action(ui, format!("Apply {}", logic::pane_label(key)), "quiet", move || {
+        col = col.child(toggle).child(form::action(ui, txf("settings-apply", &[("name", tx_or(logic::pane_label(key)).into())]), "quiet", move || {
             let mut body = connect_body(s);
             if let Some(map) = body.get_mut("panes").and_then(|v| v.as_object_mut()) {
                 map.insert(key_owned.clone(), json!(on.get() || key_owned == "approvals"));
             }
-            bits::ask(s, "PUT", "connect", Some(body), "Phone panes updated.");
+            bits::ask(s, "PUT", "connect", Some(body), tx("settings-phone-panes-updated"));
         }));
     }
     col
@@ -299,9 +300,9 @@ fn pane_list(ui: &Ui, s: Settings) -> El {
 fn device_list(ui: &Ui, s: Settings) -> El {
     let rows = s.connect.get().get("devices").and_then(|v| v.as_array()).cloned().unwrap_or_default();
     if rows.is_empty() {
-        return form::hint(ui, "No paired phones yet.");
+        return form::hint(ui, tx("settings-no-paired-phones-yet"));
     }
-    let mut col = form::stack(ui).child(form::label(ui, "Paired phones"));
+    let mut col = form::stack(ui).child(form::label(ui, tx("settings-paired-phones")));
     for device in rows {
         let id = bits::str_of(&device, "id");
         if id.is_empty() {
@@ -312,9 +313,9 @@ fn device_list(ui: &Ui, s: Settings) -> El {
             if n.is_empty() { id.clone() } else { n }
         };
         let revoke_id = id.clone();
-        col = col.child(form::action(ui, format!("Revoke {name}"), "danger", move || {
+        col = col.child(form::action(ui, txf("settings-revoke", &[("name", name.to_string().into())]), "danger", move || {
             let path = format!("connect/devices/{revoke_id}/revoke");
-            bits::ask(s, "POST", &path, Some(json!({})), "Phone revoked.");
+            bits::ask(s, "POST", &path, Some(json!({})), tx("settings-phone-revoked"));
         }));
     }
     col
@@ -332,39 +333,39 @@ fn mobile_reach(ui: &Ui, s: Settings) -> El {
     let relay_url = Signal::new(bits::str_of(&mobile, "relay_url"));
     let message = mobile.get("status").map(|st| bits::str_of(st, "message")).unwrap_or_default();
     form::stack(ui)
-        .child(form::label(ui, "Reach this PC from mobile data"))
+        .child(form::label(ui, tx("settings-reach-this-pc-from-mobile-data")))
         .child(form::toggle(
             ui,
-            "Let my paired phone reach this PC from anywhere",
-            "No account and no VPN app. This PC opens one UDP port. Chats stay end-to-end encrypted.",
+            tx("settings-let-my-paired-phone-reach-this"),
+            tx("settings-no-account-and-no-vpn-app"),
             enabled,
         ))
-        .child(form::action(ui, "Apply mobile reach", "primary", move || {
-            bits::ask(s, "PUT", "connect", Some(json!({ "mobile_reach": enabled.get() })), "Mobile reach updated.");
+        .child(form::action(ui, tx("settings-apply-mobile-reach"), "primary", move || {
+            bits::ask(s, "PUT", "connect", Some(json!({ "mobile_reach": enabled.get() })), tx("settings-mobile-reach-updated"));
         }))
-        .child(form::hint(ui, if message.is_empty() { "Off. A phone on this Wi-Fi can still connect.".into() } else { message }))
-        .child(form::toggle(ui, "Get through carrier-grade NAT", "Try a direct connection when the provider shares one address. Re-pair after changing this.", punch))
-        .child(form::action(ui, "Apply NAT traversal", "quiet", move || {
-            bits::ask(s, "PUT", "connect", Some(json!({ "mobile_punch": punch.get() })), "NAT traversal updated.");
+        .child(form::hint(ui, if message.is_empty() { tx("settings-off-a-phone-on-this-wi").into() } else { message }))
+        .child(form::toggle(ui, tx("settings-get-through-carrier-grade-nat"), tx("settings-try-a-direct-connection-when-the"), punch))
+        .child(form::action(ui, tx("settings-apply-nat-traversal"), "quiet", move || {
+            bits::ask(s, "PUT", "connect", Some(json!({ "mobile_punch": punch.get() })), tx("settings-nat-traversal-updated"));
         }))
-        .child(bits::field(ui, "UDP port", port, "4433"))
-        .child(form::action(ui, "Apply port", "quiet", move || {
+        .child(bits::field(ui, tx("settings-udp-port"), port, "4433"))
+        .child(form::action(ui, tx("settings-apply-port"), "quiet", move || {
             let n = port.get().trim().parse::<u16>().unwrap_or(4433);
-            bits::ask(s, "PUT", "connect", Some(json!({ "mobile_port": n })), "UDP port updated.");
+            bits::ask(s, "PUT", "connect", Some(json!({ "mobile_port": n })), tx("settings-udp-port-updated"));
         }))
-        .child(bits::choice(ui, "Relay", &[("off", "Off"), ("custom", "Custom"), ("n0", "n0")], relay))
-        .child(bits::field(ui, "Relay URL", relay_url, "https://"))
-        .child(form::action(ui, "Apply relay", "quiet", move || {
+        .child(bits::choice(ui, tx("settings-relay"), &[("off", tx("settings-off")), ("custom", tx("settings-custom")), ("n0", "n0".to_string())], relay))
+        .child(bits::field(ui, tx("settings-relay-url"), relay_url, "https://"))
+        .child(form::action(ui, tx("settings-apply-relay"), "quiet", move || {
             bits::ask(
                 s,
                 "PUT",
                 "connect",
                 Some(json!({ "mobile_relay_mode": relay.get(), "mobile_relay_url": relay_url.get() })),
-                "Relay updated.",
+                tx("settings-relay-updated"),
             );
         }))
-        .child(form::action(ui, "Test again", "quiet", move || {
-            bits::ask(s, "POST", "connect/mobile/test", Some(json!({})), "Mobile reach test finished.");
+        .child(form::action(ui, tx("settings-test-again"), "quiet", move || {
+            bits::ask(s, "POST", "connect/mobile/test", Some(json!({})), tx("settings-mobile-reach-test-finished"));
         }))
 }
 
@@ -384,22 +385,22 @@ fn channels(ui: &Ui, s: Settings) -> El {
         let tunnel = w::text(&ui, move || tunnel_line(&s.tunnel.get())).variant("small");
         let denied = w::text(&ui, move || denied_line(&s.denied.get())).variant("small");
         form::stack(&ui)
-            .child(form::hint(&ui, "A webhook tunnel gives messengers an https address. Quick mode needs no account."))
+            .child(form::hint(&ui, tx("settings-a-webhook-tunnel-gives-messengers-an")))
             .child(tunnel)
-            .child(form::action(&ui, "Start quick tunnel", "primary", move || {
-                bits::ask(s, "POST", "messengers/tunnel/start", Some(json!({ "mode": "quick" })), "Tunnel starting.");
+            .child(form::action(&ui, tx("settings-start-quick-tunnel"), "primary", move || {
+                bits::ask(s, "POST", "messengers/tunnel/start", Some(json!({ "mode": "quick" })), tx("settings-tunnel-starting"));
             }))
-            .child(form::action(&ui, "Start named tunnel", "quiet", move || {
-                bits::ask(s, "POST", "messengers/tunnel/start", Some(json!({ "mode": "named" })), "Named tunnel starting.");
+            .child(form::action(&ui, tx("settings-start-named-tunnel"), "quiet", move || {
+                bits::ask(s, "POST", "messengers/tunnel/start", Some(json!({ "mode": "named" })), tx("settings-named-tunnel-starting"));
             }))
-            .child(form::action(&ui, "Stop tunnel", "danger", move || {
-                bits::ask(s, "POST", "messengers/tunnel/stop", Some(json!({})), "Tunnel stopping.");
+            .child(form::action(&ui, tx("settings-stop-tunnel"), "danger", move || {
+                bits::ask(s, "POST", "messengers/tunnel/stop", Some(json!({})), tx("settings-tunnel-stopping"));
             }))
-            .child(form::action(&ui, "Prepare Signal CLI", "quiet", move || {
-                bits::ask(s, "POST", "messengers/signal/ensure", Some(json!({})), "Signal CLI check finished.");
+            .child(form::action(&ui, tx("settings-prepare-signal-cli"), "quiet", move || {
+                bits::ask(s, "POST", "messengers/signal/ensure", Some(json!({})), tx("settings-signal-cli-check-finished"));
             }))
-            .child(form::hint(&ui, "Signal’s CLI needs Java on this computer. Temurin 21 is the build Remedy expects."))
-            .child(form::action(&ui, "Java download", "quiet", || {
+            .child(form::hint(&ui, tx("settings-signal-s-cli-needs-java-on")))
+            .child(form::action(&ui, tx("settings-java-download"), "quiet", || {
                 bits::open_http("https://adoptium.net/temurin/releases/?version=21");
             }))
             .child(denied)
@@ -476,7 +477,7 @@ fn messenger_card(ui: &Ui, s: Settings, id: &str) -> El {
                     }
                     write_draft(s, &id_t, &key_t, json!(v));
                 });
-                let placeholder = if kind == "secret" { "Leave blank to keep the saved secret" } else { "" };
+                let placeholder = if kind == "secret" { tx("settings-leave-blank-to-keep-the-saved") } else { String::new() };
                 fields = fields.child(bits::field(ui, &label, text, placeholder));
             }
         }
@@ -484,10 +485,10 @@ fn messenger_card(ui: &Ui, s: Settings, id: &str) -> El {
     let fields = bits::visible_when(fields, move || open.get());
     let id_mark = id.clone();
     form::stack(ui)
-        .child(w::row(ui).align(remedy_ui::layout::Align::Center).gap(form::gap(ui)).fill_width().child(w::badge(ui, logic::messenger_badge(&id))).child(w::text(ui, name).grow(1.0)).child(form::action(ui, "Details", "quiet", move || open.update(|v| *v = !*v))))
+        .child(w::row(ui).align(remedy_ui::layout::Align::Center).gap(form::gap(ui)).fill_width().child(w::badge(ui, logic::messenger_badge(&id))).child(w::text(ui, name).grow(1.0)).child(form::action(ui, tx("settings-details"), "quiet", move || open.update(|v| *v = !*v))))
         .child(form::hint(ui, bits::str_of(&row, "description")))
-        .child(form::toggle(ui, "Enabled", "Save sends this connector with the main Save button.", enabled))
-        .child(w::text(ui, move || format!("Status {}", bits::str_of(&messenger_row(s, &id_mark), "status"))).variant("small"))
+        .child(form::toggle(ui, tx("settings-enabled"), tx("settings-save-sends-this-connector-with-the"), enabled))
+        .child(w::text(ui, move || txf("settings-status", &[("v0", bits::str_of(&messenger_row(s, &id_mark), "status").to_string().into())])).variant("small"))
         .child(fields)
 }
 
@@ -521,27 +522,27 @@ fn write_draft(s: Settings, id: &str, key: &str, val: Value) {
 
 fn tunnel_line(v: &Value) -> String {
     if v.is_null() {
-        return "Tunnel status loads with Connect.".into();
+        return tx("settings-tunnel-status-loads-with-connect").into();
     }
     let running = v.get("running").and_then(|x| x.as_bool()).unwrap_or(false);
     let url = bits::str_of(v, "public_url");
     if running && !url.is_empty() {
-        format!("Tunnel running · {url}")
+        txf("settings-tunnel-running", &[("url", url.to_string().into())])
     } else if running {
-        "Tunnel running.".into()
+        tx("settings-tunnel-running-2").into()
     } else {
-        "Tunnel is stopped.".into()
+        tx("settings-tunnel-is-stopped").into()
     }
 }
 
 fn denied_line(v: &Value) -> String {
     let Some(rows) = v.as_array() else {
-        return "No blocked inbound messages.".into();
+        return tx("settings-no-blocked-inbound-messages").into();
     };
     if rows.is_empty() {
-        return "No blocked inbound messages.".into();
+        return tx("settings-no-blocked-inbound-messages").into();
     }
-    format!("{} blocked inbound message(s).", rows.len())
+    txf("settings-blocked-inbound-message-s", &[("v0", rows.len().to_string().into())])
 }
 
 fn assistant(ui: &Ui, s: Settings) -> El {
@@ -560,11 +561,11 @@ fn assistant(ui: &Ui, s: Settings) -> El {
         draft_on_change(s, enabled, "enabled");
         let planned = w::text(ui, move || planned_line(&s.assistant.get())).variant("small");
         form::stack(ui)
-            .child(form::hint(ui, "Calendar, mail, and budget stay on this computer. Connect asks before any account is linked."))
-            .child(form::toggle(ui, "Personal assistant", "Include the assistant in the next Save.", enabled))
-            .child(form::toggle(ui, "Morning brief preference", "Store your preferred brief hour. Schedule delivery with a routine in Grove.", brief))
-            .child(bits::field(ui, "Preferred brief hour (0–23)", hour, "7"))
-            .child(form::action(ui, "Keep brief preference in the draft", "quiet", move || {
+            .child(form::hint(ui, tx("settings-calendar-mail-and-budget-stay-on")))
+            .child(form::toggle(ui, tx("settings-personal-assistant"), tx("settings-include-the-assistant-in-the-next"), enabled))
+            .child(form::toggle(ui, tx("settings-morning-brief-preference"), tx("settings-store-your-preferred-brief-hour-schedule"), brief))
+            .child(bits::field(ui, tx("settings-preferred-brief-hour-0-23"), hour, "7"))
+            .child(form::action(ui, tx("settings-keep-brief-preference-in-the-draft"), "quiet", move || {
                 let n = hour.get().trim().parse::<i64>().unwrap_or(7).clamp(0, 23);
                 let mut draft = s.assistant_draft.get();
                 let mut brief_obj = draft.get("brief").cloned().unwrap_or_else(|| json!({}));
@@ -572,15 +573,15 @@ fn assistant(ui: &Ui, s: Settings) -> El {
                 bits::set_obj(&mut brief_obj, "hour_local", json!(n));
                 bits::set_obj(&mut draft, "brief", brief_obj);
                 s.assistant_draft.set(draft);
-                s.banner.set("Brief preference is included in the next Save.".into());
+                s.banner.set(tx("settings-brief-preference-is-included-in-the").into());
             }))
             .child(planned)
-            .child(form::action(ui, "Connect Google", "primary", {
+            .child(form::action(ui, tx("settings-connect-google"), "primary", {
                 let ui = ui.clone();
                 move || connect_google(&ui, s)
             }))
-            .child(form::action(ui, "Disconnect Google", "danger", move || {
-                bits::ask(s, "DELETE", "assistant/google", None, "Google disconnected.");
+            .child(form::action(ui, tx("settings-disconnect-google"), "danger", move || {
+                bits::ask(s, "DELETE", "assistant/google", None, tx("settings-google-disconnected"));
             }))
     })
 }
@@ -601,10 +602,10 @@ fn draft_on_change(s: Settings, local: Signal<bool>, key: &'static str) {
 
 fn planned_line(v: &Value) -> String {
     let Some(rows) = v.get("providers_planned").and_then(|p| p.as_array()) else {
-        return "Google is the account Remedy can connect. Outlook and Yahoo are planned.".into();
+        return tx("settings-google-is-the-account-remedy-can").into();
     };
     if rows.is_empty() {
-        return "Google is the account Remedy can connect.".into();
+        return tx("settings-google-is-the-account-remedy-can-2").into();
     }
     rows.iter()
         .map(|row| format!("{} ({})", bits::str_of(row, "name"), bits::str_of(row, "status")))
@@ -642,15 +643,15 @@ fn connect_google(ui: &Ui, s: Settings) {
     let notices = s.assistant.get().get("privacy").cloned().unwrap_or(Value::Null);
     let short = {
         let t = bits::str_of(&notices, "privacy_ai_short");
-        if t.is_empty() { "Calendar and mail text can be sent to your model when you ask.".into() } else { t }
+        if t.is_empty() { tx("settings-calendar-and-mail-text-can-be").into() } else { t }
     };
     let privacy_label = {
         let t = bits::str_of(&notices, "privacy_ai_checkbox");
-        if t.is_empty() { "I understand Remedy may send account text to my model.".into() } else { t }
+        if t.is_empty() { tx("settings-i-understand-remedy-may-send-account").into() } else { t }
     };
     let account_label = {
         let t = bits::str_of(&notices, "account_connect_checkbox");
-        if t.is_empty() { "I want Remedy to connect this account on this computer.".into() } else { t }
+        if t.is_empty() { tx("settings-i-want-remedy-to-connect-this").into() } else { t }
     };
     let holder: Rc<RefCell<Option<w::Modal>>> = Rc::new(RefCell::new(None));
     let dismiss = holder.clone();
@@ -670,36 +671,36 @@ fn connect_google(ui: &Ui, s: Settings) {
         .child(form::hint(ui, short))
         .child(w::check(ui, privacy_label, privacy))
         .child(w::check(ui, account_label, account))
-        .child(form::label(ui, "Google access"))
-        .child(w::check(ui, "Read Gmail messages", mail_read))
-        .child(w::check(ui, "Send Gmail messages", mail_send))
-        .child(w::check(ui, "Read and manage Google Calendar events", calendar_events))
-        .child(form::hint(ui, "Choose at least one permission to continue. Sign-in opens in your system browser."));
-    let secret_field = w::secret_input(ui, "OAuth client secret").placeholder("Optional");
+        .child(form::label(ui, tx("settings-google-access")))
+        .child(w::check(ui, tx("settings-read-gmail-messages"), mail_read))
+        .child(w::check(ui, tx("settings-send-gmail-messages"), mail_send))
+        .child(w::check(ui, tx("settings-read-and-manage-google-calendar-events"), calendar_events))
+        .child(form::hint(ui, tx("settings-choose-at-least-one-permission-to")));
+    let secret_field = w::secret_input(ui, tx("settings-oauth-client-secret")).placeholder(tx("settings-optional"));
     let watch = secret_field.clone();
     secret_field.observe_text(move || client_secret.set_if_changed(watch.value()));
     let credentials = form::stack(ui)
-        .child(bits::field(ui, "OAuth client ID", client_id, "Client ID"))
-        .child(form::label(ui, "OAuth client secret"))
+        .child(bits::field(ui, tx("settings-oauth-client-id"), client_id, tx("settings-client-id")))
+        .child(form::label(ui, tx("settings-oauth-client-secret")))
         .child(secret_field.el().fill_width());
     let body = body
         .child(bits::visible_when(credentials, move || ready.get() == Some(false)))
         .child(err_line)
-        .child(form::action(ui, "Continue", "primary", move || {
+        .child(form::action(ui, tx("concurrent-continue"), "primary", move || {
             if starting.get() {
                 return;
             }
             if !privacy.get() || !account.get() {
-                err.set("Accept both notices to continue.".into());
+                err.set(tx("settings-accept-both-notices-to-continue").into());
                 return;
             }
             if s.preview {
-                err.set("Not available in this preview.".into());
+                err.set(tx("settings-not-available-in-this-preview").into());
                 return;
             }
             let Some(ready) = ready.get() else {
                 if err.get().is_empty() {
-                    err.set("Waiting for Google setup details.".into());
+                    err.set(tx("settings-waiting-for-google-setup-details").into());
                 }
                 return;
             };
@@ -708,12 +709,12 @@ fn connect_google(ui: &Ui, s: Settings) {
                 .filter_map(|(id, selected)| selected.get().then_some(id))
                 .collect::<Vec<_>>();
             if permissions.is_empty() {
-                err.set("Choose at least one Google permission to continue.".into());
+                err.set(tx("settings-choose-at-least-one-google-permission").into());
                 return;
             }
             let id = client_id.get();
             if !ready && id.trim().is_empty() {
-                err.set("Client ID required for this install.".into());
+                err.set(tx("settings-client-id-required-for-this-install").into());
                 return;
             }
             let secret = client_secret.get();
@@ -754,12 +755,12 @@ fn connect_google(ui: &Ui, s: Settings) {
                 },
             );
         }))
-        .child(form::action(ui, "Close", "quiet", move || {
+        .child(form::action(ui, tx("close"), "quiet", move || {
             if let Some(modal) = dismiss.borrow().as_ref() {
                 modal.close();
             }
         }));
-    let modal = w::modal(ui, "Connect Google", body, true);
+    let modal = w::modal(ui, tx("settings-connect-google"), body, true);
     *holder.borrow_mut() = Some(modal);
 }
 
@@ -796,21 +797,21 @@ fn start_google(
         });
         if !valid || state.is_empty() || !state.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
             let _ = starting.try_set(false);
-            let _ = err.try_set("Remedy received an invalid Google sign-in link.".into());
+            let _ = err.try_set(tx("settings-remedy-received-an-invalid-google-sign").into());
             return;
         }
         let Some(app) = super::prefs::host() else {
             let _ = starting.try_set(false);
-            let _ = err.try_set("The system browser is unavailable.".into());
+            let _ = err.try_set(tx("settings-the-system-browser-is-unavailable").into());
             return;
         };
         app.open_url(url, move |result| {
             let _ = starting.try_set(false);
             if result.is_err() {
-                let _ = err.try_set("The system browser could not be opened.".into());
+                let _ = err.try_set(tx("settings-the-system-browser-could-not-be").into());
                 return;
             }
-            let _ = s.banner.try_set("Finish Google sign-in in your system browser.".into());
+            let _ = s.banner.try_set(tx("settings-finish-google-sign-in-in-your").into());
             let _ = close_when.try_set(true);
             poll_google(s, state, Instant::now() + Duration::from_secs(300));
         });
@@ -824,16 +825,16 @@ fn poll_google(s: Settings, state: String, deadline: Instant) {
             return;
         }
         if Instant::now() >= deadline {
-            let _ = s.banner.try_set("Google sign-in expired. Try connecting again.".into());
+            let _ = s.banner.try_set(tx("settings-google-sign-in-expired-try-connecting").into());
             return;
         }
         let path = format!("assistant/google/oauth/status?state={state}");
         super::http::request(s, "GET", path, None, move |out| match out {
             Ok(value) if value.get("status").and_then(Value::as_str) == Some("connected") => {
-                let _ = s.banner.try_set("Google connected.".into());
+                let _ = s.banner.try_set(tx("settings-google-connected").into());
             }
             Ok(value) if value.get("status").and_then(Value::as_str) == Some("error") => {
-                let _ = s.banner.try_set(state::jstr(&value, "error", "Google sign-in failed."));
+                let _ = s.banner.try_set(state::jstr(&value, "error", &tx("settings-google-sign-in-failed")));
             }
             _ => poll_google(s, state, deadline),
         });
@@ -845,20 +846,20 @@ fn mcp(ui: &Ui, s: Settings) -> El {
         form::stack(ui)
             .child(form::hint(
                 ui,
-                "Run Remedy as an MCP server so other tools on this machine can use skills and plans. Same owner, local only.",
+                tx("settings-run-remedy-as-an-mcp-server"),
             ))
             .child(w::text(ui, "remedy-runtime mcp serve").variant("code"))
-            .child(form::hint(ui, "remedy-runtime is in the folder Remedy Desktop is installed in. Give its full path if that folder is not on your PATH."))
-            .child(form::label(ui, "MCP client JSON"))
+            .child(form::hint(ui, tx("settings-remedy-runtime-is-in-the-folder")))
+            .child(form::label(ui, tx("settings-mcp-client-json")))
             .child(w::text(
                 ui,
                 "{\n  \"mcpServers\": {\n    \"remedy\": {\n      \"command\": \"remedy-runtime\",\n      \"args\": [\"mcp\", \"serve\"]\n    }\n  }\n}",
             ).variant("code"))
-            .child(form::hint(ui, "The command and JSON are shown here. This shell has no separate clipboard control."))
-            .child(form::hint(ui, "Tools: skill list, search, and get; plan list and show. Script run stays opt-in."))
-            .child(form::hint(ui, "Quarantined skills stay blocked until you trust them in Skills."))
-            .child(form::hint(ui, "Script execution: set REMEDY_MCP_ALLOW_RUN=1 (owner choice). Logs go to stderr."))
-            .child(w::link(ui, "Open CLI & API help", || {
+            .child(form::hint(ui, tx("settings-the-command-and-json-are-shown")))
+            .child(form::hint(ui, tx("settings-tools-skill-list-search-and-get")))
+            .child(form::hint(ui, tx("settings-quarantined-skills-stay-blocked-until-you")))
+            .child(form::hint(ui, tx("settings-script-execution-set-remedy-mcp-allow")))
+            .child(w::link(ui, tx("settings-open-cli-api-help"), || {
                 bits::open_help_topic("10-cli-and-api");
             }))
     })

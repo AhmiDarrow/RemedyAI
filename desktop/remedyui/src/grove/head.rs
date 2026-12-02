@@ -14,6 +14,7 @@ use remedy_ui::{El, Ui, show};
 use super::api::{Activity, HeadChild, HeadRoutine};
 use super::logic::{self, ScheduleChoice};
 use super::state::Grove;
+use super::{say, sayer, tr};
 
 pub(super) fn head_block(ui: &Ui, grove: Grove) -> El {
     let unit = ui.theme().spacing.unit;
@@ -29,7 +30,11 @@ pub(super) fn head_block(ui: &Ui, grove: Grove) -> El {
         })
         .semantics({
             let g = grove.clone();
-            move || Semantics::new(Role::Group).label(format!("{} and her side jobs", g.partner()))
+            let u = ui.clone();
+            move || {
+                Semantics::new(Role::Group)
+                    .label(say(&u, "grove-head-side-jobs-label", &[("name", g.partner().into())]))
+            }
         })
         .child(head_row(ui, grove.clone()))
         .child(settings_panel(ui, grove.clone()))
@@ -68,9 +73,10 @@ pub(super) fn house_block(ui: &Ui, grove: Grove) -> El {
         })
         .semantics({
             let g = grove.clone();
+            let u = ui.clone();
             move || {
                 Semantics::new(Role::Group)
-                    .label(format!("{}'s routines and recent activity", g.partner()))
+                    .label(say(&u, "grove-head-routines-label", &[("name", g.partner().into())]))
             }
         })
         .child(seen)
@@ -90,9 +96,10 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
             .on_click(move || g.go_home())
             .semantics({
                 let g = grove.clone();
+                let u = ui.clone();
                 move || {
                     Semantics::new(Role::Button)
-                        .label(format!("Open {}'s own conversation", g.partner()))
+                        .label(say(&u, "grove-head-open-own", &[("name", g.partner().into())]))
                         .action(Action::Click)
                 }
             })
@@ -125,11 +132,12 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
         .variant("muted")
         .text({
             let g = grove.clone();
+            let u = ui.clone();
             move || {
                 if g.head.get().is_some_and(|h| h.heartbeat.enabled) {
-                    "Always on".to_string()
+                    tr(&u, "grove-head-always-on")
                 } else {
-                    "On call".to_string()
+                    tr(&u, "grove-head-on-call")
                 }
             }
         })
@@ -137,11 +145,13 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
         .layout(|l| l.shrink = 0.0);
     let status = w::text(ui, "").text({
         let g = grove.clone();
-        move || status_line(&g)
+        let u = ui.clone();
+        move || status_line(&u, &g)
     });
     let watch = {
         let g = grove.clone();
-        w::button(ui, "Keep watch", move || {
+        let (u1, u2) = (ui.clone(), ui.clone());
+        w::button(ui, move || tr(&u1, "grove-head-keep-watch"), move || {
             let on = g.head.get().is_some_and(|h| h.heartbeat.enabled);
             g.toggle_watch(!on);
         })
@@ -151,7 +161,7 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
             move || {
                 let on = g.head.get().is_some_and(|h| h.heartbeat.enabled);
                 Semantics::new(Role::Switch)
-                    .label("Keep watch")
+                    .label(tr(&u2, "grove-head-keep-watch"))
                     .checked(on)
                     .action(Action::Click)
             }
@@ -159,13 +169,14 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
     };
     let g = grove.clone();
     let expanded = grove.settings_open;
-    let gear = w::button(ui, "Settings", move || {
+    let (gear_u1, gear_u2) = (ui.clone(), ui.clone());
+    let gear = w::button(ui, move || tr(&gear_u1, "status-settings"), move || {
         g.settings_open.update(|v| *v = !*v);
     })
     .variant("quiet")
     .semantics(move || {
         Semantics::new(Role::Button)
-            .label("Settings")
+            .label(tr(&gear_u2, "status-settings"))
             .expanded(expanded.get())
             .action(Action::Click)
     });
@@ -180,7 +191,9 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
             .child(name)
             .child(tag)
             .child(status.variant("muted"));
-        let ask = w::button(ui, "Ask Remedy", move || grove.focus_composer()).variant("primary");
+        let ask_u = ui.clone();
+        let ask = w::button(ui, move || tr(&ask_u, "grove-head-ask"), move || grove.focus_composer())
+            .variant("primary");
         return w::column(ui)
             .gap(unit * 2.0)
             .child(
@@ -221,38 +234,31 @@ fn head_row(ui: &Ui, grove: Grove) -> El {
         .child(gear.layout(|l| l.shrink = 0.0))
 }
 
-fn status_line(grove: &Grove) -> String {
+fn status_line(ui: &Ui, grove: &Grove) -> String {
     let Some(head) = grove.head.get() else {
-        return "Here when you need me".into();
+        return tr(ui, "grove-status-idle");
     };
     let children = grove.children.get();
     let working = children.iter().filter(|c| c.state == "working").count();
     let any = head.state == "working" || working > 0;
     if any {
         return if working > 0 {
-            format!(
-                "Working — {working} side job{} going",
-                if working > 1 { "s" } else { "" }
-            )
+            say(ui, "grove-status-working-jobs", &[("count", working.into())])
         } else {
-            "Working on something for you".into()
+            tr(ui, "grove-status-working")
         };
     }
     let need = children.iter().filter(|c| logic::needs_owner(&c.state)).count();
     if need > 0 {
-        return format!(
-            "{need} side job{} need{} you",
-            if need > 1 { "s" } else { "" },
-            if need > 1 { "" } else { "s" }
-        );
+        return say(ui, "grove-status-need-you", &[("count", need.into())]);
     }
     if head.heartbeat.enabled && !head.heartbeat.last_note.is_empty() {
         return head.heartbeat.last_note;
     }
     if head.heartbeat.enabled {
-        "Keeping watch".into()
+        tr(ui, "grove-status-watching")
     } else {
-        "Here when you need me".into()
+        tr(ui, "grove-status-idle")
     }
 }
 
@@ -310,7 +316,10 @@ fn child_row(ui: &Ui, grove: &Grove, child: &HeadChild) -> El {
     let title = w::text(ui, move || job.with(|c| c.label.clone()))
         .variant("strong").fill_width().max_lines(2);
     w::full_text_tooltip(&title);
-    let status = w::text(ui, move || job.with(|c| logic::state_words(&c.state).to_owned()))
+    let status = w::text(ui, {
+        let u = ui.clone();
+        move || job.with(|c| tr(&u, logic::state_key(&c.state)))
+    })
         .variant("muted").truncate();
     let report = show(ui, move || job.with(|c| !c.last_report.trim().is_empty()), {
         let ui = ui.clone();
@@ -324,10 +333,11 @@ fn child_row(ui: &Ui, grove: &Grove, child: &HeadChild) -> El {
     let open = {
         let g = grove.clone();
         let id = id.clone();
-        w::button(ui, "Open", move || g.open_child(&id))
+        let (u1, u2) = (ui.clone(), ui.clone());
+        w::button(ui, move || tr(&u1, "grove-open"), move || g.open_child(&id))
             .semantics(move || job.with(|c| {
                 Semantics::new(Role::Button)
-                    .label(format!("Open side job: {}", c.label))
+                    .label(say(&u2, "grove-child-open-label", &[("label", c.label.as_str().into())]))
                     .action(Action::Click)
             }))
     };
@@ -340,10 +350,13 @@ fn child_row(ui: &Ui, grove: &Grove, child: &HeadChild) -> El {
         move || {
             let g = g.clone();
             let id = id.clone();
-            w::button(&ui, "Stop", move || g.stop_child(&id))
+            let (u1, u2) = (ui.clone(), ui.clone());
+            w::button(&ui, move || tr(&u1, "composer-stop"), move || g.stop_child(&id))
                 .variant("quiet")
                 .semantics(move || job.with(|c| {
-                    Semantics::new(Role::Button).label(format!("Stop {}", c.label)).action(Action::Click)
+                    Semantics::new(Role::Button)
+                        .label(say(&u2, "grove-child-stop-label", &[("label", c.label.as_str().into())]))
+                        .action(Action::Click)
                 }))
         }
     }).el();
@@ -354,10 +367,13 @@ fn child_row(ui: &Ui, grove: &Grove, child: &HeadChild) -> El {
         move || {
             let g = g.clone();
             let id = id.clone();
-            w::button(&ui, "Clear", move || g.forget_child(&id))
+            let (u1, u2) = (ui.clone(), ui.clone());
+            w::button(&ui, move || tr(&u1, "grove-child-clear"), move || g.forget_child(&id))
                 .variant("quiet")
                 .semantics(move || job.with(|c| {
-                    Semantics::new(Role::Button).label(format!("Clear {}", c.label)).action(Action::Click)
+                    Semantics::new(Role::Button)
+                        .label(say(&u2, "grove-child-clear-label", &[("label", c.label.as_str().into())]))
+                        .action(Action::Click)
                 }))
         }
     }).el();
@@ -413,9 +429,12 @@ mod tests {
             let card = app.find(Role::Group, label).unwrap();
             let card_bounds = card.bounds().unwrap();
             assert!(card_bounds.height() < 180.0, "{width}px: {card_bounds:?}");
-            let open_label = format!("Open side job: {label}");
+            let say_en = |id: &str| {
+                crate::fmt_in("en-US", id, None, &[("label", label.into())])
+            };
+            let open_label = say_en("grove-child-open-label");
             let open = app.find(Role::Button, &open_label).unwrap();
-            let stop = app.find(Role::Button, &format!("Stop {label}")).unwrap();
+            let stop = app.find(Role::Button, &say_en("grove-child-stop-label")).unwrap();
             for button in [&open, &stop] {
                 let bounds = button.bounds().unwrap();
                 assert!(bounds.min.x >= card_bounds.min.x && bounds.max.x <= card_bounds.max.x);
@@ -427,8 +446,8 @@ mod tests {
             });
             app.frames(3);
             assert_eq!(app.find(Role::Button, &open_label).unwrap().id(), open.id());
-            assert!(app.find(Role::Button, &format!("Stop {label}")).is_none());
-            assert!(app.find(Role::Button, &format!("Clear {label}")).is_some());
+            assert!(app.find(Role::Button, &say_en("grove-child-stop-label")).is_none());
+            assert!(app.find(Role::Button, &say_en("grove-child-clear-label")).is_some());
             assert!(app.reader_view().iter().any(|node| node.name.as_deref() == Some("Ran out of time.")));
             assert!(app.press(Role::Button, &open_label));
             assert_eq!(grove.place.get(), super::super::state::Place::Child("verification".into()));
@@ -444,15 +463,16 @@ fn add_job(ui: &Ui, grove: Grove) -> El {
         move || {
             let cap = w::text(&ui, "").variant("muted").text({
                 let g = g.clone();
+                let u = ui.clone();
                 move || {
                     g.head
                         .get()
                         .map(|h| {
                             if h.capacity.paused {
-                                "PC busy — jobs wait".into()
+                                tr(&u, "grove-cap-busy")
                             } else {
                                 let free = (h.capacity.slots - h.capacity.busy).max(0);
-                                format!("{free} of {} free", h.capacity.slots)
+                                say(&u, "grove-cap-free", &[("free", free.into()), ("total", h.capacity.slots.into())])
                             }
                         })
                         .unwrap_or_default()
@@ -463,7 +483,8 @@ fn add_job(ui: &Ui, grove: Grove) -> El {
                 .gap(ui.theme().spacing.unit)
                 .child(w::button(&ui, {
                     let g = g.clone();
-                    move || format!("+ Give {} a side job", g.partner())
+                    let u = ui.clone();
+                    move || say(&u, "grove-add-job", &[("name", g.partner().into())])
                 }, {
                     let g = g.clone();
                     move || g.job_open.set(true)
@@ -484,15 +505,16 @@ fn add_job(ui: &Ui, grove: Grove) -> El {
 
 fn job_form(ui: &Ui, grove: Grove) -> El {
     let unit = ui.theme().spacing.unit;
-    let task = w::text_area(ui, "Side job")
-        .placeholder("What should this side job do? Be complete — it works on its own and reports back.");
-    let label = w::text_input(ui, "Short name").placeholder("Short name (optional)").max_length(60);
+    let task = w::text_area(ui, tr(ui, "grove-job-field")).placeholder(tr(ui, "grove-job-placeholder"));
+    let label = w::text_input(ui, tr(ui, "grove-job-name"))
+        .placeholder(tr(ui, "grove-job-name-hint"))
+        .max_length(60);
     let t = task.clone();
     let l = label.clone();
     let g = grove.clone();
-    let start = w::button(ui, "Start", move || g.spawn_job(&t.value(), &l.value()));
+    let start = w::button(ui, tr(ui, "grove-job-start"), move || g.spawn_job(&t.value(), &l.value()));
     let g = grove.clone();
-    let cancel = w::button(ui, "Cancel", move || g.job_open.set(false)).variant("quiet");
+    let cancel = w::button(ui, tr(ui, "cancel"), move || g.job_open.set(false)).variant("quiet");
     w::column(ui)
         .gap(unit)
         .child(task.el())
@@ -534,25 +556,24 @@ fn settings(ui: &Ui, grove: Grove) -> El {
         .iter()
         .map(|m| {
             if *m < 60 {
-                format!("{m} minutes")
+                say(ui, "grove-set-every-minutes", &[("count", (*m).into())])
             } else {
-                let h = m / 60;
-                format!("{h} hour{}", if h > 1 { "s" } else { "" })
+                say(ui, "grove-set-every-hours", &[("count", (m / 60).into())])
             }
         })
         .collect();
-    let every = w::select(ui, "How often", labels, selected);
-    let qs = w::text_input(ui, "Quiet from");
-    let qe = w::text_input(ui, "Quiet until");
+    let every = w::select(ui, tr(ui, "grove-set-how-often"), labels, selected);
+    let qs = w::text_input(ui, tr(ui, "grove-set-quiet-from"));
+    let qe = w::text_input(ui, tr(ui, "grove-set-quiet-until"));
     if let Some(h) = &head {
         qs.set_value(&h.heartbeat.quiet_start);
         qe.set_value(&h.heartbeat.quiet_end);
     }
     let recent = head.as_ref().map(|h| h.recent_channels.clone()).unwrap_or_default();
-    let mut channel_labels = vec!["Grove only".to_string()];
+    let mut channel_labels = vec![tr(ui, "grove-set-grove-only")];
     for c in &recent {
         let who = if c.username.is_empty() { c.chat_id.as_str() } else { c.username.as_str() };
-        channel_labels.push(format!("{} · {who}", c.channel));
+        channel_labels.push(say(ui, "grove-set-channel", &[("channel", c.channel.as_str().into()), ("who", who.into())]));
     }
     let current = head.as_ref().and_then(|h| h.owner_channel.clone());
     let channel_index = current
@@ -561,7 +582,7 @@ fn settings(ui: &Ui, grove: Grove) -> El {
         .map(|i| i + 1)
         .unwrap_or(0);
     let channel_sel = Signal::new(channel_index);
-    let channel = w::select(ui, "Send updates to", channel_labels, channel_sel);
+    let channel = w::select(ui, tr(ui, "grove-set-send-to"), channel_labels, channel_sel);
     let seen = Rc::new(Cell::new(channel_index));
     let recent_c = recent.clone();
     let g = grove.clone();
@@ -580,43 +601,44 @@ fn settings(ui: &Ui, grove: Grove) -> El {
     let note = head
         .as_ref()
         .map(|h| {
-            let mut s = format!("This PC: {}", h.capacity_note);
             if h.capacity.memory_known {
-                s.push_str(&format!(" {}% memory free.", h.capacity.free_mem_pct));
+                say(
+                    ui,
+                    "grove-set-pc-memory",
+                    &[("note", h.capacity_note.as_str().into()), ("pct", h.capacity.free_mem_pct.into())],
+                )
+            } else {
+                say(ui, "grove-set-pc", &[("note", h.capacity_note.as_str().into())])
             }
-            s
         })
         .unwrap_or_default();
     let qs_f = qs.clone();
     let qe_f = qe.clone();
     let g = grove.clone();
-    let save = w::button(ui, "Save", move || {
+    let save = w::button(ui, tr(ui, "grove-save"), move || {
         let idx = selected.get().min(choices.len() - 1);
         g.save_heartbeat(choices[idx], qs_f.value(), qe_f.value());
     });
     let g = grove.clone();
-    let close = w::button(ui, "Close", move || g.settings_open.set(false)).variant("quiet");
+    let close = w::button(ui, tr(ui, "close"), move || g.settings_open.set(false)).variant("quiet");
     let mut col = w::column(ui)
         .gap(unit)
-        .semantics(Semantics::new(Role::Group).label("Always-on settings"))
-        .child(w::text(ui, "Look around every"))
+        .semantics(Semantics::new(Role::Group).label(tr(ui, "grove-set-label")))
+        .child(w::text(ui, tr(ui, "grove-set-look")))
         .child(every)
-        .child(w::text(ui, "Quiet hours"))
+        .child(w::text(ui, tr(ui, "grove-set-quiet-hours")))
         .child(qs.el())
-        .child(w::text(ui, "to"))
+        .child(w::text(ui, tr(ui, "grove-set-to")))
         .child(qe.el())
-        .child(w::text(ui, "Send updates to"))
+        .child(w::text(ui, tr(ui, "grove-set-send-to")))
         .child(channel);
     if recent.is_empty() {
-        col = col.child(w::text(
-            ui,
-            "To get updates on your phone, message Remedy once from Telegram, Discord or another connected chat, then pick it here.",
-        ).variant("muted"));
+        col = col.child(w::text(ui, tr(ui, "grove-set-phone-hint")).variant("muted"));
     }
     // Her nights: off until the owner turns them on. The check follows the
     // runtime's state, and a click asks the runtime to change it.
     let nights = Signal::new(grove.vigil_on.get());
-    let night_check = w::check(ui, "Give her the quiet hours for her own thinking", nights).bind({
+    let night_check = w::check(ui, tr(ui, "grove-set-nights"), nights).bind({
         let g = grove.clone();
         move || {
             let (want, have) = (nights.get(), g.vigil_on.get());
@@ -632,10 +654,7 @@ fn settings(ui: &Ui, grove: Grove) -> El {
     col.child(night_check)
         .child(follow)
         .child(
-            w::text(
-                ui,
-                "At night she tidies what she learned, dreams on recent work, and tells you in the morning. It runs on this PC, calls no model, and sends nothing.",
-            )
+            w::text(ui, tr(ui, "grove-set-nights-note"))
             .variant("muted")
             .layout(|l| {
                 l.width = Length::Percent(1.0);
@@ -651,8 +670,8 @@ fn routines(ui: &Ui, grove: Grove) -> El {
     let header = w::row(ui)
         .align(Align::Center)
         .justify(remedy_ui::layout::Justify::SpaceBetween)
-        .child(w::heading(ui, 3, "Routines"))
-        .child(w::button(ui, "+ New", {
+        .child(w::heading(ui, 3, tr(ui, "grove-routines")))
+        .child(w::button(ui, tr(ui, "grove-routine-new"), {
             let ui = ui.clone();
             let g = grove.clone();
             move || open_routine(&ui, g.clone(), None)
@@ -663,13 +682,7 @@ fn routines(ui: &Ui, grove: Grove) -> El {
             let ui = ui.clone();
             let g = grove.clone();
             move || {
-                w::text(
-                    &ui,
-                    format!(
-                        "Standing jobs on a clock — “every weekday at 7, brief me”. Reminders cost nothing; tasks have {} do the work.",
-                        g.partner()
-                    ),
-                )
+                w::text(&ui, say(&ui, "grove-routines-empty", &[("name", g.partner().into())]))
                 .variant("muted")
             }
         })
@@ -693,34 +706,31 @@ fn routines(ui: &Ui, grove: Grove) -> El {
 fn routine_row(ui: &Ui, grove: &Grove, routine: &HeadRoutine) -> El {
     let unit = ui.theme().spacing.unit;
     let next = if routine.enabled {
-        logic::relative_when(Some(&routine.next_run), now_ms())
+        logic::relative_when(&sayer(ui), Some(&routine.next_run), now_ms())
     } else {
         String::new()
     };
+    let join = |head: String, tail: &str| say(ui, "grove-joined", &[("head", head.into()), ("tail", tail.into())]);
     let mut sub = routine.when.clone();
     if !next.is_empty() {
-        sub.push_str(" · next ");
-        sub.push_str(&next);
+        sub = say(ui, "grove-routine-next", &[("head", sub.into()), ("when", next.as_str().into())]);
     }
     if !routine.last_state.is_empty() && routine.last_state != "done" {
-        sub.push_str(" · ");
-        sub.push_str(logic::state_words(&routine.last_state));
+        sub = join(sub, &tr(ui, logic::state_key(&routine.last_state)));
     }
     // Run history as the server keeps it: last run, count, and what it came to.
     let mut history = String::new();
     if routine.runs > 0 {
-        let last = logic::relative_when(Some(&routine.last_run), now_ms());
-        history = if routine.runs == 1 { "Ran once".into() } else { format!("Ran {} times", routine.runs) };
+        let last = logic::relative_when(&sayer(ui), Some(&routine.last_run), now_ms());
+        history = say(ui, "grove-routine-ran", &[("count", routine.runs.into())]);
         if !last.is_empty() {
-            history.push_str(" · last ");
-            history.push_str(&last);
+            history = say(ui, "grove-routine-last", &[("head", history.into()), ("when", last.as_str().into())]);
         }
         if !routine.last_summary.is_empty() {
-            history.push_str(" · ");
-            history.push_str(&routine.last_summary);
+            history = join(history, &routine.last_summary);
         }
     }
-    let edit = w::button(ui, format!("Edit {}", routine.title), {
+    let edit = w::button(ui, say(ui, "grove-routine-edit", &[("title", routine.title.as_str().into())]), {
         let (ui, g, r) = (ui.clone(), grove.clone(), routine.clone());
         move || open_routine(&ui, g.clone(), Some(r.clone()))
     })
@@ -738,13 +748,13 @@ fn routine_row(ui: &Ui, grove: &Grove, routine: &HeadRoutine) -> El {
     let on = routine.enabled;
     let g_sw = grove.clone();
     let id_sw = id.clone();
-    let switch = w::button(ui, if on { "Pause" } else { "Resume" }, move || {
+    let switch = w::button(ui, tr(ui, if on { "grove-routine-pause" } else { "grove-routine-resume" }), move || {
         g_sw.toggle_routine(&id_sw, !on);
     });
     let g_run = grove.clone();
     let id_run = id.clone();
     let title_run = title.clone();
-    let run = w::button(ui, format!("Run {title} now"), move || {
+    let run = w::button(ui, say(ui, "grove-routine-run", &[("title", title.as_str().into())]), move || {
         g_run.run_routine(&id_run, &title_run);
     })
     .variant("quiet");
@@ -752,17 +762,18 @@ fn routine_row(ui: &Ui, grove: &Grove, routine: &HeadRoutine) -> El {
     let id_del = id;
     let title_del = title;
     let ui_d = ui.clone();
-    let retire = w::button(ui, format!("Retire {title_del}"), move || {
+    let retire_label = say(ui, "grove-routine-retire", &[("title", title_del.as_str().into())]);
+    let retire = w::button(ui, retire_label, move || {
         let g = g_del.clone();
         let id = id_del.clone();
         let title = title_del.clone();
         w::dialog(
             &ui_d,
-            "Retire this routine",
-            format!("Retire “{title}”?"),
+            tr(&ui_d, "grove-routine-retire-title"),
+            say(&ui_d, "grove-routine-retire-ask", &[("title", title.as_str().into())]),
             vec![
-                w::DialogButton::new("Cancel", "quiet", || {}),
-                w::DialogButton::new("Retire", "danger", move || g.retire_routine(&id)),
+                w::DialogButton::new(tr(&ui_d, "cancel"), "quiet", || {}),
+                w::DialogButton::new(tr(&ui_d, "grove-routine-retire-button"), "danger", move || g.retire_routine(&id)),
             ],
         );
     })
@@ -770,7 +781,7 @@ fn routine_row(ui: &Ui, grove: &Grove, routine: &HeadRoutine) -> El {
     let row = w::row(ui)
         .align(Align::Center)
         .gap(unit)
-        .child(w::text(ui, if routine.mode == "remind" { "Remind" } else { "Task" }).variant("muted"))
+        .child(w::text(ui, tr(ui, if routine.mode == "remind" { "grove-routine-remind" } else { "grove-routine-task" })).variant("muted"))
         .child(open)
         .child(w::text(ui, sub).variant("muted"))
         .child(switch)
@@ -824,12 +835,13 @@ fn activity(ui: &Ui, grove: Grove) -> El {
                 move || {
                     w::button(&ui, {
                         let g = g.clone();
+                        let u = ui.clone();
                         move || {
                             let n = g.activity.get().len();
                             if g.show_all.get() {
-                                "Show less".into()
+                                tr(&u, "grove-show-less")
                             } else {
-                                format!("Show all {n}")
+                                say(&u, "grove-show-all", &[("count", n.into())])
                             }
                         }
                     }, move || g.show_all.update(|v| *v = !*v))
@@ -838,14 +850,15 @@ fn activity(ui: &Ui, grove: Grove) -> El {
             .el();
             let unseen = w::text(&ui, "").text({
                 let g = grove.clone();
+                let u = ui.clone();
                 move || {
                     let n = g.head.get().map(|h| h.activity_unseen).unwrap_or(0);
                     if n > 99 {
-                        "While you were away  99+".into()
+                        say(&u, "grove-away-count", &[("count", "99+".into())])
                     } else if n > 0 {
-                        format!("While you were away  {n}")
+                        say(&u, "grove-away-count", &[("count", n.into())])
                     } else {
-                        "While you were away".into()
+                        tr(&u, "grove-away")
                     }
                 }
             });
@@ -856,7 +869,7 @@ fn activity(ui: &Ui, grove: Grove) -> El {
                     w::row(&ui)
                         .align(Align::Center)
                         .child(unseen)
-                        .child(w::button(&ui, "Check now", move || g.check_now())),
+                        .child(w::button(&ui, tr(&ui, "grove-check-now"), move || g.check_now())),
                 )
                 .child(watch)
                 .child(col)
@@ -867,16 +880,20 @@ fn activity(ui: &Ui, grove: Grove) -> El {
 }
 
 fn activity_row(ui: &Ui, grove: &Grove, item: &Activity) -> El {
-    let when = logic::relative_when(Some(&item.ts), now_ms());
+    let when = logic::relative_when(&sayer(ui), Some(&item.ts), now_ms());
     let title = if !item.state.is_empty() && logic::needs_owner(&item.state) {
-        format!("{}  needs you", item.title)
+        say(ui, "grove-activity-needs-you", &[("title", item.title.as_str().into())])
     } else {
         item.title.clone()
     };
     let text = if item.detail.is_empty() {
-        format!("{title}  {when}")
+        say(ui, "grove-activity-line", &[("title", title.into()), ("when", when.into())])
     } else {
-        format!("{title} — {}  {when}", item.detail)
+        say(
+            ui,
+            "grove-activity-line-detail",
+            &[("title", title.into()), ("detail", item.detail.as_str().into()), ("when", when.into())],
+        )
     };
     if item.session_id.is_empty() {
         w::text(ui, text)
@@ -894,7 +911,7 @@ fn open_routine(ui: &Ui, grove: Grove, existing: Option<HeadRoutine>) -> () {
     let hours = [2_i64, 3, 4, 6, 8, 12];
     let old = existing.clone().unwrap_or_default();
     let edit_id = existing.as_ref().map(|r| r.routine_id.clone());
-    let heading = if existing.is_some() { "Edit routine" } else { "New routine" };
+    let heading = tr(ui, if existing.is_some() { "grove-routine-edit-heading" } else { "grove-routine-new-heading" });
     // weekdays, daily, weekly, hourly, every, once
     let (choice0, hours0) = match (old.kind.as_str(), old.every_minutes) {
         ("daily", _) => (1, 0),
@@ -914,27 +931,33 @@ fn open_routine(ui: &Ui, grove: Grove, existing: Option<HeadRoutine>) -> () {
         old.days.clone()
     });
     let phone = Signal::new(matches!(old.deliver.as_str(), "both" | "messenger"));
-    let what = w::text_area(ui, "What should Remedy do")
-        .placeholder("e.g. Check my inbox and calendar, then give me a short brief for the day");
+    let what = w::text_area(ui, tr(ui, "grove-rf-what")).placeholder(tr(ui, "grove-rf-what-hint"));
     what.set_value(&old.what);
-    let title = w::text_input(ui, "Name").placeholder("Name (optional)").max_length(120);
+    let title = w::text_input(ui, tr(ui, "grove-rf-name"))
+        .placeholder(tr(ui, "grove-rf-name-hint"))
+        .max_length(120);
     title.set_value(&old.title);
-    let at = w::text_input(ui, "At").placeholder("08:00");
+    let at = w::text_input(ui, tr(ui, "grove-rf-at")).placeholder("08:00");
     at.set_value(if old.at.is_empty() { "08:00" } else { &old.at });
-    let once = w::text_input(ui, "Date and time").placeholder(if was_once {
-        "YYYY-MM-DDTHH:MM (blank keeps the current time)"
-    } else {
-        "YYYY-MM-DDTHH:MM"
-    });
-    let hour_labels: Vec<String> = hours.iter().map(|h| format!("every {h} hours")).collect();
-    let when_labels = vec![
-        "Weekdays".into(),
-        "Every day".into(),
-        "Certain days".into(),
-        "Every hour".into(),
-        "Every few hours".into(),
-        "Once".into(),
-    ];
+    let once = w::text_input(ui, tr(ui, "grove-rf-datetime")).placeholder(tr(
+        ui,
+        if was_once { "grove-rf-once-keep" } else { "grove-rf-once-hint" },
+    ));
+    let hour_labels: Vec<String> = hours
+        .iter()
+        .map(|h| say(ui, "grove-rf-hours-option", &[("count", (*h).into())]))
+        .collect();
+    let when_labels: Vec<String> = [
+        "grove-when-weekdays",
+        "grove-when-daily",
+        "grove-when-days",
+        "grove-when-hourly",
+        "grove-when-every",
+        "grove-when-once",
+    ]
+    .iter()
+    .map(|id| tr(ui, id))
+    .collect();
     let can_phone = grove.head.get().is_some_and(|h| h.owner_channel.is_some());
     let slot: Rc<RefCell<Option<w::Modal>>> = Rc::new(RefCell::new(None));
     let err = Signal::new(String::new());
@@ -945,10 +968,11 @@ fn open_routine(ui: &Ui, grove: Grove, existing: Option<HeadRoutine>) -> () {
     let g = grove.clone();
     // Turns true when the server has the routine; only then does the dialog close.
     let saved = Signal::new(false);
-    let save = w::button(ui, "Save routine", move || {
+    let save_ui = ui.clone();
+    let save = w::button(ui, tr(ui, "grove-rf-save"), move || {
         let body_text = what_f.value().trim().to_string();
         if body_text.is_empty() {
-            err.set("Say what this routine does.".into());
+            err.set(tr(&save_ui, "grove-rf-err-empty"));
             return;
         }
         let picked = match choice.get() {
@@ -995,7 +1019,7 @@ fn open_routine(ui: &Ui, grove: Grove, existing: Option<HeadRoutine>) -> () {
         g.save_routine(edit_id.clone(), body, saved, err);
     });
     let slot_c = slot.clone();
-    let cancel = w::button(ui, "Cancel", move || {
+    let cancel = w::button(ui, tr(ui, "cancel"), move || {
         if let Some(m) = slot_c.borrow().clone() {
             m.close();
         }
@@ -1003,29 +1027,30 @@ fn open_routine(ui: &Ui, grove: Grove, existing: Option<HeadRoutine>) -> () {
     .variant("quiet");
     let mut form = w::column(ui)
         .gap(unit)
-        .child(w::heading(ui, 2, heading))
-        .child(w::button(ui, format!("{name} does it"), move || task_mode.set(true)))
-        .child(w::button(ui, "Just remind me", move || task_mode.set(false)))
+        .child(w::heading(ui, 2, heading.clone()))
+        .child(w::button(ui, say(ui, "grove-rf-does-it", &[("name", name.as_str().into())]), move || task_mode.set(true)))
+        .child(w::button(ui, tr(ui, "grove-rf-remind"), move || task_mode.set(false)))
         .child(what.el())
         .child(title.el())
-        .child(w::text(ui, "When"))
-        .child(w::select(ui, "When", when_labels, choice))
+        .child(w::text(ui, tr(ui, "grove-rf-when")))
+        .child(w::select(ui, tr(ui, "grove-rf-when"), when_labels, choice))
         .child(at.el())
-        .child(w::select(ui, "Hours", hour_labels, every_hours))
+        .child(w::select(ui, tr(ui, "grove-rf-hours"), hour_labels, every_hours))
         .child(once.el())
         .child(day_row(ui, days))
         .child(w::text(ui, "").variant("muted").text({
             let name = name.clone();
+            let u = ui.clone();
             move || {
                 if task_mode.get() {
-                    format!("{name} does this in the background when your PC has room, and stops to ask before paying, sending or deleting anything.")
+                    say(&u, "grove-rf-task-note", &[("name", name.as_str().into())])
                 } else {
-                    "Reminders run on your PC and use no AI.".into()
+                    tr(&u, "grove-rf-remind-note")
                 }
             }
         }));
     if can_phone {
-        form = form.child(w::check(ui, "Also send it to my phone chat", phone));
+        form = form.child(w::check(ui, tr(ui, "grove-rf-phone"), phone));
     }
     form = form
         .child(w::text(ui, "").variant("error").text(move || err.get()))
@@ -1038,7 +1063,7 @@ fn open_routine(ui: &Ui, grove: Grove, existing: Option<HeadRoutine>) -> () {
             }
         }
     }));
-    let modal = w::modal(ui, heading, form, true);
+    let modal = w::modal(ui, heading.as_str(), form, true);
     *slot.borrow_mut() = Some(modal);
 }
 
@@ -1047,13 +1072,7 @@ fn day_row(ui: &Ui, days: Signal<Vec<String>>) -> El {
     let mut row = w::row(ui).gap(ui.theme().spacing.unit);
     for code in codes {
         let code = code.to_string();
-        let label = {
-            let mut c = code.chars();
-            match c.next() {
-                Some(ch) => ch.to_uppercase().collect::<String>() + c.as_str(),
-                None => code.clone(),
-            }
-        };
+        let label = tr(ui, &format!("grove-day-{code}"));
         let days_b = days;
         let code_b = code.clone();
         row = row.child(w::button(ui, label, move || {

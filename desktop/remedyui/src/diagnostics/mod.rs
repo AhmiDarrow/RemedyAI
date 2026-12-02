@@ -18,6 +18,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use remedy_ui::i18n::Arg;
 use remedy_ui::reactive::{Signal, waker};
 use remedy_ui::{El, Ui};
 use serde_json::{Value, json};
@@ -39,6 +40,11 @@ pub struct DiagnosticsPanel {
     error: Signal<Option<String>>,
     snapshot: Signal<Option<model::DiagnosticsView>>,
     rounds: Signal<Vec<model::RoundLine>>,
+    /// The payloads behind `snapshot` and `rounds`, so a locale switch can word them again.
+    raw: Signal<Option<Value>>,
+    raw_rounds: Signal<Option<Value>>,
+    /// Locale tag the view text was built in; the window's, once the panel is mounted.
+    locale: Signal<String>,
     rows: Signal<Vec<model::HiveRow>>,
     live_posts: Signal<i64>,
     live_foragers: Signal<i64>,
@@ -131,12 +137,12 @@ impl DiagnosticsPanel {
     /// Sample snapshot for a golden. No network and no poll. The layer fills its parent.
     pub(crate) fn sample() -> Self {
         let panel = Self::build(true);
-        panel
-            .snapshot
-            .set(Some(model::view_from(&model::sample_snapshot())));
-        panel
-            .rounds
-            .set(model::rounds_from(&model::sample_rounds()));
+        let (snapshot, rounds) = (model::sample_snapshot(), model::sample_rounds());
+        let say = |id: &str, args: &[(&str, Arg)]| panel.say(id, args);
+        panel.snapshot.set(Some(model::view_from(&snapshot, &say)));
+        panel.rounds.set(model::rounds_from(&rounds, &say));
+        panel.raw.set(Some(snapshot));
+        panel.raw_rounds.set(Some(rounds));
         let roster = model::sample_roster();
         panel.apply_roster(roster);
         panel.hive_ready.set(true);
@@ -154,6 +160,9 @@ impl DiagnosticsPanel {
             error: Signal::new(None),
             snapshot: Signal::new(None),
             rounds: Signal::new(Vec::new()),
+            raw: Signal::new(None),
+            raw_rounds: Signal::new(None),
+            locale: Signal::new("en-US".to_string()),
             rows: Signal::new(Vec::new()),
             live_posts: Signal::new(0),
             live_foragers: Signal::new(0),
@@ -176,6 +185,27 @@ impl DiagnosticsPanel {
             hive_in_flight: Signal::new(None),
             session: Signal::new(0u64),
             timer: Signal::new(None),
+        }
+    }
+
+    /// A message in the locale the panel text was last built in.
+    fn say(&self, id: &str, args: &[(&str, Arg)]) -> String {
+        let tag = self.locale.get_untracked().unwrap_or_else(|_| "en-US".into());
+        crate::fmt_in(&tag, id, None, args)
+    }
+
+    /// Words the snapshot and the ledger again when the window's locale changed.
+    pub(crate) fn relocalize(&self, tag: &str) {
+        if self.locale.get_untracked().is_ok_and(|l| l == tag) {
+            return;
+        }
+        self.locale.set(tag.to_string());
+        let say = |id: &str, args: &[(&str, Arg)]| self.say(id, args);
+        if let Ok(Some(v)) = self.raw.get_untracked() {
+            self.snapshot.set(Some(model::view_from(&v, &say)));
+        }
+        if let Ok(Some(v)) = self.raw_rounds.get_untracked() {
+            self.rounds.set(model::rounds_from(&v, &say));
         }
     }
 
@@ -247,7 +277,7 @@ impl DiagnosticsPanel {
         let probe = self.probe.get();
         let panel = self.clone();
         let Ok(waker) = waker() else {
-            self.fail_diag(current, "Could not reach the runtime.".into());
+            self.fail_diag(current, self.say("diag-err-runtime", &[]));
             return;
         };
         let spawned = std::thread::Builder::new()
@@ -260,7 +290,7 @@ impl DiagnosticsPanel {
                 let _ = waker.post(move || panel.apply_diag(current, snap, ledger));
             });
         if spawned.is_err() {
-            self.fail_diag(current, "Could not reach the runtime.".into());
+            self.fail_diag(current, self.say("diag-err-runtime", &[]));
         }
     }
 
@@ -268,15 +298,25 @@ impl DiagnosticsPanel {
         if self.generation.get() != current {
             return;
         }
+        let say = |id: &str, args: &[(&str, Arg)]| self.say(id, args);
         match snap {
-            Ok(v) => self.snapshot.set(Some(model::view_from(&v))),
+            Ok(v) => {
+                self.snapshot.set(Some(model::view_from(&v, &say)));
+                self.raw.set(Some(v));
+            }
             Err(e) => self.error.set(Some(e)),
         }
         // A ledger failure clears the rounds list and leaves the snapshot alone.
-        self.rounds.set(match ledger {
-            Ok(v) => model::rounds_from(&v),
-            Err(_) => Vec::new(),
-        });
+        match ledger {
+            Ok(v) => {
+                self.rounds.set(model::rounds_from(&v, &say));
+                self.raw_rounds.set(Some(v));
+            }
+            Err(_) => {
+                self.rounds.set(Vec::new());
+                self.raw_rounds.set(None);
+            }
+        }
         self.loading.set(false);
         if self.in_flight.get() == Some(current) {
             self.in_flight.set(None);
@@ -306,8 +346,7 @@ impl DiagnosticsPanel {
         let panel = self.clone();
         let Ok(waker) = waker() else {
             self.hive_in_flight.set(None);
-            self.hive_error
-                .set(Some("Could not reach the runtime.".into()));
+            self.hive_error.set(Some(self.say("diag-err-runtime", &[])));
             return;
         };
         let spawned = std::thread::Builder::new()
@@ -320,8 +359,7 @@ impl DiagnosticsPanel {
             });
         if spawned.is_err() {
             self.hive_in_flight.set(None);
-            self.hive_error
-                .set(Some("Could not reach the runtime.".into()));
+            self.hive_error.set(Some(self.say("diag-err-runtime", &[])));
         }
     }
 
@@ -331,6 +369,9 @@ impl DiagnosticsPanel {
         }
         match roster {
             Ok(roster) => self.apply_roster(roster),
+            Err(e) if e.is_empty() => {
+                self.hive_error.set(Some(self.say("diag-hive-roster-failed", &[])));
+            }
             Err(e) => self.hive_error.set(Some(e)),
         }
         if self.hive_in_flight.get() == Some(current) {
@@ -379,15 +420,11 @@ impl DiagnosticsPanel {
             api::spawn,
             move |panel, op| match op {
                 Ok(op) if op.ok => {
-                    let text = if repeating {
-                        "Repeating task started."
-                    } else {
-                        "Task started."
-                    };
-                    panel.spawn_note.set(Some(SpawnNote {
-                        ok: true,
-                        text: text.into(),
-                    }));
+                    let text = panel.say(
+                        if repeating { "diag-hive-started-repeating" } else { "diag-hive-started-once" },
+                        &[],
+                    );
+                    panel.spawn_note.set(Some(SpawnNote { ok: true, text }));
                     panel.clear_goal.update(|n| *n = n.wrapping_add(1));
                     panel.spawning.set(false);
                     panel.hive_in_flight.set(None);
@@ -396,7 +433,9 @@ impl DiagnosticsPanel {
                 Ok(op) => {
                     panel.spawn_note.set(Some(SpawnNote {
                         ok: false,
-                        text: op.error.unwrap_or_else(|| "spawn failed".into()),
+                        text: op
+                            .error
+                            .unwrap_or_else(|| panel.say("diag-hive-spawn-failed", &[])),
                     }));
                     panel.spawning.set(false);
                 }
@@ -437,7 +476,7 @@ impl DiagnosticsPanel {
                 Ok(op) => {
                     panel.hive_error.set(Some(
                         op.error
-                            .unwrap_or_else(|| "Could not update this task.".into()),
+                            .unwrap_or_else(|| panel.say("diag-hive-update-failed", &[])),
                     ));
                     panel.hive_busy.set(false);
                 }
@@ -476,9 +515,10 @@ impl DiagnosticsPanel {
                     panel.load_hive(true);
                 }
                 Ok(op) => {
-                    panel
-                        .hive_error
-                        .set(Some(op.error.unwrap_or_else(|| "retire failed".into())));
+                    panel.hive_error.set(Some(
+                        op.error
+                            .unwrap_or_else(|| panel.say("diag-hive-retire-failed", &[])),
+                    ));
                     panel.hive_busy.set(false);
                 }
                 Err(e) => {
@@ -507,7 +547,7 @@ impl DiagnosticsPanel {
         // `spawn` drops its closure, so the callback lives in a slot both sides share.
         let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(apply)));
         let panel = self.clone();
-        let fail = "Could not reach the runtime.".to_string();
+        let fail = self.say("diag-err-runtime", &[]);
         let Ok(waker) = waker() else {
             if let Some(apply) = take_apply(&slot) {
                 apply(self, Err(fail));

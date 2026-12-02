@@ -26,6 +26,13 @@ use scratch::ScratchModel;
 use std::cell::RefCell;
 use terminal::TerminalModel;
 
+/// Looks `id` up in the locale of `ui`'s window (en-US before one is mounted).
+/// For models and host commands that have no tracked reader of their own.
+pub(crate) fn say_at(ui: Option<&Ui>, id: &str, args: &[(&str, remedy_ui::i18n::Arg)]) -> String {
+    let tag = ui.map_or_else(|| "en-US".to_string(), Ui::locale);
+    crate::fmt_in(&tag, id, None, args)
+}
+
 /// Slides this port owns. Sessions and Settings stay where they already live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlideId {
@@ -48,18 +55,19 @@ impl SlideId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SlideMeta {
-    pub label: &'static str,
+    /// Message key of the slide name.
+    pub key: &'static str,
     pub short: &'static str,
     pub popout: bool,
 }
 
 pub fn slide_meta(id: SlideId) -> SlideMeta {
     match id {
-        SlideId::Files => SlideMeta { label: "Files", short: "📁", popout: false },
-        SlideId::Terminal => SlideMeta { label: "Terminal", short: ">_", popout: true },
-        SlideId::Browser => SlideMeta { label: "Browser", short: "🌐", popout: true },
-        SlideId::Scratch => SlideMeta { label: "Scratch", short: "✎", popout: true },
-        SlideId::Automations => SlideMeta { label: "Automations", short: "⚡", popout: false },
+        SlideId::Files => SlideMeta { key: "slide-files", short: "📁", popout: false },
+        SlideId::Terminal => SlideMeta { key: "slide-terminal", short: ">_", popout: true },
+        SlideId::Browser => SlideMeta { key: "slide-browser", short: "🌐", popout: true },
+        SlideId::Scratch => SlideMeta { key: "slide-scratch", short: "✎", popout: true },
+        SlideId::Automations => SlideMeta { key: "slide-automations", short: "⚡", popout: false },
     }
 }
 

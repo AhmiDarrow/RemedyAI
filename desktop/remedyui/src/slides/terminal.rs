@@ -25,13 +25,14 @@ use std::time::Duration;
 /// Static screen for goldens. No cursor blink, no live shell.
 const PREVIEW_SCREEN: &[u8] = b"\r\nRemedy Desktop\r\nahmi@remedy:~/RemedyAI/desktop/src$ ";
 
-/// What the right-click menu offers: Copy when text is selected, otherwise Paste.
-/// No extra commands — Clear and Restart stay on the chrome, as in TerminalSlide.
+/// What the right-click menu offers, as message keys: Copy when text is selected,
+/// otherwise Paste. No extra commands — Clear and Restart stay on the chrome,
+/// as in TerminalSlide.
 pub fn terminal_context_items(has_selection: bool) -> Vec<&'static str> {
     if has_selection {
-        vec!["Copy"]
+        vec!["slides-terminal-copy"]
     } else {
-        vec!["Paste"]
+        vec!["slides-terminal-paste"]
     }
 }
 
@@ -68,7 +69,7 @@ fn shell_picker(ui: &Ui, model: &TerminalModel) -> El {
     let picked: Signal<usize> = Signal::new(index);
     let seen = Rc::new(Cell::new(index));
     let m = model.clone();
-    w::select(ui, "Shell", labels, picked).bind(move || {
+    w::select(ui, crate::messages().text(ui, "slides-terminal-shell"), labels, picked).bind(move || {
         let i = picked.get();
         if i == seen.get() {
             return;
@@ -146,7 +147,7 @@ impl TerminalModel {
         };
         let label = shell_label();
         let status = if cwd.is_empty() {
-            format!("Starting {label}…")
+            super::say_at(None, "slides-terminal-starting", &[("shell", label.as_str().into())])
         } else {
             format!("{label} · {cwd}")
         };
@@ -250,6 +251,18 @@ impl TerminalModel {
         }
     }
 
+    /// The window's locale tag, en-US before the panel is mounted.
+    fn locale(&self) -> String {
+        self.host
+            .borrow()
+            .as_ref()
+            .map_or_else(|| "en-US".to_string(), |h| h.ui().locale())
+    }
+
+    fn say(&self, id: &str, args: &[(&str, remedy_ui::i18n::Arg)]) -> String {
+        crate::fmt_in(&self.locale(), id, None, args)
+    }
+
     fn note_cwd(&self) {
         let cwd = self.cwd.get();
         if !self.started.get() {
@@ -291,13 +304,13 @@ impl TerminalModel {
             rows = rows.max(24);
         }
         let label = shell_label();
-        self.status.set(format!("Launching {label}…"));
+        self.status
+            .set(self.say("slides-terminal-launching", &[("shell", label.as_str().into())]));
         let Some(wake) = self.waker.borrow().clone() else {
             let msg = format!("\r\nFailed to start {label}: ui is not running\r\n");
             term.feeder().feed(msg.as_bytes());
             term.sync();
-            self.status
-                .set("Could not connect to the terminal. Reopen this panel to retry.".into());
+            self.status.set(self.say("slides-terminal-no-ui", &[]));
             return;
         };
         let feeder = term.feeder();
@@ -313,6 +326,8 @@ impl TerminalModel {
         let pending_size = Arc::clone(&self.pending_size);
         let launch_seq = self.launch_seq.clone();
         let workdir_owned = workdir.to_string();
+        let exited_text = self.say("slides-terminal-exited", &[]);
+        let tag = self.locale();
         // Never block the UI thread on ConPTY open/spawn. The posted
         // callback is Send, so it cannot capture Terminal/El; a bind on
         // `launch_seq` focuses and syncs on the UI thread.
@@ -328,6 +343,7 @@ impl TerminalModel {
                 let pty_id = Arc::clone(&pty_id);
                 let generation = Arc::clone(&generation);
                 let wake = wake.clone();
+                let exited_text = exited_text.clone();
                 let _ = wake.post(move || {
                     if generation.load(Ordering::Relaxed) != ticket {
                         return;
@@ -336,7 +352,7 @@ impl TerminalModel {
                         *slot = None;
                     }
                     feeder_exit.feed(b"\r\n[shell exited]\r\n");
-                    status.set("Shell exited — Restart to open again".into());
+                    status.set(exited_text);
                 });
             },
             {
@@ -371,7 +387,12 @@ impl TerminalModel {
                                 }
                                 let msg = format!("\r\nFailed to start {label}: {e}\r\n");
                                 feeder_err.feed(msg.as_bytes());
-                                status_done.set(format!("Error: {e}"));
+                                status_done.set(crate::fmt_in(
+                                    &tag,
+                                    "slides-terminal-error",
+                                    None,
+                                    &[("error", e.to_string().into())],
+                                ));
                                 launch_seq.update(|n| *n = n.wrapping_add(1));
                             }
                         }
@@ -451,7 +472,8 @@ impl TerminalModel {
         } else {
             format!("{label} · {path}")
         };
-        self.status.set(format!("Copied · {path}"));
+        self.status
+            .set(self.say("slides-terminal-copied", &[("path", path.as_str().into())]));
         let Some(host) = self.host.borrow().clone() else {
             return;
         };
@@ -556,10 +578,10 @@ pub fn body(ui: &Ui, model: &TerminalModel) -> El {
     let screen = screen.on_click(move || {
         term_focus.input_element().focus();
     });
-    w::tooltip(
-        &screen,
-        "Click to focus · Ctrl+Shift+C/V copy/paste · right-click paste · Esc exits fullscreen",
-    );
+    w::tooltip(&screen, {
+        let u = ui.clone();
+        move || crate::messages().text(&u, "slides-terminal-screen-tip")
+    });
 
     if !model.preview {
         let m = model.clone();
@@ -623,11 +645,12 @@ fn chrome(ui: &Ui, model: &TerminalModel, unit: f32, colors: &remedy_ui::style::
         })
         .semantics({
             let m = model.clone();
+            let u = ui.clone();
             move || {
                 let label = if m.cwd.get().is_empty() {
                     m.status.get()
                 } else {
-                    "Copy working directory".into()
+                    crate::messages().text(&u, "slides-terminal-copy-cwd")
                 };
                 Semantics::new(Role::Button)
                     .label(label)
@@ -642,41 +665,47 @@ fn chrome(ui: &Ui, model: &TerminalModel, unit: f32, colors: &remedy_ui::style::
         .clip();
     w::tooltip(&status, {
         let m = model.clone();
+        let u = ui.clone();
         move || {
             let cwd = m.cwd.get();
             if cwd.is_empty() {
                 m.status.get()
             } else {
-                format!("{cwd} — click to copy cwd")
+                crate::fmt_ui(&u, "slides-terminal-cwd-tip", &[("cwd", cwd.into())])
             }
         }
     });
 
-    let clear = glyph(ui, "⌫", "Clear terminal", {
+    let clear = glyph(ui, "⌫", &crate::messages().text(ui, "slides-terminal-clear"), {
         let m = model.clone();
         move || m.clear_screen()
     });
-    w::tooltip(&clear, "Clear terminal display");
+    w::tooltip(&clear, label(ui, "slides-terminal-clear-tip"));
 
-    let restart = w::button(ui, "Restart", {
+    let restart = w::button(ui, label(ui, "slides-terminal-restart"), {
         let m = model.clone();
         move || m.restart()
     })
     .variant("quiet");
-    let label = shell_label();
-    w::tooltip(
-        &restart,
-        format!("Restart {label} in session project folder"),
-    );
+    w::tooltip(&restart, {
+        let u = ui.clone();
+        move || {
+            crate::fmt_ui(
+                &u,
+                "slides-terminal-restart-tip",
+                &[("shell", shell_label().into())],
+            )
+        }
+    });
 
     let mut bar = w::overflow_row(ui).gap(unit).flex(status);
     // Previews show a fixed screen with no shell to choose.
     if !model.preview {
-        bar = bar.child("Shell", shell_picker(ui, model));
+        bar = bar.child_fn(label(ui, "slides-terminal-shell"), shell_picker(ui, model));
     }
     bar
-        .child("Clear terminal", clear)
-        .child("Restart", restart)
+        .child_fn(label(ui, "slides-terminal-clear"), clear)
+        .child_fn(label(ui, "slides-terminal-restart"), restart)
         .el()
         .padding(pad(unit * 0.5, unit))
         .style(
@@ -688,6 +717,12 @@ fn chrome(ui: &Ui, model: &TerminalModel, unit: f32, colors: &remedy_ui::style::
             l.width = Length::Percent(1.0);
             l.min_width = Length::Px(0.0);
         })
+}
+
+/// A label that follows the window locale.
+fn label(ui: &Ui, key: &'static str) -> impl Fn() -> String + 'static {
+    let u = ui.clone();
+    move || crate::messages().text(&u, key)
 }
 
 fn glyph(ui: &Ui, mark: &str, label: &str, on_press: impl Fn() + 'static) -> El {
@@ -751,8 +786,8 @@ fn menu_items(term: &Terminal, ui: &Ui) -> Vec<MenuItem> {
         .map(|name| {
             let term = term.clone();
             let ui = ui.clone();
-            MenuItem::new(name, move || {
-                if name == "Copy" {
+            MenuItem::new(crate::messages().text(&ui, name), move || {
+                if name == "slides-terminal-copy" {
                     term.copy_selection();
                 } else {
                     term.input_element().focus();
@@ -778,8 +813,12 @@ mod tests {
 
     #[test]
     fn context_menu_is_copy_or_paste_only() {
-        assert_eq!(terminal_context_items(true), vec!["Copy"]);
-        assert_eq!(terminal_context_items(false), vec!["Paste"]);
+        let say = |id: &str| crate::fmt_in("en-US", id, None, &[]);
+        let names = |has| -> Vec<String> {
+            terminal_context_items(has).into_iter().map(|id| say(id)).collect()
+        };
+        assert_eq!(names(true), vec!["Copy"]);
+        assert_eq!(names(false), vec!["Paste"]);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 use super::api;
 use super::hostcmd;
 use super::paths::{absolute_file_path, encode_query, up_target};
+use crate::messages;
 use crate::runtime::Client;
 use remedy_ui::a11y::{Action, Role, Semantics};
 use remedy_ui::core::Color;
@@ -38,13 +39,14 @@ impl SortMode {
         }
     }
 
+    /// Message key of the mode's name.
     fn label(self) -> &'static str {
         match self {
-            Self::FoldersName => "Folders",
-            Self::Name => "A–Z",
-            Self::NameDesc => "Z–A",
-            Self::Newest => "Newest",
-            Self::Largest => "Largest",
+            Self::FoldersName => "slides-files-sort-folders",
+            Self::Name => "slides-files-sort-name",
+            Self::NameDesc => "slides-files-sort-name-desc",
+            Self::Newest => "slides-files-sort-newest",
+            Self::Largest => "slides-files-sort-largest",
         }
     }
 }
@@ -282,6 +284,12 @@ impl FilesModel {
         flash_status(host, &self.status, &self.status_timer, msg, ms);
     }
 
+    /// A catalog line in the window's locale (en-US before the list is mounted).
+    fn say(&self, id: &str, args: &[(&str, remedy_ui::i18n::Arg)]) -> String {
+        let ui = self.host.borrow().as_ref().map(|h| h.ui().clone());
+        super::say_at(ui.as_ref(), id, args)
+    }
+
     fn note(&self, msg: String) {
         if let Some(host) = self.host.borrow().clone() {
             self.flash(&host, msg, 2800);
@@ -310,7 +318,7 @@ impl FilesModel {
         let Some(client) = self.client.get() else {
             self.loading.set(false);
             self.files.set(Vec::new());
-            self.error.set("not connected".into());
+            self.error.set(self.say("slides-files-offline", &[]));
             self.focus.set(-1);
             return;
         };
@@ -335,7 +343,7 @@ impl FilesModel {
                 Ok(v) => apply_listing(&model, &requested, v),
                 Err(e) => {
                     model.error.set(if e.is_empty() {
-                        "Failed to list files".into()
+                        model.say("slides-files-err-list", &[])
                     } else {
                         e
                     });
@@ -410,7 +418,7 @@ fn apply_listing(model: &FilesModel, requested: &str, v: serde_json::Value) {
         let shown = model.files.get().len();
         model
             .status
-            .set(format!("Showing the first {shown} items. Filter or open a subfolder for the rest."));
+            .set(model.say("slides-files-truncated", &[("count", shown.into())]));
     }
     if let Some(err) = v
         .get("error")
@@ -571,7 +579,7 @@ fn visible_rows_from(
     out
 }
 
-fn breadcrumb_parts(root: &str, path: &str) -> Vec<(String, String)> {
+fn breadcrumb_parts(root: &str, path: &str, project: &str, project_files: &str) -> Vec<(String, String)> {
     let mut parts = Vec::new();
     let path_norm = path
         .replace('\\', "/")
@@ -593,9 +601,9 @@ fn breadcrumb_parts(root: &str, path: &str) -> Vec<(String, String)> {
     // The project root is always "." (the files API's session root). An absolute
     // root path would miss the preview fixture and surprise the live listing.
     if !root.is_empty() {
-        parts.push((root_label(root), ".".into()));
+        parts.push((root_label(root, project_files), ".".into()));
     } else if rel.is_empty() || rel == "." {
-        parts.push(("Project".into(), ".".into()));
+        parts.push((project.to_string(), ".".into()));
     }
     let mut acc = String::new();
     if under_root {
@@ -706,8 +714,8 @@ pub fn body(ui: &Ui, model: &FilesModel) -> El {
     let mode = w::row(ui)
         .gap(unit)
         .padding(remedy_ui::core::Insets::all(unit))
-        .child(mode_chip(ui, "Files", changes_on, false))
-        .child(mode_chip(ui, "Changes", changes_on, true));
+        .child(mode_chip(ui, "slide-files", changes_on, false))
+        .child(mode_chip(ui, "slides-files-changes", changes_on, true));
     let changes = {
         let (u, sid, client) = (ui.clone(), model.session_id, model.client);
         remedy_ui::show(ui, move || changes_on.get(), move || super::changes::panel(&u, sid, client))
@@ -724,13 +732,19 @@ pub fn body(ui: &Ui, model: &FilesModel) -> El {
         .child(changes)
 }
 
-fn mode_chip(ui: &Ui, label: &'static str, on: Signal<bool>, want: bool) -> El {
+fn mode_chip(ui: &Ui, key: &'static str, on: Signal<bool>, want: bool) -> El {
     let colors = ui.theme().colors.clone();
-    let btn = w::button(ui, label, move || on.set(want)).variant("quiet");
+    let btn = w::button(ui, label(ui, key), move || on.set(want)).variant("quiet");
     let paint = btn.clone();
     btn.bind(move || {
         let _ = paint.clone().style(crate::tokens::navigation_style(&colors, on.get() == want));
     })
+}
+
+/// A label that follows the window locale.
+fn label(ui: &Ui, key: &'static str) -> impl Fn() -> String + 'static {
+    let u = ui.clone();
+    move || messages().text(&u, key)
 }
 
 fn header(
@@ -741,11 +755,12 @@ fn header(
     line: Color,
 ) -> El {
     let m = model.clone();
-    let label = w::button(
+    let root_button = w::button(
         ui,
         {
             let m = m.clone();
-            move || root_label(&m.root.get())
+            let u = ui.clone();
+            move || root_label(&m.root.get(), &messages().text(&u, "slides-files-project-files"))
         },
         {
             let m = m.clone();
@@ -756,33 +771,37 @@ fn header(
                     return;
                 }
                 ui.copy_text(root.clone());
-                m.note("Copied project root".into());
+                m.note(m.say("slides-files-copied-root", &[]));
             }
         },
     )
     .variant("quiet");
-    w::tooltip(&label, {
+    w::tooltip(&root_button, {
         let m = m.clone();
+        let u = ui.clone();
         move || {
             let root = m.root.get();
             if root.is_empty() {
-                "No project path on this session".into()
+                messages().text(&u, "slides-files-no-root")
             } else {
-                format!("{root} — click to copy")
+                crate::fmt_ui(&u, "slides-files-root-tip", &[("root", root.into())])
             }
         }
     });
-    let _ = label.clone().semantics(
-        Semantics::new(Role::Button)
-            .label("Copy project root")
-            .action(Action::Click),
-    );
+    let _ = root_button.clone().semantics({
+        let u = ui.clone();
+        move || {
+            Semantics::new(Role::Button)
+                .label(messages().text(&u, "slides-files-copy-root"))
+                .action(Action::Click)
+        }
+    });
     w::row(ui)
         .align(Align::Center)
         .gap(unit)
         .padding(pad(unit, unit * 2.0))
         .style(StylePatch::new().border_side(BorderEdge::Bottom, BorderSide::new(0.0, line)))
-        .child(label.layout(|l| {
+        .child(root_button.layout(|l| {
             l.grow = 1.0;
             l.basis = Length::Px(0.0);
             l.min_width = Length::Px(0.0);
@@ -804,9 +823,9 @@ fn header(
         )
 }
 
-fn root_label(root: &str) -> String {
+fn root_label(root: &str, project_files: &str) -> String {
     if root.is_empty() {
-        "Project files".into()
+        project_files.to_string()
     } else {
         let trimmed = root.trim_end_matches(['/', '\\']);
         trimmed
@@ -824,7 +843,7 @@ fn path_row(
     colors: &remedy_ui::style::ColorRoles,
     _line: Color,
 ) -> El {
-    let back = glyph_button(ui, "←", "Back", {
+    let back = glyph_button(ui, "←", messages().text(ui, "slides-files-back"), {
         let m = model.clone();
         move || m.go_back()
     })
@@ -835,9 +854,9 @@ fn path_row(
             !m.can_go_back() || m.loading.get()
         }
     });
-    w::tooltip(&back, "Back (Alt+Left)");
+    w::tooltip(&back, label(ui, "slides-files-back-tip"));
 
-    let forward = glyph_button(ui, "→", "Forward", {
+    let forward = glyph_button(ui, "→", messages().text(ui, "slides-files-forward"), {
         let m = model.clone();
         move || m.go_forward()
     })
@@ -848,9 +867,9 @@ fn path_row(
             !m.can_go_forward() || m.loading.get()
         }
     });
-    w::tooltip(&forward, "Forward (Alt+Right)");
+    w::tooltip(&forward, label(ui, "slides-files-forward-tip"));
 
-    let up = glyph_button(ui, "↑", "Parent folder", {
+    let up = glyph_button(ui, "↑", messages().text(ui, "slides-files-parent"), {
         let m = model.clone();
         move || {
             if let Some(parent) = m.up() {
@@ -862,9 +881,9 @@ fn path_row(
         let m = model.clone();
         move || m.up().is_none() || m.loading.get()
     });
-    w::tooltip(&up, "Parent folder (Backspace)");
+    w::tooltip(&up, label(ui, "slides-files-parent-tip"));
 
-    let field = w::text_input(ui, "Folder path");
+    let field = w::text_input(ui, messages().text(ui, "slides-files-folder-path"));
     let writing = Rc::new(Cell::new(false));
     let f_change = field.clone();
     let m = model.clone();
@@ -904,7 +923,7 @@ fn path_row(
         }
     });
 
-    let refresh = glyph_button(ui, "↻", "Refresh", {
+    let refresh = glyph_button(ui, "↻", messages().text(ui, "slides-files-refresh"), {
         let m = model.clone();
         let f = field.clone();
         move || {
@@ -916,7 +935,7 @@ fn path_row(
         let m = model.clone();
         move || m.loading.get()
     });
-    w::tooltip(&refresh, "Refresh");
+    w::tooltip(&refresh, label(ui, "slides-files-refresh"));
 
     let crumbs = w::row(ui)
         .align(Align::Center)
@@ -934,7 +953,12 @@ fn path_row(
     let crumb_bind = crumb_host.clone();
     let _ = crumbs.clone().bind(move || {
         crumb_bind.clear();
-        let parts = breadcrumb_parts(&crumb_model.root.get(), &crumb_model.path.get());
+        let parts = breadcrumb_parts(
+            &crumb_model.root.get(),
+            &crumb_model.path.get(),
+            &messages().text(&crumb_ui, "slides-files-project"),
+            &messages().text(&crumb_ui, "slides-files-project-files"),
+        );
         let last = parts.len().saturating_sub(1);
         for (i, (label, target)) in parts.into_iter().enumerate() {
             if i > 0 {
@@ -950,11 +974,11 @@ fn path_row(
             let btn = w::button(&crumb_ui, label, move || m.go_to(&dest)).variant("quiet");
             let _ = btn.clone().semantics(
                 Semantics::new(Role::Button)
-                    .label(if i == last {
-                        format!("Current folder {name}")
-                    } else {
-                        format!("Open {name}")
-                    })
+                    .label(crate::fmt_ui(
+                        &crumb_ui,
+                        if i == last { "slides-files-crumb-current" } else { "slides-files-crumb-open" },
+                        &[("name", name.into())],
+                    ))
                     .action(Action::Click),
             );
             if i == last {
@@ -970,7 +994,8 @@ fn path_row(
         ui,
         {
             let m = model.clone();
-            move || format!("Sort: {}", m.sort.get().label())
+            let u = ui.clone();
+            move || sort_label(&u, &m)
         },
         {
             let m = model.clone();
@@ -978,7 +1003,7 @@ fn path_row(
         },
     )
     .variant("quiet");
-    w::tooltip(&sort, "Cycle sort: folders first, A–Z, Z–A");
+    w::tooltip(&sort, label(ui, "slides-files-sort-tip"));
 
     let crumbs = crumb_host.clip().layout(|l| {
         l.grow = 1.0;
@@ -995,9 +1020,12 @@ fn path_row(
                 .keep(forward)
                 .keep(up)
                 .flex(crumbs)
-                .child("Refresh", refresh)
+                .child_fn(label(ui, "slides-files-refresh"), refresh)
                 .child_fn(
-                    move || format!("Sort: {}", sort_model.sort.get().label()),
+                    {
+                        let u = ui.clone();
+                        move || sort_label(&u, &sort_model)
+                    },
                     sort,
                 )
                 .el()
@@ -1022,6 +1050,11 @@ fn path_row(
         .child(places_row(ui, model, unit))
 }
 
+fn sort_label(ui: &Ui, m: &FilesModel) -> String {
+    let mode = messages().text(ui, m.sort.get().label());
+    crate::fmt_ui(ui, "slides-files-sort", &[("mode", mode.into())])
+}
+
 /// One button per starting point (Project, Desktop, Documents, drives …), scrolled
 /// sideways when they do not fit.
 fn places_row(ui: &Ui, model: &FilesModel, unit: f32) -> El {
@@ -1041,7 +1074,7 @@ fn places_row(ui: &Ui, model: &FilesModel, unit: f32) -> El {
         host.clear();
         for (name, path) in m.places.get() {
             let go = m.clone();
-            let label = format!("Go to {name}");
+            let label = crate::fmt_ui(&ui, "slides-files-go-to", &[("name", name.as_str().into())]);
             let btn = w::button(&ui, name, move || {
                 go.filter.set(String::new());
                 go.go_to(&path);
@@ -1064,7 +1097,8 @@ fn filter_row(
     _line: Color,
     visible: Signal<Vec<FileEntry>>,
 ) -> El {
-    let field = w::text_input(ui, "Filter files").placeholder("Filter in folder…");
+    let field = w::text_input(ui, messages().text(ui, "slides-files-filter"))
+        .placeholder(messages().text(ui, "slides-files-filter-hint"));
     let writing = Rc::new(Cell::new(false));
     let f_change = field.clone();
     let m = model.clone();
@@ -1137,10 +1171,13 @@ fn status_line(ui: &Ui, model: &FilesModel, unit: f32) -> El {
                 let m = m.clone();
                 move || m.status.get()
             });
-            let _ = text.clone().semantics(Semantics::new(Role::Status).label({
-                // label is static here; the text itself is the status.
-                "Files status".to_string()
-            }));
+            let _ = text.clone().semantics({
+                let u = ui.clone();
+                // The text itself is the status; the label names the region.
+                move || {
+                    Semantics::new(Role::Status).label(messages().text(&u, "slides-files-status-label"))
+                }
+            });
             w::row(&ui)
                 .padding(pad(unit * 0.5, unit * 2.0))
                 .child(text.style(StylePatch::new().foreground(colors.muted)))
@@ -1172,7 +1209,10 @@ fn list_area(
             l.min_height = Length::Px(0.0);
             l.width = Length::Percent(1.0);
         })
-        .semantics(Semantics::new(Role::ListBox).label("Files"));
+        .semantics({
+            let u = ui.clone();
+            move || Semantics::new(Role::ListBox).label(messages().text(&u, "slide-files"))
+        });
     *model.list_el.borrow_mut() = Some(list.clone());
     let m = model.clone();
     let vis = visible.clone();
@@ -1211,7 +1251,7 @@ fn list_area(
                 let ui = ui.clone();
                 let muted = colors.muted;
                 move || {
-                    w::text(&ui, "Loading…")
+                    w::text(&ui, label(&ui, "slides-files-loading"))
                         .variant("muted")
                         .style(StylePatch::new().foreground(muted))
                         .padding(pad(8.0, 8.0))
@@ -1235,8 +1275,8 @@ fn list_area(
                     w::column(&ui)
                         .gap(crate::tokens::space() * 2.0)
                         .padding(pad(8.0, 8.0))
-                        .child(w::empty_state(&ui, "Could not list files", err))
-                        .child(w::button(&ui, "Retry", {
+                        .child(w::empty_state(&ui, messages().text(&ui, "slides-files-err-title"), err))
+                        .child(w::button(&ui, label(&ui, "slides-files-retry"), {
                             let m = m.clone();
                             move || {
                                 let path = m.path.get();
@@ -1259,12 +1299,16 @@ fn list_area(
                 let ui = ui.clone();
                 let m = m.clone();
                 move || {
-                    let hint = if m.root.get().is_empty() {
-                        "Attach a project to this session to browse files."
-                    } else {
-                        "This folder is empty."
-                    };
-                    w::empty_state(&ui, "No files here", hint).padding(pad(8.0, 8.0))
+                    let hint = messages().text(
+                        &ui,
+                        if m.root.get().is_empty() {
+                            "slides-files-no-project"
+                        } else {
+                            "slides-files-empty-folder"
+                        },
+                    );
+                    w::empty_state(&ui, messages().text(&ui, "slides-files-empty-title"), hint)
+                        .padding(pad(8.0, 8.0))
                 }
             },
         )
@@ -1289,8 +1333,11 @@ fn list_area(
                 let muted = colors.muted;
                 move || {
                     let filter = m.filter.get();
+                    let u = ui.clone();
                     w::text(&ui, "")
-                        .text(move || format!("No matches for “{filter}”"))
+                        .text(move || {
+                            crate::fmt_ui(&u, "slides-files-no-matches", &[("filter", filter.as_str().into())])
+                        })
                         .style(StylePatch::new().foreground(muted))
                 }
             },
@@ -1418,7 +1465,7 @@ fn on_list_key(
                             &list.ui(),
                             model,
                             &absolute_file_path(&model.root.get(), &f.path),
-                            "Copied path",
+                            "slides-files-copied-path",
                         );
                         return true;
                     }
@@ -1440,11 +1487,11 @@ fn file_row(ui: &Ui, model: &FilesModel, f: &FileEntry) -> El {
         let expanded = model.is_expanded(&path);
         let m = model.clone();
         let dest = path.clone();
-        let label = if expanded {
-            format!("Collapse {name}")
-        } else {
-            format!("Expand {name}")
-        };
+        let label = crate::fmt_ui(
+            ui,
+            if expanded { "slides-files-collapse" } else { "slides-files-expand" },
+            &[("name", name.as_str().into())],
+        );
         let icon = if expanded {
             w::Icon::ChevronDown
         } else {
@@ -1467,14 +1514,15 @@ fn file_row(ui: &Ui, model: &FilesModel, f: &FileEntry) -> El {
                     .label(label)
                     .action(Action::Click),
             );
-        w::tooltip(
-            &btn,
-            if expanded {
-                "Collapse folder"
-            } else {
-                "Expand folder"
-            },
-        );
+        w::tooltip(&btn, {
+            let u = ui.clone();
+            move || {
+                messages().text(
+                    &u,
+                    if expanded { "slides-files-collapse-tip" } else { "slides-files-expand-tip" },
+                )
+            }
+        });
         btn
     } else {
         ui.el("files-leaf").layout(|l| {
@@ -1557,23 +1605,33 @@ fn file_row(ui: &Ui, model: &FilesModel, f: &FileEntry) -> El {
         }
     });
 
-    let copy = icon_button(ui, w::Icon::Copy, format!("Copy path for {name}"), {
+    let copy = icon_button(
+        ui,
+        w::Icon::Copy,
+        crate::fmt_ui(ui, "slides-files-copy-path-for", &[("name", name.as_str().into())]),
+        {
         let m = model.clone();
         let ui = ui.clone();
         let full_path = path.clone();
         move || {
             let full = absolute_file_path(&m.root.get(), &full_path);
-            copy_path(&ui, &m, &full, "Copied path");
+            copy_path(&ui, &m, &full, "slides-files-copied-path");
         }
-    });
-    w::tooltip(&copy, "Copy path");
-    let reveal = icon_button(ui, w::Icon::External, format!("Reveal {name}"), {
-        let m = model.clone();
-        let ui = ui.clone();
-        let entry = f.clone();
-        move || reveal_entry(&ui, &m, &entry)
-    });
-    w::tooltip(&reveal, "Reveal in file manager");
+    },
+    );
+    w::tooltip(&copy, label(ui, "slides-files-copy-path"));
+    let reveal = icon_button(
+        ui,
+        w::Icon::External,
+        crate::fmt_ui(ui, "slides-files-reveal-named", &[("name", name.as_str().into())]),
+        {
+            let m = model.clone();
+            let ui = ui.clone();
+            let entry = f.clone();
+            move || reveal_entry(&ui, &m, &entry)
+        },
+    );
+    w::tooltip(&reveal, label(ui, "slides-files-reveal"));
     // The row's actions take the place of its size and age while the pointer is over it
     // or it is the selected row, so the list reads as names and facts, not buttons.
     let hot = Signal::new(false);
@@ -1588,7 +1646,13 @@ fn file_row(ui: &Ui, model: &FilesModel, f: &FileEntry) -> El {
                     .is_some_and(|r| r.path == path)
         }
     };
-    let meta = w::text(ui, entry_meta(f, now_secs()))
+    let meta = w::text(ui, {
+        let (u, f, now) = (ui.clone(), f.clone(), now_secs());
+        move || {
+            let say = |id: &str, args: &[(&str, remedy_ui::i18n::Arg)]| crate::fmt_ui(&u, id, args);
+            entry_meta(&f, now, &say)
+        }
+    })
         .variant("muted")
         .style(StylePatch::new().foreground(colors.muted));
     let meta = meta.clone().bind({
@@ -1637,28 +1701,28 @@ fn file_row(ui: &Ui, model: &FilesModel, f: &FileEntry) -> El {
 /// What a right click on a row offers.
 fn entry_menu(ui: &Ui, model: &FilesModel, f: &FileEntry) -> Vec<w::MenuItem> {
     let full = absolute_file_path(&model.root.get(), &f.path);
-    let item = |label: &str, icon: w::Icon, run: Box<dyn Fn(&Ui, &FilesModel, &FileEntry)>| {
+    let item = |key: &str, icon: w::Icon, run: Box<dyn Fn(&Ui, &FilesModel, &FileEntry)>| {
         let (ui, m, entry) = (ui.clone(), model.clone(), f.clone());
-        w::MenuItem::new(label, move || run(&ui, &m, &entry)).icon(icon)
+        w::MenuItem::new(messages().text(&ui, key), move || run(&ui, &m, &entry)).icon(icon)
     };
     let name = f.name.clone();
     vec![
         item(
-            if f.is_dir { "Open folder" } else { "Open" },
+            if f.is_dir { "slides-files-open-folder" } else { "slides-files-open" },
             if f.is_dir { w::Icon::Folder } else { w::Icon::File },
             Box::new(open_entry),
         ),
-        item("Reveal in file manager", w::Icon::External, Box::new(reveal_entry)),
+        item("slides-files-reveal", w::Icon::External, Box::new(reveal_entry)),
         w::MenuItem::separator(),
         item(
-            "Copy path",
+            "slides-files-copy-path",
             w::Icon::Copy,
-            Box::new(move |ui, m, _| copy_path(ui, m, &full, "Copied path")),
+            Box::new(move |ui, m, _| copy_path(ui, m, &full, "slides-files-copied-path")),
         ),
         item(
-            "Copy name",
+            "slides-files-copy-name",
             w::Icon::Copy,
-            Box::new(move |ui, m, _| copy_path(ui, m, &name, "Copied name")),
+            Box::new(move |ui, m, _| copy_path(ui, m, &name, "slides-files-copied-name")),
         ),
     ]
 }
@@ -1670,8 +1734,12 @@ fn now_secs() -> i64 {
 }
 
 /// "12 KB · 3d": a file's size and how long ago the entry changed. Folders have no size.
-fn entry_meta(f: &FileEntry, now: i64) -> String {
-    let age = age(f.modified, now);
+fn entry_meta(
+    f: &FileEntry,
+    now: i64,
+    say: &dyn Fn(&str, &[(&str, remedy_ui::i18n::Arg)]) -> String,
+) -> String {
+    let age = age(f.modified, now, say);
     if f.is_dir {
         return age;
     }
@@ -1695,19 +1763,24 @@ fn human_size(bytes: u64) -> String {
 }
 
 /// How long ago, in the largest whole unit. Empty when the time is unknown.
-fn age(modified: i64, now: i64) -> String {
+fn age(
+    modified: i64,
+    now: i64,
+    say: &dyn Fn(&str, &[(&str, remedy_ui::i18n::Arg)]) -> String,
+) -> String {
     if modified <= 0 {
         return String::new();
     }
     let secs = (now - modified).max(0);
-    match secs {
-        0..=59 => "now".into(),
-        60..=3_599 => format!("{}m", secs / 60),
-        3_600..=86_399 => format!("{}h", secs / 3_600),
-        86_400..=2_591_999 => format!("{}d", secs / 86_400),
-        2_592_000..=31_535_999 => format!("{}mo", secs / 2_592_000),
-        _ => format!("{}y", secs / 31_536_000),
-    }
+    let (id, n) = match secs {
+        0..=59 => return say("slides-files-age-now", &[]),
+        60..=3_599 => ("slides-files-age-minutes", secs / 60),
+        3_600..=86_399 => ("slides-files-age-hours", secs / 3_600),
+        86_400..=2_591_999 => ("slides-files-age-days", secs / 86_400),
+        2_592_000..=31_535_999 => ("slides-files-age-months", secs / 2_592_000),
+        _ => ("slides-files-age-years", secs / 31_536_000),
+    };
+    say(id, &[("n", n.into())])
 }
 
 fn open_entry(ui: &Ui, model: &FilesModel, f: &FileEntry) {
@@ -1718,7 +1791,7 @@ fn open_entry(ui: &Ui, model: &FilesModel, f: &FileEntry) {
     }
     let full = absolute_file_path(&model.root.get(), &f.path);
     match hostcmd::launch_path(full.clone()) {
-        Ok(_) => model.note(format!("Opened {}", f.name)),
+        Ok(_) => model.note(model.say("slides-files-opened", &[("name", f.name.as_str().into())])),
         Err(e) => {
             ui.copy_text(full);
             model.note(e);
@@ -1729,7 +1802,7 @@ fn open_entry(ui: &Ui, model: &FilesModel, f: &FileEntry) {
 fn reveal_entry(ui: &Ui, model: &FilesModel, f: &FileEntry) {
     let full = absolute_file_path(&model.root.get(), &f.path);
     match hostcmd::open_path(full.clone()) {
-        Ok(_) => model.note(format!("Revealed {}", f.name)),
+        Ok(_) => model.note(model.say("slides-files-revealed", &[("name", f.name.as_str().into())])),
         Err(e) => {
             ui.copy_text(full);
             model.note(e);
@@ -1737,13 +1810,15 @@ fn reveal_entry(ui: &Ui, model: &FilesModel, f: &FileEntry) {
     }
 }
 
-fn copy_path(ui: &Ui, model: &FilesModel, full: &str, label: &str) {
+/// Copies `full` and says so; `key` is the message that names what was copied.
+fn copy_path(ui: &Ui, model: &FilesModel, full: &str, key: &str) {
     ui.copy_text(full.to_string());
-    model.note(label.to_string());
+    model.note(model.say(key, &[]));
 }
 
 fn footer(ui: &Ui, model: &FilesModel, unit: f32, colors: &remedy_ui::style::ColorRoles) -> El {
     let m = model.clone();
+    let u = ui.clone();
     w::row(ui)
         .align(Align::Center)
         .justify(Justify::SpaceBetween)
@@ -1751,7 +1826,7 @@ fn footer(ui: &Ui, model: &FilesModel, unit: f32, colors: &remedy_ui::style::Col
         .padding(pad(unit * 0.5, unit * 2.0))
         .style(StylePatch::new().foreground(colors.muted))
         .child(
-            w::text(ui, "↑↓ move · ←→ expand · Enter open · Backspace up")
+            w::text(ui, label(ui, "slides-files-keys"))
                 .variant("muted")
                 .layout(|l| {
                     l.grow = 1.0;
@@ -1771,23 +1846,19 @@ fn footer(ui: &Ui, model: &FilesModel, unit: f32, colors: &remedy_ui::style::Col
             let files = vis.len() - dirs;
             let mut s = String::new();
             if dirs > 0 {
-                s.push_str(&plural(dirs, "folder"));
+                s.push_str(&crate::fmt_ui(&u, "slides-files-folders", &[("count", dirs.into())]));
             }
             if dirs > 0 && files > 0 {
                 s.push_str(" · ");
             }
             if files > 0 {
-                s.push_str(&plural(files, "file"));
+                s.push_str(&crate::fmt_ui(&u, "slides-files-files", &[("count", files.into())]));
             }
             if !m.filter.get().trim().is_empty() && all.len() != vis.len() {
                 s.push_str(&format!(" / {}", all.len()));
             }
             s
         }))
-}
-
-fn plural(n: usize, word: &str) -> String {
-    if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") }
 }
 
 /// A small icon-only button for a row.

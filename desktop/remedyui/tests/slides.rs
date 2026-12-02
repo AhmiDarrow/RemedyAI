@@ -419,6 +419,6 @@ fn slide_previews_match_their_golden_images() {
 
 #[test]
 fn context_menu_decision_matches_the_terminal_slide() {
-    assert_eq!(remedy_desktop::terminal_context_items(true), vec!["Copy"]);
-    assert_eq!(remedy_desktop::terminal_context_items(false), vec!["Paste"]);
+    assert_eq!(remedy_desktop::terminal_context_items(true), vec!["slides-terminal-copy"]);
+    assert_eq!(remedy_desktop::terminal_context_items(false), vec!["slides-terminal-paste"]);
 }

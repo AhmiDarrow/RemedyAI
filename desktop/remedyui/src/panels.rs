@@ -69,7 +69,7 @@ pub fn about_body(ui: &Ui, studio: &Studio, chrome: Chrome) -> El {
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
     let user = studio.user_name.get();
-    let blurb = messages().format(ui, "about-blurb", &[("home", "~/.remedy".into())]);
+    let blurb = crate::fmt_ui(ui, "about-blurb", &[("home", "~/.remedy".into())]);
     let icon = about_icon(ui);
     w::column(ui)
         .gap(unit * 2.0)
@@ -86,7 +86,7 @@ pub fn about_body(ui: &Ui, studio: &Studio, chrome: Chrome) -> El {
         .child(w::text(ui, messages().text(ui, "about-creator")))
         .child(w::text(ui, format!("{} {VERSION}", messages().text(ui, "about-version"))))
         .child(w::text(ui, messages().text(ui, "about-platform")).variant("muted"))
-        .child(w::text(ui, messages().format(ui, "about-signedIn", &[("userName", user.into())])))
+        .child(w::text(ui, crate::fmt_ui(ui, "about-signedIn", &[("userName", user.into())])))
         .child(
             w::row(ui)
                 .gap(unit * 2.0)
@@ -150,28 +150,28 @@ pub fn diagnostics_body(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
         if v.is_null() && studio.client().is_none() {
             let _ = slot.clone().child(w::text(&u, messages().text(&u, "diag-offline")).variant("muted"));
         }
-        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-remedy"), &json_line(&v, &[("/remedy/version", "version"), ("/remedy/active_model", "model"), ("/remedy/home_dir", "home")])));
+        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-remedy"), &json_line(&v, &[("/remedy/version", "panels-diag-version"), ("/remedy/active_model", "panels-diag-model"), ("/remedy/home_dir", "panels-diag-home")])));
         let listening = v.pointer("/remedy/api/listening").and_then(|n| n.as_bool());
         let api = match listening {
             Some(true) => {
                 let host = v.pointer("/remedy/api/host").and_then(|h| h.as_str()).unwrap_or("127.0.0.1");
                 match v.pointer("/remedy/api/port").and_then(|p| p.as_u64()) {
-                    Some(port) => format!("{host}:{port} listening"),
-                    None => format!("{host} listening"),
+                    Some(port) => crate::tr("panels-listening-port", &[("host", host.into()), ("port", port.into())]),
+                    None => crate::tr("panels-listening-host", &[("host", host.into())]),
                 }
             }
-            Some(false) => "not listening".to_string(),
+            Some(false) => crate::tr("panels-not-listening", &[]),
             None => String::new(),
         };
         if !api.is_empty() {
             let _ = slot.clone().child(w::text(&u, api).variant("muted"));
         }
-        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-rmb"), &flag_line(&v, "/rmb/ready", "ready")));
-        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-hardware"), &json_line(&v, &[("/hardware/platform", "platform"), ("/hardware/system", "system")])));
+        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-rmb"), &flag_line(&v, "/rmb/ready", "panels-diag-ready", "panels-diag-not-ready")));
+        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-hardware"), &json_line(&v, &[("/hardware/platform", "panels-diag-platform"), ("/hardware/system", "panels-diag-system")])));
         let providers = v.pointer("/providers/connected_count").and_then(|n| n.as_i64()).unwrap_or(0);
-        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-providers"), &format!("{providers} connected")));
-        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-computer"), &flag_line(&v, "/computer/ok", "ok")));
-        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-vision"), &flag_line(&v, "/vision/ready", "ready")));
+        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-providers"), &crate::tr("panels-providers-connected", &[("count", providers.into())])));
+        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-computer"), &flag_line(&v, "/computer/ok", "panels-diag-ok", "panels-diag-not-ok")));
+        let _ = slot.clone().child(kv(&u, &messages().text(&u, "diag-vision"), &flag_line(&v, "/vision/ready", "panels-diag-ready", "panels-diag-not-ready")));
         let _ = slot.clone().child(hive_block(&u, &hive, pending, pending_id, studio.clone(), chrome));
         let s = studio.clone();
         let _ = slot.clone().child(quiet(&u, "diag-refresh", move || chrome.load_diag(&s)));
@@ -186,7 +186,7 @@ fn hive_block(ui: &Ui, hive: &serde_json::Value, pending: Signal<String>, pendin
         let status = r.get("status").and_then(|s| s.as_str()).unwrap_or("");
         status != "retired" && status != "cancelled"
     }).count()).unwrap_or(0);
-    col = col.child(w::text(ui, format!("Daughters Remedy hired. They report to them, not you. · {live} live")).variant("muted"));
+    col = col.child(w::text(ui, crate::tr("panels-hive-note", &[("count", live.into())])).variant("muted"));
     let Some(rows) = hive.get("daughters").and_then(|d| d.as_array()) else {
         return col;
     };
@@ -194,8 +194,9 @@ fn hive_block(ui: &Ui, hive: &serde_json::Value, pending: Signal<String>, pendin
         let id = row.get("id").and_then(|s| s.as_str()).unwrap_or("").to_string();
         let cadence = row.get("cadence").and_then(|s| s.as_str()).unwrap_or("");
         let status = row.get("status").and_then(|s| s.as_str()).unwrap_or("");
-        let goal = row.get("goal").and_then(|s| s.as_str()).unwrap_or("untitled job");
-        let label = if pending_id == id { "Confirm stop" } else { "Stop" };
+        let goal = row.get("goal").and_then(|s| s.as_str()).unwrap_or("");
+        let goal = if goal.is_empty() { crate::tr("panels-hive-untitled", &[]) } else { goal.to_string() };
+        let label = if pending_id == id { crate::tr("panels-hive-confirm-stop", &[]) } else { crate::tr("composer-stop", &[]) };
         let hid = id.clone();
         let s = studio.clone();
         let p = pending;
@@ -273,7 +274,7 @@ pub fn settings_body(ui: &Ui, chrome: Chrome) -> El {
         messages().text(ui, "font-lg"),
         messages().text(ui, "font-xl"),
     ];
-    let font_name = fonts.get(chrome.font_idx.get() as usize).cloned().unwrap_or_else(|| "Medium".into());
+    let font_name = fonts.get(chrome.font_idx.get() as usize).cloned().unwrap_or_else(|| messages().text(ui, "font-md"));
     let u_lang = ui.clone();
     let c_lang = chrome;
     let lang_watch = ui.el("lang-watch").bind(move || {
@@ -436,17 +437,17 @@ fn json_line(v: &serde_json::Value, fields: &[(&str, &str)]) -> String {
     for (ptr, name) in fields {
         if let Some(s) = v.pointer(ptr).and_then(|n| n.as_str()) {
             if !s.is_empty() {
-                parts.push(format!("{name} {s}"));
+                parts.push(format!("{} {s}", crate::tr(name, &[])));
             }
         }
     }
     if parts.is_empty() { "—".into() } else { parts.join(" · ") }
 }
 
-fn flag_line(v: &serde_json::Value, ptr: &str, word: &str) -> String {
+fn flag_line(v: &serde_json::Value, ptr: &str, yes: &str, no: &str) -> String {
     match v.pointer(ptr).and_then(|n| n.as_bool()) {
-        Some(true) => word.into(),
-        Some(false) => format!("not {word}"),
+        Some(true) => crate::tr(yes, &[]),
+        Some(false) => crate::tr(no, &[]),
         None => "—".into(),
     }
 }

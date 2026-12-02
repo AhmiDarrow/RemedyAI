@@ -12,7 +12,7 @@ use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui};
 use serde_json::Value;
 
-use super::api;
+use super::{api, say_at};
 use super::paths::encode_query;
 use crate::runtime::Client;
 
@@ -24,6 +24,8 @@ struct Change {
 
 #[derive(Clone)]
 struct ChangesModel {
+    /// Window the panel sits in; its locale words the status lines.
+    ui: Ui,
     session_id: Signal<Option<String>>,
     client: Signal<Option<Client>>,
     /// Branch line, or why there is nothing to show.
@@ -46,18 +48,22 @@ impl ChangesModel {
         }
     }
 
+    fn say(&self, id: &str, args: &[(&str, remedy_ui::i18n::Arg)]) -> String {
+        say_at(Some(&self.ui), id, args)
+    }
+
     fn refresh(&self) {
         let Some(client) = self.client.get() else {
-            self.head.set("Remedy is not connected.".into());
+            self.head.set(self.say("slides-changes-offline", &[]));
             return;
         };
-        self.head.set("Looking…".into());
+        self.head.set(self.say("slides-changes-looking", &[]));
         let m = self.clone();
         let asked_for = self.session_id.get();
         api::request(&client, Request::get(&self.query("git/status")), move |res| match res {
             // An answer for a chat that is no longer open is dropped.
             _ if m.session_id.get() != asked_for => {}
-            Err(e) => m.head.set(format!("Could not read changes: {e}")),
+            Err(e) => m.head.set(m.say("slides-changes-err-read", &[("error", e.to_string().into())])),
             Ok(v) => {
                 if v.get("repo").and_then(Value::as_bool) != Some(true) {
                     m.head.set(str_of(&v, "detail"));
@@ -77,11 +83,14 @@ impl ChangesModel {
                     .unwrap_or_default();
                 let branch = str_of(&v, "branch");
                 m.head.set(if !err.is_empty() {
-                    format!("git: {err}")
+                    m.say("slides-changes-git-error", &[("error", err.into())])
                 } else if rows.is_empty() {
-                    format!("{branch} · no changes")
+                    m.say("slides-changes-none", &[("branch", branch.into())])
                 } else {
-                    format!("{branch} · {} changed", rows.len())
+                    m.say(
+                        "slides-changes-count",
+                        &[("branch", branch.into()), ("count", rows.len().into())],
+                    )
                 });
                 // A picked file that is no longer changed closes its diff.
                 if let Some(p) = m.picked.get() {
@@ -98,7 +107,7 @@ impl ChangesModel {
     fn open(&self, path: &str) {
         self.picked.set(Some(path.to_string()));
         self.show_all.set(false);
-        self.diff.set("Loading…".into());
+        self.diff.set(self.say("slides-changes-loading", &[]));
         let Some(client) = self.client.get() else { return };
         let q = format!("{}&path={}", self.query("git/diff"), encode_query(path));
         let q = if q.contains('?') { q } else { q.replacen('&', "?", 1) };
@@ -110,10 +119,10 @@ impl ChangesModel {
                 return;
             }
             m.diff.set(match res {
-                Err(e) => format!("Could not load the diff: {e}"),
+                Err(e) => m.say("slides-changes-err-diff", &[("error", e.to_string().into())]),
                 Ok(v) => {
                     let d = str_of(&v, "diff");
-                    if d.trim().is_empty() { "No textual change (a binary file, or only a mode change).".into() } else { d }
+                    if d.trim().is_empty() { m.say("slides-changes-no-text", &[]) } else { d }
                 }
             });
         });
@@ -126,6 +135,7 @@ fn str_of(v: &Value, k: &str) -> String {
 
 pub fn panel(ui: &Ui, session_id: Signal<Option<String>>, client: Signal<Option<Client>>) -> El {
     let m = ChangesModel {
+        ui: ui.clone(),
         session_id,
         client,
         head: Signal::new(String::new()),
@@ -165,7 +175,17 @@ pub fn panel(ui: &Ui, session_id: Signal<Option<String>>, client: Signal<Option<
             .variant("muted")
             .layout(|l| l.grow = 1.0),
         )
-        .child(w::button(ui, "Refresh", move || m_ref.refresh()).variant("quiet"));
+        .child(
+            w::button(
+                ui,
+                {
+                    let u = ui.clone();
+                    move || crate::messages().text(&u, "slides-changes-refresh")
+                },
+                move || m_ref.refresh(),
+            )
+            .variant("quiet"),
+        );
 
     let list_host = w::column(ui).gap(0.0);
     let lh = list_host.clone();
@@ -220,7 +240,12 @@ pub fn panel(ui: &Ui, session_id: Signal<Option<String>>, client: Signal<Option<
         if shown < total {
             let m_all = m_diff.clone();
             let _ = dh.clone().child(
-                w::button(&u, format!("Show all {total} lines"), move || m_all.show_all.set(true)).variant("quiet"),
+                w::button(
+                    &u,
+                    crate::fmt_ui(&u, "slides-changes-show-all", &[("total", total.into())]),
+                    move || m_all.show_all.set(true),
+                )
+                .variant("quiet"),
             );
         }
     });

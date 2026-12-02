@@ -4,7 +4,7 @@
 //! so studio goldens keep their layout. Previews call [`view`] directly and do
 //! not paint a theme: the golden harness owns the palette.
 
-mod bits;
+pub(crate) mod bits;
 pub(crate) use bits::{open_in_browser_rail, visible_when};
 mod form;
 mod http;
@@ -33,6 +33,7 @@ use crate::studio::Studio;
 
 use panel::{close_panel, open_panel, view};
 use state::Settings;
+use crate::settings::bits::{tx};
 
 struct StudioHooks {
     id: u64,
@@ -138,12 +139,13 @@ pub(crate) fn set_speak_replies(on: bool) {
         "POST",
         "voice/settings",
         Some(serde_json::json!({ "speak_replies": on })),
-        "Voice updated.",
+        tx("settings-voice-updated"),
     );
 }
 
 /// Settings filling a workspace rail body. The rail header already names the slide.
 pub(crate) fn embedded(ui: &Ui, s: Settings) -> El {
+    bits::bind_ui(ui);
     view(ui, s, false)
 }
 
@@ -231,6 +233,7 @@ pub(crate) fn apply_theme_id(id: &str) {
 }
 
 pub(crate) fn bind_window(ui: &Ui) {
+    bits::bind_ui(ui);
     if let Some(custom) = crate::theme_custom::current() {
         custom.attach(ui);
     }
@@ -259,6 +262,7 @@ fn load_appearance(s: Settings) {
 /// Studio shell reuses the window's settings instead of building a set that
 /// dies on the way back to Grove.
 pub(crate) fn install(ui: &Ui, studio: Studio) -> Settings {
+    bits::bind_ui(ui);
     prefs::bind_ui(ui);
     if let Some(s) = alive() {
         if !studio.local_only {
@@ -278,6 +282,7 @@ pub(crate) fn install(ui: &Ui, studio: Studio) -> Settings {
 
 /// Fixture settings for design-review shells. `install` will reuse this set.
 pub(crate) fn install_preview(ui: &Ui) -> Settings {
+    bits::bind_ui(ui);
     prefs::bind_ui(ui);
     let s = Settings::sample();
     CURRENT.with(|c| c.set(Some(s)));

@@ -19,6 +19,7 @@ use remedy_ui::style::{ensure_contrast, BorderEdge, BorderSide, StylePatch};
 use remedy_ui::text::{RichText, TextStylePatch};
 use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui};
+use crate::settings::bits::{tx, txf};
 
 const HERO: &[u8] = include_bytes!("../../help/assets/hero_logo_color_on_dark.png");
 const HERO_PREVIEW: &[u8] = include_bytes!("../../help/assets/previews/hero_logo_color_on_dark.png");
@@ -581,9 +582,9 @@ impl View<'_> {
         let mut rich = RichText::new();
         rich.push_styled(text, patch);
         let label = if lang.is_empty() {
-            "Code".to_string()
+            tx("settings-code-2").to_string()
         } else {
-            format!("Code, {lang}")
+            txf("help-code", &[("lang", lang.to_string().into())])
         };
         let body = self
             .ui
@@ -634,7 +635,7 @@ impl View<'_> {
                     .border_side(BorderEdge::Start, BorderSide::new(3.0, self.accent)),
             )
             .child(body)
-            .semantics(Semantics::new(Role::Group).label("Quote"))
+            .semantics(Semantics::new(Role::Group).label(tx("help-quote")))
     }
 
     fn list(&self, items: &[Item], color: remedy_ui::core::Color) -> El {

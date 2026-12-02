@@ -16,6 +16,7 @@ use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui, show};
 
 use super::DiagnosticsPanel;
+use crate::messages;
 use super::model::{
     self, Badge, DiagnosticsView, Fact, IssueLine, Meter, Providers, RoundLine, Tone,
 };
@@ -73,11 +74,14 @@ fn dialog(ui: &Ui, panel: &DiagnosticsPanel) -> El {
             l.max_height = Length::Percent(0.9);
             l.min_height = Length::Px(0.0);
         })
-        .semantics(
-            Semantics::new(Role::Dialog)
-                .label("Health diagnostics")
-                .modal(true),
-        )
+        .semantics({
+            let u = ui.clone();
+            move || {
+                Semantics::new(Role::Dialog)
+                    .label(messages().text(&u, "diag-title-long"))
+                    .modal(true)
+            }
+        })
         .focus_scope()
         .on_pointer(|e| e.phase == PointerPhase::Down)
         .on_key_capture({
@@ -92,6 +96,15 @@ fn dialog(ui: &Ui, panel: &DiagnosticsPanel) -> El {
             }
         });
     let dialog = probe_bind(dialog, panel);
+    // Word the snapshot again when the window's locale changes.
+    let dialog = {
+        let (u, p) = (ui.clone(), panel.clone());
+        dialog.bind(move || {
+            let tag = u.locale();
+            let panel = p.clone();
+            untrack(|| panel.relocalize(&tag));
+        })
+    };
     let gap = unit * 3.0;
     let body = w::scroll(ui)
         .gap(gap)
@@ -140,13 +153,8 @@ fn header(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     let controls = w::wrap(ui)
         .align(Align::Center)
         .gap(unit * 1.5)
-        .child(check_tip(ui, "Auto", "Refresh every 8s", panel.auto))
-        .child(check_tip(
-            ui,
-            "Probe",
-            "Measure local provider HTTP latency",
-            panel.probe,
-        ))
+        .child(check_tip(ui, "diag-auto", "diag-auto-tip", panel.auto))
+        .child(check_tip(ui, "diag-probe", "diag-probe-tip", panel.probe))
         .child(refresh_button(ui, panel))
         .child(copy_button(ui, panel))
         .child(close_button(ui, panel));
@@ -169,7 +177,7 @@ fn title_row(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     w::row(ui)
         .align(Align::Center)
         .gap(ui.theme().spacing.unit * 2.0)
-        .child(w::text(ui, "Diagnostics").variant("strong"))
+        .child(w::text(ui, label(ui, "diag-title")).variant("strong"))
         .child(
             show(ui, move || snap.get().is_some(), {
                 let ui = ui.clone();
@@ -181,11 +189,13 @@ fn title_row(ui: &Ui, panel: &DiagnosticsPanel) -> El {
 
 fn subtitle(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     let snap = panel.snapshot;
+    let u = ui.clone();
     w::text(ui, move || {
-        let mut s = "Remedy · RMB · hardware · hive".to_string();
+        let mut s = messages().text(&u, "diag-sub-subtitle");
         if let Some(view) = snap.get() {
             if let Some(ms) = &view.collect_ms {
-                s.push_str(&format!(" · {ms} ms"));
+                s.push_str(" · ");
+                s.push_str(&crate::fmt_ui(&u, "diag-ms", &[("ms", ms.as_str().into())]));
             }
             if let Some(at) = &view.checked_at {
                 s.push_str(" · ");
@@ -197,22 +207,29 @@ fn subtitle(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     .variant("small")
 }
 
-fn check_tip(ui: &Ui, label: &str, tip: &str, value: remedy_ui::reactive::Signal<bool>) -> El {
-    let el = w::check(ui, label, value);
-    w::tooltip(&el, tip);
+/// A label that follows the window locale.
+fn label(ui: &Ui, key: &'static str) -> impl Fn() -> String + 'static {
+    let u = ui.clone();
+    move || messages().text(&u, key)
+}
+
+fn check_tip(ui: &Ui, label_key: &'static str, tip_key: &'static str, value: remedy_ui::reactive::Signal<bool>) -> El {
+    let el = w::check(ui, label(ui, label_key), value);
+    w::tooltip(&el, label(ui, tip_key));
     el
 }
 
 fn refresh_button(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     let loading = panel.loading;
     let panel = panel.clone();
+    let u = ui.clone();
     w::button(
         ui,
         move || -> String {
             if loading.get() {
                 "…".into()
             } else {
-                "Refresh".into()
+                messages().text(&u, "diag-refresh")
             }
         },
         move || panel.load_diagnostics(),
@@ -224,20 +241,20 @@ fn refresh_button(ui: &Ui, panel: &DiagnosticsPanel) -> El {
 fn copy_button(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     let snap = panel.snapshot;
     let ui_c = ui.clone();
-    let button = w::button(ui, "Copy JSON", move || {
+    let button = w::button(ui, label(ui, "diag-copy-json"), move || {
         if let Some(view) = snap.get() {
             ui_c.copy_text(view.json);
         }
     })
     .variant("quiet")
     .disabled(move || snap.get().is_none());
-    w::tooltip(&button, "Copy full snapshot JSON");
+    w::tooltip(&button, label(ui, "diag-copy-json-tip"));
     button
 }
 
 fn close_button(ui: &Ui, panel: &DiagnosticsPanel) -> El {
     let panel = panel.clone();
-    w::button(ui, "Close", move || panel.close()).variant("quiet")
+    w::button(ui, label(ui, "diag-close"), move || panel.close()).variant("quiet")
 }
 
 fn error_banner(ui: &Ui, panel: &DiagnosticsPanel) -> El {
@@ -284,7 +301,7 @@ fn loading_line(ui: &Ui, panel: &DiagnosticsPanel) -> El {
                 .fill_width()
                 .padding(Insets::symmetric(ui.theme().spacing.unit * 8.0, 0.0))
                 .child(
-                    w::text(&ui, "Loading diagnostics…")
+                    w::text(&ui, label(&ui, "diag-loading-long"))
                         .variant("small")
                         .text_align(TextAlign::Center),
                 )
@@ -318,12 +335,12 @@ fn snapshot_body(ui: &Ui, view: &DiagnosticsView, rounds: &[RoundLine], gap: f32
     let mut body = w::column(ui).gap(gap).child(issues_card(ui, view));
     let grid = w::wrap(ui)
         .gap(gap)
-        .child(fact_card(ui, "Remedy server", &view.server, false))
-        .child(fact_card(ui, "RMB host", &view.rmb, false))
+        .child(fact_card(ui, &messages().text(ui, "diag-card-server"), &view.server, false))
+        .child(fact_card(ui, &messages().text(ui, "diag-card-rmb"), &view.rmb, false))
         .child(hardware_card(ui, &view.hardware))
         .child(providers_card(ui, &view.providers))
-        .child(fact_card(ui, "Local image descriptions", &view.vision, false))
-        .child(fact_card(ui, "Computer host", &view.computer, false));
+        .child(fact_card(ui, &messages().text(ui, "diag-card-vision"), &view.vision, false))
+        .child(fact_card(ui, &messages().text(ui, "diag-card-computer"), &view.computer, false));
     body = body.child(grid);
     if !rounds.is_empty() {
         body = body.child(rounds_card(ui, rounds));
@@ -335,13 +352,13 @@ fn issues_card(ui: &Ui, view: &DiagnosticsView) -> El {
     let unit = ui.theme().spacing.unit;
     let mut list = w::column(ui).gap(unit * 1.5);
     if view.issues.is_empty() {
-        list = list.child(w::text(ui, "No issues detected.").variant("small"));
+        list = list.child(w::text(ui, messages().text(ui, "diag-no-issues")).variant("small"));
     } else {
         for issue in &view.issues {
             list = list.child(issue_row(ui, issue));
         }
     }
-    wide_card(ui, "Issues", Some(view.issue_subtitle.as_str()), None, list)
+    wide_card(ui, &messages().text(ui, "diag-issues"), Some(view.issue_subtitle.as_str()), None, list)
 }
 
 fn issue_row(ui: &Ui, issue: &IssueLine) -> El {
@@ -358,7 +375,7 @@ fn issue_row(ui: &Ui, issue: &IssueLine) -> El {
         .align(Align::Center)
         .gap(unit)
         .child(
-            w::text(ui, issue.severity.clone()).style(
+            w::text(ui, severity_text(ui, &issue.severity)).style(
                 StylePatch::new()
                     .foreground(tone)
                     .text_transform(TextTransform::Upper)
@@ -388,6 +405,14 @@ fn issue_row(ui: &Ui, issue: &IssueLine) -> El {
         row = row.child(w::text(ui, hint.clone()).variant("small"));
     }
     row
+}
+
+/// The severity word in the window locale; one the panel does not know stays as sent.
+fn severity_text(ui: &Ui, severity: &str) -> String {
+    match severity {
+        "error" | "warn" | "info" => messages().text(ui, &format!("diag-sev-{severity}")),
+        other => other.to_string(),
+    }
 }
 
 fn fact_card(ui: &Ui, title: &str, fact: &Fact, wide: bool) -> El {
@@ -442,7 +467,7 @@ fn hardware_card(ui: &Ui, hw: &model::Hardware) -> El {
     };
     grid_card(wide_card(
         ui,
-        "Hardware",
+        &messages().text(ui, "diag-hardware"),
         sub,
         Some(badge(ui, &hw.fact.badge)),
         body,
@@ -455,7 +480,7 @@ fn providers_card(ui: &Ui, providers: &Providers) -> El {
     let mut body = w::column(ui).gap(unit * 1.5).child(
         w::row(ui)
             .gap(unit)
-            .child(w::text(ui, "Active:").variant("small"))
+            .child(w::text(ui, messages().text(ui, "diag-active")).variant("small"))
             .child(
                 w::text(ui, providers.active.clone()).style(
                     StylePatch::new()
@@ -470,7 +495,7 @@ fn providers_card(ui: &Ui, providers: &Providers) -> El {
         l.min_height = Length::Px(0.0);
     });
     if providers.remote.is_empty() {
-        remote = remote.child(w::text(ui, "No cloud providers connected.").variant("small"));
+        remote = remote.child(w::text(ui, messages().text(ui, "diag-no-cloud")).variant("small"));
     } else {
         for line in &providers.remote {
             remote = remote.child(provider_row(ui, line, &colors));
@@ -480,7 +505,7 @@ fn providers_card(ui: &Ui, providers: &Providers) -> El {
     if !providers.local.is_empty() {
         let mut local = w::column(ui)
             .gap(unit * 0.5)
-            .child(section_label(ui, "Local"));
+            .child(section_label(ui, &messages().text(ui, "diag-local")));
         for line in &providers.local {
             let detail = if line.detail.is_empty() {
                 "—"
@@ -512,7 +537,7 @@ fn providers_card(ui: &Ui, providers: &Providers) -> El {
     }
     grid_card(wide_card(
         ui,
-        "Cloud & local providers",
+        &messages().text(ui, "diag-card-providers"),
         providers.subtitle.as_deref(),
         Some(badge(ui, &providers.badge)),
         body,
@@ -565,15 +590,15 @@ fn usage_table(ui: &Ui, rows: &[model::UsageLine]) -> El {
     let small = ui.theme().type_scale.small;
     let mut table = w::column(ui)
         .gap(unit * 0.5)
-        .child(section_label(ui, "Usage (7d)"))
+        .child(section_label(ui, &messages().text(ui, "diag-usage")))
         .child(
             w::row(ui)
                 .child(
-                    w::text(ui, "Provider")
+                    w::text(ui, messages().text(ui, "diag-col-provider"))
                         .variant("small")
                         .layout(|l| l.grow = 1.0),
                 )
-                .child(end_label(ui, "Tokens")),
+                .child(end_label(ui, &messages().text(ui, "diag-col-tokens"))),
         );
     for row in rows {
         table = table.child(
@@ -606,8 +631,8 @@ fn rounds_card(ui: &Ui, rounds: &[RoundLine]) -> El {
     }
     wide_card(
         ui,
-        "Self-inject rounds",
-        Some("Test-gated self-edits — what changed, and whether serve runs it"),
+        &messages().text(ui, "diag-card-rounds"),
+        Some(messages().text(ui, "diag-card-rounds-sub").as_str()),
         None,
         list,
     )
@@ -693,7 +718,7 @@ fn kv(ui: &Ui, rows: &[model::Pair]) -> El {
             w::row(ui)
                 .align(Align::Center)
                 .gap(unit * 2.0)
-                .child(w::text(ui, row.label).variant("small").layout(|l| {
+                .child(w::text(ui, row.label.clone()).variant("small").layout(|l| {
                     l.basis = Length::Percent(0.38);
                     l.shrink = 0.0;
                 }))

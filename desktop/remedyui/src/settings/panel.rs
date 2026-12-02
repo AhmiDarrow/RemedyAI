@@ -20,8 +20,10 @@ use super::prefs;
 use super::sections;
 use super::state::{self, Settings};
 use crate::tool_button;
+use crate::settings::bits::{tx};
 
 pub fn view(ui: &Ui, s: Settings, rail: bool) -> El {
+    bits::bind_ui(ui);
     watch_appearance(s);
     watch_force(s);
     let colors = ui.theme().colors.clone();
@@ -147,14 +149,14 @@ fn header(ui: &Ui, s: Settings) -> El {
     if super::studio_rail_owns_close() {
         row
     } else {
-        row.child(tool_button(ui, w::Icon::Close, "Close", move || {
+        row.child(tool_button(ui, w::Icon::Close, tx("close"), move || {
             close_panel(s)
         }))
     }
 }
 
 fn search_row(ui: &Ui, s: Settings) -> El {
-    let field = w::text_input(ui, "Search all settings").placeholder("Search all settings…");
+    let field = w::text_input(ui, tx("settings-search-all-settings")).placeholder(tx("settings-search-all-settings-2"));
     state::store_search(field.clone());
     let watch = field.clone();
     field.observe_text(move || {
@@ -190,8 +192,8 @@ fn categories(ui: &Ui, s: Settings) -> El {
     let mut first = w::row(ui).gap(form::gap(ui)).fill_width();
     let mut second = w::row(ui).gap(form::gap(ui)).fill_width();
     for (i, cat) in logic::CATEGORIES.iter().enumerate() {
-        let (id, label, _) = *cat;
-        let button = category_button(ui, s, id, label);
+        let (id, _, _) = *cat;
+        let button = category_button(ui, s, id);
         if i < 3 {
             first = first.child(button);
         } else {
@@ -205,27 +207,27 @@ fn settings_mode_chips(ui: &Ui, s: Settings) -> El {
     w::row(ui)
         .align(Align::Center)
         .gap(crate::tokens::space() * 2.0)
-        .child(mode_chip(ui, s, "simple", "Simple"))
-        .child(mode_chip(ui, s, "advanced", "Advanced"))
+        .child(mode_chip(ui, s, "simple", "bar-simple"))
+        .child(mode_chip(ui, s, "advanced", "bar-advanced"))
 }
 
 fn mode_chip(ui: &Ui, s: Settings, id: &'static str, label: &'static str) -> El {
     let colors = ui.theme().colors.clone();
-    w::button(ui, label, move || s.mode.set(id.to_string()))
+    w::button(ui, move || tx(label), move || s.mode.set(id.to_string()))
         .variant("quiet")
         .style(move || crate::tokens::chip(&colors, s.mode.get() == id).weight(550.0))
 }
 
-fn category_button(ui: &Ui, s: Settings, id: &'static str, label: &'static str) -> El {
+fn category_button(ui: &Ui, s: Settings, id: &'static str) -> El {
     let colors = ui.theme().colors.clone();
-    w::button(ui, label, move || {
+    w::button(ui, move || logic::category_label(id), move || {
         s.category.set(id.to_string());
         state::clear_search(s);
     })
     .variant("quiet")
     .semantics(move || {
         remedy_ui::a11y::Semantics::new(remedy_ui::a11y::Role::Button)
-            .label(label)
+            .label(logic::category_label(id))
             .selected(s.category.get() == id)
             .action(remedy_ui::a11y::Action::Click)
     })
@@ -235,7 +237,7 @@ fn category_button(ui: &Ui, s: Settings, id: &'static str, label: &'static str) 
 fn hint_line(s: Settings) -> String {
     let q = s.search.get();
     if logic::searching(&q) {
-        "Showing matches across all settings.".into()
+        tx("settings-showing-matches-across-all-settings").into()
     } else {
         logic::category_hint(&s.category.get()).to_string()
     }
@@ -265,20 +267,20 @@ fn body(ui: &Ui, s: Settings) -> El {
                 let ui = ui.clone();
                 move || {
                     form::stack(&ui)
-                        .child(w::empty_state(&ui, "Settings couldn’t load", move || {
+                        .child(w::empty_state(&ui, tx("settings-settings-couldn-t-load"), move || {
                             let err = s.error.get();
                             if err.is_empty() {
-                                "Settings couldn’t load".into()
+                                tx("settings-settings-couldn-t-load").into()
                             } else {
                                 err
                             }
                         }))
-                        .child(form::action(&ui, "Try again", "primary", move || s.retry()))
+                        .child(form::action(&ui, tx("usage-retry"), "primary", move || s.retry()))
                 }
             })
             .fallback({
                 let ui = ui.clone();
-                move || w::empty_state(&ui, "Loading settings…", "Reading your preferences.")
+                move || w::empty_state(&ui, tx("settings-loading-settings"), tx("settings-reading-your-preferences"))
             })
             .el()
         }
@@ -301,9 +303,9 @@ fn footer(ui: &Ui, s: Settings) -> El {
                 ui,
                 move || -> String {
                     if s.saving.get() {
-                        "Saving…".into()
+                        tx("settings-saving").into()
                     } else {
-                        "Save".into()
+                        tx("skill-save").into()
                     }
                 },
                 move || s.save(),
@@ -351,7 +353,7 @@ mod scroll_probe {
                 let header = app.reader_view().into_iter().find(|node| {
                     node.role == remedy_ui::a11y::Role::Button
                         && node.expanded.is_some()
-                        && node.name.as_deref() == Some(title)
+                        && node.name.as_deref() == Some(title.as_str())
                 }).unwrap_or_else(|| panic!("missing settings section {title}"));
                 let ui = app.ui().expect("settings UI");
                 let start = Instant::now();
