@@ -570,3 +570,34 @@ def test_reduced_gate_runs_only_the_lanes_docs_and_tests_need() -> None:
     assert "if only is None and not force:" in verify, "--force always runs the full matrix"
     assert 'record["reduced_from"] = reduced_from' in verify, "reduced runs say so in the record"
     assert "if only is None or reduced_from is not None:" in verify, "hand-picked --only never stamps"
+
+
+def test_changelog_since_takes_every_unreleased_version() -> None:
+    from scripts import release_local as rl
+
+    log = """# Changelog
+
+## [Unreleased]
+
+## [2.3.0] - 2026-12-02
+
+### Added
+
+- Clean view.
+
+## [2.2.0] - 2026-12-02
+
+### Fixed
+
+- Tool scripts.
+
+## [2.1.22] - 2026-11-29
+
+- Old.
+"""
+    out = rl.changelog_since(log, "2.3.0", "2.1.22")
+    assert "#### 2.3.0 - 2026-12-02" in out and "#### 2.2.0 - 2026-12-02" in out
+    assert "**Added**" in out and "- Tool scripts." in out
+    assert "Old." not in out and "Unreleased" not in out
+    notes = rl.main_notes("2.3.0", False, changes=out)
+    assert "### Full changelog" in notes and "- Clean view." in notes

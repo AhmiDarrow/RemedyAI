@@ -120,6 +120,49 @@ def unwrap_sig(raw: str) -> str:
     return sig
 
 
+def _version_key(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def changelog_since(changelog: str, version: str, previous: str | None) -> str:
+    """Every CHANGELOG section from ``version`` down to, not including,
+    ``previous`` (the last published release): a version that never shipped
+    on its own is part of this one. Headings step down to fit the release page."""
+    out: list[str] = []
+    on = False
+    head = re.compile(r"^## \[([^\]]+)\](.*)$")
+    for line in changelog.splitlines():
+        m = head.match(line)
+        if m:
+            name = m.group(1)
+            if name.lower() == "unreleased":
+                on = False
+                continue
+            if previous and _version_key(name) <= _version_key(previous):
+                break
+            on = _version_key(name) <= _version_key(version)
+            if on:
+                out.append(f"#### {name}{m.group(2)}")
+            continue
+        if not on:
+            continue
+        if line.startswith("### "):
+            out.append(f"**{line[4:].strip()}**")
+        else:
+            out.append(line)
+    return "\n".join(out).strip()
+
+
+def previous_release(version: str) -> str | None:
+    """The newest published v* tag older than ``version``."""
+    try:
+        tags = _run(["git", "tag", "--list", "v*"], capture=True).split()
+    except ReleaseError:
+        return None
+    older = [t[1:] for t in tags if RELEASE_TAG_RE.match(t) and _version_key(t[1:]) < _version_key(version)]
+    return max(older, key=_version_key) if older else None
+
+
 def is_prerelease(changelog: str, version: str) -> bool:
     """A version whose CHANGELOG section says "experimental" ships as a
     prerelease, so installed apps never auto-update to it."""
@@ -518,7 +561,7 @@ def runtime_notes(version: str) -> str:
     )
 
 
-def main_notes(version: str, prerelease: bool) -> str:
+def main_notes(version: str, prerelease: bool, changes: str | None = None) -> str:
     pre = (
         "> **Experimental pre-release.** This line is still being proven in daily use. Installed apps do not "
         "auto-update to it; the stable release stays the one marked Latest.\n\n"
@@ -527,9 +570,16 @@ def main_notes(version: str, prerelease: bool) -> str:
     v = version
     highlights = release_highlights(version)
     highlights_section = f"### What’s new\n\n{highlights}\n\n" if highlights else ""
+    if changes is None:
+        previous = previous_release(version)
+        changes = changelog_since((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), version, previous)
+        since = f" (since v{previous})" if previous else ""
+    else:
+        since = ""
+    changes_section = f"### Full changelog{since}\n\n{changes}\n\n" if changes else ""
     return f"""## Remedy Desktop v{v}
 
-{pre}{highlights_section}### Which file do I need?
+{pre}{highlights_section}{changes_section}### Which file do I need?
 
 | Your computer | Download |
 | --- | --- |
