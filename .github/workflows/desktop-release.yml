@@ -628,8 +628,10 @@ jobs:
             desktop/bin/libremedy_core-aarch64-unknown-linux-gnu.so
           retention-days: 7
 
-  # Prebuilt Go/Zig runtimes, each built natively: Apple Silicon on
-  # macos-15, Intel on macos-15-intel. Zig 0.16 only auto-fills Apple
+  # Free runners only: Apple Silicon runners (macos-15) are billed on this
+  # account, so the Mac builds run on macos-15-intel. Apple Silicon Macs run
+  # the Intel build under Rosetta 2.
+  # Prebuilt Go/Zig runtimes, built natively on macos-15-intel. Zig 0.16 only auto-fills Apple
   # framework search paths for a native target, so do not pass
   # -Dtarget=x86_64-macos from arm64 (v0.68.0 / v0.68.1 failed there).
   # The unsigned (ad-hoc) desktop bundles are built in
@@ -641,9 +643,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            goarch: arm64
-            triple: aarch64-apple-darwin
           - os: macos-15-intel
             goarch: amd64
             triple: x86_64-apple-darwin
@@ -779,8 +778,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - asset_arch: aarch64
-            runner: macos-15
+          # Intel only: see the free-runner note above build-runtime-macos.
           - asset_arch: x64
             runner: macos-15-intel
     steps:

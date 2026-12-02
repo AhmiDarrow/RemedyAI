@@ -134,9 +134,9 @@ def _bump_latest_json(path: Path, ver: str) -> None:
         key = str(name)
         if key.startswith("linux"):
             asset = f"Remedy.Desktop_{ver}_amd64.AppImage"
-        elif key.startswith("darwin-aarch64") or key in {"darwin-arm64", "darwin-aarch-64"}:
-            asset = f"Remedy.Desktop_{ver}_aarch64.app.tar.gz"
         elif key.startswith("darwin"):
+            # Intel-only Mac builds (free runners): Apple Silicon runs the
+            # Intel app under Rosetta 2, so every darwin key gets it.
             asset = f"Remedy.Desktop_{ver}_x64.app.tar.gz"
         else:
             asset = f"Remedy.Desktop_{ver}_x64-setup.exe"

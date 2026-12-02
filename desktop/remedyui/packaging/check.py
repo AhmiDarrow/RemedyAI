@@ -51,7 +51,8 @@ def main() -> int:
     expected = {
         "windows-x86_64": f"/v{version}/Remedy.Desktop_{version}_x64-setup.exe",
         "linux-x86_64": f"/v{version}/Remedy.Desktop_{version}_amd64.AppImage",
-        "darwin-aarch64": f"/runtime-v{version}/Remedy.Desktop_{version}_aarch64.app.tar.gz",
+        # Apple Silicon is served the Intel app (Rosetta 2): Mac builds are Intel only.
+        "darwin-aarch64": f"/runtime-v{version}/Remedy.Desktop_{version}_x64.app.tar.gz",
         "darwin-x86_64": f"/runtime-v{version}/Remedy.Desktop_{version}_x64.app.tar.gz",
     }
     for key, suffix in expected.items():

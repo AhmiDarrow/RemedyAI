@@ -51,6 +51,12 @@ case "$(uname -m)" in
   aarch64|arm64) arch="aarch64" ;;
   *) die "no Remedy runtime is published for $(uname -m)" ;;
 esac
+# Macs get the Intel runtime: Apple Silicon runs it under Rosetta 2 (install
+# it once with: softwareupdate --install-rosetta --agree-to-license).
+if [ "$os" = "apple-darwin" ] && [ "$arch" = "aarch64" ]; then
+  arch="x86_64"
+  echo "Apple Silicon: installing the Intel build, which runs under Rosetta 2." >&2
+fi
 triple="${arch}-${os}"
 runtime_asset="remedy-runtime-${triple}"
 core_asset="libremedy_core-${triple}.${lib_ext}"

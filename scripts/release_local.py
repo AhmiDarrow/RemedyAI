@@ -50,8 +50,6 @@ RELEASE_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$")
 REQUIRED_NATIVE = (
     "remedy-runtime-aarch64-unknown-linux-gnu",
     "libremedy_core-aarch64-unknown-linux-gnu.so",
-    "remedy-runtime-aarch64-apple-darwin",
-    "libremedy_core-aarch64-apple-darwin.dylib",
     "remedy-runtime-x86_64-apple-darwin",
     "libremedy_core-x86_64-apple-darwin.dylib",
     "remedy-runtime-aarch64-pc-windows-msvc.exe",
@@ -62,7 +60,6 @@ WANT_MAIN = (
     r"^latest\.json$",
     r"_amd64\.AppImage$",
     r"_amd64\.deb$",
-    r"_aarch64\.dmg$",
     r"_x64\.dmg$",
     r"^RemedyConnect_.*_arm64-v8a\.apk$",
 )
@@ -71,7 +68,6 @@ ARTIFACT_DIRS = {
     "remedy-installer": "dist",
     "remedy-installer-sig": "dist",
     "remedy-linux": "dist-linux",
-    "remedy-macos-aarch64": "dist-macos",
     "remedy-macos-x64": "dist-macos",
     "remedy-connect-android": "dist-connect",
     "remedy-runtime-bins": "dist-native-win",
@@ -222,6 +218,10 @@ def build_latest_json(
     }
     if appimage:
         platforms["linux-x86_64"] = {"signature": linux_sig, "url": f"{base}/{tag}/{appimage}"}
+    # Mac builds are Intel only (free runners). Apple Silicon Macs get the same
+    # Intel app, which runs under Rosetta 2, so they keep receiving updates.
+    if "darwin-aarch64" not in darwin and "darwin-x86_64" in darwin:
+        darwin = {**darwin, "darwin-aarch64": darwin["darwin-x86_64"]}
     for key in ("darwin-aarch64", "darwin-x86_64"):
         info = darwin.get(key) or {}
         if not info.get("url_name") or not info.get("signature"):
@@ -270,9 +270,7 @@ def check_release_sets(
         "remedy-native-SHA256SUMS.txt",
         "remedy-voice-female.wav",
         "remedy-voice-male.wav",
-        f"Remedy.Desktop_{version}_aarch64.app.tar.gz",
         f"Remedy.Desktop_{version}_x64.app.tar.gz",
-        f"Remedy.Desktop_{version}_aarch64.app.tar.gz.sig",
         f"Remedy.Desktop_{version}_x64.app.tar.gz.sig",
     ):
         if name not in runtime:
@@ -584,8 +582,7 @@ def main_notes(version: str, prerelease: bool, changes: str | None = None) -> st
 | Your computer | Download |
 | --- | --- |
 | Windows (x64) | `Remedy.Desktop_{v}_x64-setup.exe` |
-| Mac with Apple Silicon (M1 and later) | `Remedy.Desktop_{v}_aarch64.dmg` |
-| Mac with Intel | `Remedy.Desktop_{v}_x64.dmg` |
+| Mac (Intel, and Apple Silicon through Rosetta 2) | `Remedy.Desktop_{v}_x64.dmg` |
 | Linux (x86_64) | `.AppImage` (any distro) or `.deb` (Debian/Ubuntu) |
 | Android phone (ARM64) | `RemedyConnect_{v}_arm64-v8a.apk` |
 | No desktop (server, SSH) | the install script, see below |
@@ -610,7 +607,7 @@ What changed: [What's new](https://github.com/{OWNER}/{REPO}/blob/master/docs/ma
 Close (✕) on Linux / WSLg minimizes to the taskbar (no tray). Maximize uses the work area of the monitor the window is on.
 
 ### macOS
-1. Download **`Remedy.Desktop_*_aarch64.dmg`** (Apple Silicon) or **`Remedy.Desktop_*_x64.dmg`** (Intel)
+1. Download **`Remedy.Desktop_*_x64.dmg`**. On Apple Silicon it runs under Rosetta 2; macOS offers to install Rosetta the first time
 2. Drag Remedy Desktop to Applications
 3. This build is unsigned (ad-hoc codesign, no Apple Developer credentials or notarization). First launch: right-click the app and choose Open, or run `xattr -dr com.apple.quarantine "/Applications/Remedy Desktop.app"`
 4. In-app updates use the minisign-signed `.app.tar.gz`, same as Windows and Linux

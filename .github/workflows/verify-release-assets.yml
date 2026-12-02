@@ -19,8 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            triples: aarch64-apple-darwin x86_64-apple-darwin
+          # Free runners only: the Intel Mac runner checks the Mac runtime.
+          - os: macos-15-intel
+            triples: x86_64-apple-darwin
           - os: ubuntu-24.04-arm
             triples: aarch64-unknown-linux-gnu
           - os: windows-11-arm

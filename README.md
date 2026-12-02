@@ -93,7 +93,7 @@ The table describes the packaging targets. Check the assets attached to the [lat
 | Windows ARM64 | — | Yes |
 | Linux x86_64 | Yes — AppImage and `.deb` | Yes |
 | Linux arm64 | — | Yes |
-| macOS arm64 (Apple Silicon) | Yes — unsigned `Remedy.Desktop_*_aarch64.dmg` | Yes |
+| macOS arm64 (Apple Silicon) | Yes — the Intel `Remedy.Desktop_*_x64.dmg`, under Rosetta 2 | Yes, the Intel runtime under Rosetta 2 |
 | macOS x86_64 (Intel) | Yes — unsigned `Remedy.Desktop_*_x64.dmg` | Yes |
 | Android (arm64) | Phone app — `Remedy.Connect_arm64-v8a.apk`, paired with a PC running Remedy | — |
 
@@ -110,7 +110,7 @@ Windows ARM64 uses the CLI install script. macOS builds use ad-hoc signing. For 
 
 Details: [Install on Linux](https://github.com/AhmiDarrow/RemedyAI/blob/master/docs/manual/01-install-linux.md).
 
-**macOS (Desktop, Apple Silicon and Intel).** From the same [Releases](https://github.com/AhmiDarrow/RemedyAI/releases/latest) page, download `Remedy.Desktop_*_aarch64.dmg` (Apple Silicon) or `Remedy.Desktop_*_x64.dmg` (Intel). Open the disk image and drag Remedy Desktop to Applications. This build is unsigned (ad-hoc codesign, no Apple notarization). First launch: right-click the app and choose Open, or clear quarantine:
+**macOS (Desktop, Apple Silicon and Intel).** From the same [Releases](https://github.com/AhmiDarrow/RemedyAI/releases/latest) page, download `Remedy.Desktop_*_x64.dmg`. Mac builds are Intel only; on Apple Silicon it runs under Rosetta 2, which macOS offers to install the first time. Open the disk image and drag Remedy Desktop to Applications. This build is unsigned (ad-hoc codesign, no Apple notarization). First launch: right-click the app and choose Open, or clear quarantine:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Remedy Desktop.app"

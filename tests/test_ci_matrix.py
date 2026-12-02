@@ -365,7 +365,6 @@ def _good_sets(rl, ver: str = "1.2.0"):
         "latest.json",
         f"Remedy.Desktop_{ver}_amd64.AppImage",
         f"Remedy.Desktop_{ver}_amd64.deb",
-        f"Remedy.Desktop_{ver}_aarch64.dmg",
         f"Remedy.Desktop_{ver}_x64.dmg",
         f"RemedyConnect_{ver}_arm64-v8a.apk",
     ]
@@ -373,15 +372,13 @@ def _good_sets(rl, ver: str = "1.2.0"):
         "remedy-native-SHA256SUMS.txt",
         "remedy-voice-female.wav",
         "remedy-voice-male.wav",
-        "remedy-runtime-aarch64-apple-darwin",
-        f"Remedy.Desktop_{ver}_aarch64.app.tar.gz",
+        "remedy-runtime-x86_64-apple-darwin",
         f"Remedy.Desktop_{ver}_x64.app.tar.gz",
-        f"Remedy.Desktop_{ver}_aarch64.app.tar.gz.sig",
         f"Remedy.Desktop_{ver}_x64.app.tar.gz.sig",
     ]
-    sums = "aa  remedy-voice-female.wav\nbb  remedy-runtime-aarch64-apple-darwin\n"
+    sums = "aa  remedy-voice-female.wav\nbb  remedy-runtime-x86_64-apple-darwin\n"
+    # Intel-only Mac builds (free runners): Apple Silicon is served the Intel app.
     darwin = {
-        "darwin-aarch64": {"url_name": f"Remedy.Desktop_{ver}_aarch64.app.tar.gz", "signature": "s"},
         "darwin-x86_64": {"url_name": f"Remedy.Desktop_{ver}_x64.app.tar.gz", "signature": "s"},
     }
     manifest = rl.build_latest_json(
@@ -407,6 +404,7 @@ def test_runtime_assets_publish_on_a_companion_prerelease() -> None:
     # macOS updater links point at the companion release; Windows/Linux at the main one.
     platforms = manifest["platforms"]
     assert "/download/runtime-v1.2.0/" in platforms["darwin-aarch64"]["url"]
+    assert platforms["darwin-aarch64"] == platforms["darwin-x86_64"], "Apple Silicon gets the Intel app"
     assert "/download/v1.2.0/" in platforms["windows-x86_64"]["url"]
 
     # The family of broken release sets each fails with a reason.

@@ -21,6 +21,7 @@ All notable changes to Remedy are documented here.
 - The local model's label is its file name; the managed runtime is recognised on its configured port.
 - One HTTP client is shared by every model stream, so connections are reused.
 - Startup probes of the local runtime time out after 2 s.
+- Mac builds are Intel only: the release runs on free GitHub runners, and Apple Silicon runners are billed. Apple Silicon Macs get the Intel app and runtime (Rosetta 2), and the updater serves them the Intel app.
 
 ### Fixed
 
