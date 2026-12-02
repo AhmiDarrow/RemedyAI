@@ -625,3 +625,17 @@ def test_skip_mac_ships_everything_but_the_mac_build() -> None:
     assert rl.check_release_sets("1.2.0", main, runtime, sums, manifest), "a full release still needs the Mac files"
     assert "still building" in rl.main_notes("1.2.0", False, changes="", mac_later=True)
     assert rl._is_mac_job("build-desktop-macos (x64, macos-15-intel)") and not rl._is_mac_job("build-desktop")
+
+
+def test_release_waits_for_the_run_of_the_tagged_commit() -> None:
+    """A tag deleted and pushed again keeps its old runs under the same name:
+    the release takes the run built from the tag's commit, never a stale one."""
+    rl = _release_local_module()
+    runs = [
+        {"databaseId": 3, "headBranch": "v2.3.0", "headSha": "new", "status": "in_progress"},
+        {"databaseId": 2, "headBranch": "v2.3.0", "headSha": "old", "status": "completed", "conclusion": "cancelled"},
+        {"databaseId": 1, "headBranch": "v2.2.0", "headSha": "new", "status": "completed"},
+    ]
+    assert rl.pick_run(runs, "v2.3.0", "new")["databaseId"] == 3
+    assert rl.pick_run(runs, "v2.3.0", "old")["databaseId"] == 2
+    assert rl.pick_run(runs, "v2.3.0", "other") is None, "no run of this commit yet: keep waiting"

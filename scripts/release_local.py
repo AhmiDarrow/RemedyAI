@@ -337,24 +337,39 @@ def check_ready(tag: str) -> str:
         prepush.check_release(tag)
     except SystemExit as exc:
         raise ReleaseError(f"release gate refused {tag}") from exc
+    return tag_commit(tag)
+
+
+def pick_run(runs: list[dict[str, object]], tag: str, sha: str) -> dict[str, object] | None:
+    """The newest run for `tag` built from commit `sha`. A tag that was deleted
+    and pushed again keeps its old runs under the same name; only the commit
+    tells them apart (v2.3.0 first picked a cancelled run of the old tag)."""
+    for run in runs:  # gh lists newest first
+        if run.get("headBranch") == tag and str(run.get("headSha", "")) == sha:
+            return run
+    return None
+
+
+def tag_commit(tag: str) -> str:
+    """The commit `tag` points at, here."""
     return _run(["git", "rev-parse", f"{tag}^{{commit}}"], capture=True)
 
 
-def wait_for_build(tag: str, *, timeout_min: int, workflow: str = WORKFLOW) -> str:
-    """The run id of GitHub's `workflow` run for `tag`, once it has completed green."""
+def wait_for_build(tag: str, *, sha: str, timeout_min: int, workflow: str = WORKFLOW) -> str:
+    """The run id of GitHub's `workflow` run for `tag` at commit `sha`, once it
+    has completed green."""
     deadline = time.time() + timeout_min * 60
     while True:
         out = _run(
             [
                 "gh", "run", "list", "-R", f"{OWNER}/{REPO}", "--workflow", workflow,
-                "--branch", tag, "--event", "push", "--limit", "5",
-                "--json", "databaseId,status,conclusion,headBranch,url",
+                "--branch", tag, "--event", "push", "--limit", "20",
+                "--json", "databaseId,status,conclusion,headBranch,headSha,url",
             ],
             capture=True,
         )
-        runs = [r for r in json.loads(out or "[]") if r.get("headBranch") == tag]
-        if runs:
-            run = runs[0]
+        run = pick_run(json.loads(out or "[]"), tag, sha)
+        if run:
             if run["status"] == "completed":
                 if run["conclusion"] != "success":
                     raise ReleaseError(f"GitHub build for {tag} concluded {run['conclusion']}: {run['url']}")
@@ -362,7 +377,7 @@ def wait_for_build(tag: str, *, timeout_min: int, workflow: str = WORKFLOW) -> s
                 return str(run["databaseId"])
             _say(f"  waiting for GitHub build ({run['status']}): {run['url']}")
         else:
-            _say(f"  no GitHub build for {tag} yet (push the tag to start one)")
+            _say(f"  no GitHub build for {tag} at {sha[:12]} yet (push the tag to start one)")
         if time.time() > deadline:
             raise ReleaseError(f"GitHub build for {tag} did not finish within {timeout_min} min")
         time.sleep(60)
@@ -682,7 +697,7 @@ def add_mac(tag: str, *, timeout_min: int, work: Path, dry_run: bool) -> None:
     their sums to remedy-native-SHA256SUMS.txt; and the Mac entries to latest.json."""
     version = tag[1:]
     repo = f"{OWNER}/{REPO}"
-    run_id = wait_for_build(tag, timeout_min=timeout_min, workflow=MAC_WORKFLOW)
+    run_id = wait_for_build(tag, sha=tag_commit(tag), timeout_min=timeout_min, workflow=MAC_WORKFLOW)
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
@@ -765,7 +780,7 @@ def main(argv: list[str] | None = None) -> int:
         sha = check_ready(tag)
         # The Mac build is its own run: the release ships without it and
         # --add-mac adds it once that run is green.
-        run_id = wait_for_build(tag, timeout_min=args.wait_min)
+        run_id = wait_for_build(tag, sha=sha, timeout_min=args.wait_min)
         if work.exists():
             shutil.rmtree(work)
         work.mkdir(parents=True)
