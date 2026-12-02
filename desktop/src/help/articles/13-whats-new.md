@@ -67,6 +67,7 @@ Earlier notes follow on this page, newest first.
 - **Your local model by name.** The answering model shows as the model file's name, and Remedy recognises its own local server on whatever port you gave it.
 - **Settings keep up with other windows.** A change made from the phone or the web UI reaches an open desktop Settings panel, unless you have unsaved edits there.
 - **Fixes.** A message that does not send goes back in the box with its files. Closing a popped-out pane after switching mode no longer crashes. Switching Clean keeps your place in the chat. A dropped Claude connection no longer saves the reply twice. Uninstall stops only Remedy's own local model servers and says when something could not be removed. Pop out, fullscreen and swap are in the command palette.
+- **Also new since 2.1.22** (2.2.0 was not released on its own): **Tool scripts**, so Remedy can make hundreds of tool calls in one step with every call still checked; Remedy no longer pre-selects a model, the default is yours or the provider's; your rules, slash commands, agents and hooks from markdown files, listed in Settings → Make it yours; a git Changes view; a draft per chat that is never lost; local models picked from a file; every window in 11 languages; and deleting a chat deletes all of it. See [2.2.0 — Tool scripts](#220---tool-scripts).
 
 ## 2.2.0 - Tool scripts
 
