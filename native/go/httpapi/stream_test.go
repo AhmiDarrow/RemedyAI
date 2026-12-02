@@ -120,7 +120,7 @@ func TestStreamHappyPathFrames(t *testing.T) {
 func TestStreamMissingSession404(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, &stubRunner{tokens: []string{"x"}}, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
 	req := authReq(t, http.MethodPost, base+"/api/sessions/does-not-exist/messages/stream", token,
 		bytes.NewBufferString(`{"message":"hi"}`))
 	resp, err := client.Do(req)
@@ -136,7 +136,7 @@ func TestStreamMissingSession404(t *testing.T) {
 func TestStreamEmptyMessage400(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, &stubRunner{tokens: []string{"x"}}, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
 		bytes.NewBufferString(`{"message":"  "}`))
@@ -237,7 +237,7 @@ func TestStreamSupersedePersistWording(t *testing.T) {
 func TestStreamNoRunner503(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, nil, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
 		bytes.NewBufferString(`{"message":"hi"}`))

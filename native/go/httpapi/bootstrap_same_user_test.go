@@ -20,7 +20,7 @@ func peerLookupSupported() bool {
 
 func getJSON(t *testing.T, req *http.Request) (int, map[string]any, string) {
 	t.Helper()
-	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

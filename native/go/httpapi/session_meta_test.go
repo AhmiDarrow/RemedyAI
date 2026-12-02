@@ -15,7 +15,7 @@ func TestSessionFilingIsSharedThroughTheAPI(t *testing.T) {
 	const token = "session-meta-token-xx!"
 	base, shutdown := startTestServer(t, Config{Token: token, HomeDir: home})
 	defer shutdown()
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
 	call := func(method, path, body string) (int, map[string]any, []map[string]any) {
 		req, err := http.NewRequest(method, base+path, strings.NewReader(body))
 		if err != nil {

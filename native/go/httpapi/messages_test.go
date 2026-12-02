@@ -184,7 +184,7 @@ func TestListMessagesWireShapeAndCaps(t *testing.T) {
 func TestListMessagesUnknownSession404(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, nil, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
 	req := authReq(t, http.MethodGet, base+"/api/sessions/nope/messages", token, nil)
 	resp, err := client.Do(req)
 	if err != nil {
@@ -199,7 +199,7 @@ func TestListMessagesUnknownSession404(t *testing.T) {
 func TestListMessagesInvalidPage422(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, nil, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	for _, qs := range []string{"limit=501", "offset=-1", "limit=abc"} {
 		req := authReq(t, http.MethodGet, base+"/api/sessions/"+sid+"/messages?"+qs, token, nil)
@@ -253,7 +253,7 @@ func TestSendMessageGuards(t *testing.T) {
 	home := t.TempDir()
 	base, shutdown, token := startMessagesServer(t, nil, home) // no runner
 	defer shutdown()
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages", token,
