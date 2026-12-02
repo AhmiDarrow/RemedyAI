@@ -423,9 +423,9 @@ export function applyLiveToolResult(
  */
 export function messageToolsFromSteps(
   steps: ReadonlyArray<Pick<ProcessStep, 'name' | 'argsText' | 'resultText' | 'error' | 'callId' | 'nested'>>,
-): { tool_calls: (HistoryToolCall & { args: Record<string, unknown> })[]; tool_results: HistoryToolResult[] } {
+): { tool_calls: (HistoryToolCall & { args: Record<string, unknown> })[]; tool_results: (HistoryToolResult & { output: string })[] } {
   const calls: (HistoryToolCall & { args: Record<string, unknown> })[] = []
-  const results: HistoryToolResult[] = []
+  const results: (HistoryToolResult & { output: string })[] = []
   for (const s of steps) {
     let args: Record<string, unknown> = {}
     if (s.argsText) {
