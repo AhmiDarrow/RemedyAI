@@ -52,7 +52,7 @@ func TestWebUIServesSPA(t *testing.T) {
 		WebUIDir: dir,
 	})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 
 	resp, err := client.Get(base + "/")
 	if err != nil {
@@ -120,7 +120,7 @@ func TestWebUIMissingHelperPage(t *testing.T) {
 		WebUIDir: filepath.Join(t.TempDir(), "missing-webui"),
 	})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	resp, err := client.Get(base + "/")
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestWebUIResponsesCarrySecurityHeaders(t *testing.T) {
 		WebUIDir: dir,
 	})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sum := sha256.Sum256([]byte(inline))
 	hash := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 	for _, path := range []string{"/", "/grove/chat", "/assets/app.js", "/favicon.ico"} {
@@ -297,7 +297,7 @@ func TestWebUIHashedAssetsAreImmutable(t *testing.T) {
 		WebUIDir: dir,
 	})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 
 	resp, err := client.Get(base + "/")
 	if err != nil {

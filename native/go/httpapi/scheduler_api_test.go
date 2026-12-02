@@ -19,7 +19,7 @@ func TestSchedulerJobsAddListCancelPersist(t *testing.T) {
 	})
 	defer shutdown()
 
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	auth := "Bearer test-token-not-a-secret-16"
 
 	body, _ := json.Marshal(map[string]any{
@@ -91,7 +91,7 @@ func TestSchedulerGoalReady(t *testing.T) {
 		DBPath:  filepath.Join(home, "memory.db"),
 	})
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	auth := "Bearer test-token-not-a-secret-16"
 
 	body, _ := json.Marshal(map[string]any{

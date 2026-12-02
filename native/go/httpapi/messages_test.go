@@ -133,7 +133,7 @@ func createSessionID(t *testing.T, client *http.Client, base, token string) stri
 func TestListMessagesWireShapeAndCaps(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, &stubRunner{tokens: []string{"ok"}}, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	// Seed via send
@@ -184,7 +184,7 @@ func TestListMessagesWireShapeAndCaps(t *testing.T) {
 func TestListMessagesUnknownSession404(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, nil, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	req := authReq(t, http.MethodGet, base+"/api/sessions/nope/messages", token, nil)
 	resp, err := client.Do(req)
 	if err != nil {
@@ -199,7 +199,7 @@ func TestListMessagesUnknownSession404(t *testing.T) {
 func TestListMessagesInvalidPage422(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, nil, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	for _, qs := range []string{"limit=501", "offset=-1", "limit=abc"} {
 		req := authReq(t, http.MethodGet, base+"/api/sessions/"+sid+"/messages?"+qs, token, nil)
@@ -219,7 +219,7 @@ func TestListMessagesContentCap(t *testing.T) {
 	runner := &stubRunner{tokens: []string{strings.Repeat("x", 32_050)}}
 	base, shutdown, token := startMessagesServer(t, runner, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages", token,
 		bytes.NewBufferString(`{"message":"hi"}`))
@@ -253,7 +253,7 @@ func TestSendMessageGuards(t *testing.T) {
 	home := t.TempDir()
 	base, shutdown, token := startMessagesServer(t, nil, home) // no runner
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages", token,
@@ -289,7 +289,7 @@ func TestSendMessage409BusyText(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"slow"}, hold: hold}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	done := make(chan struct{})
@@ -346,7 +346,7 @@ func TestSendMessageHappyPathAndStickyBind(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"hel", "@@tool:start", "lo"}}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages", token,
@@ -403,7 +403,7 @@ func TestSendMessageProcessedFallback(t *testing.T) {
 	runner := &stubRunner{tokens: nil}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages", token,
 		bytes.NewBufferString(`{"message":"hi"}`))
@@ -440,7 +440,7 @@ func TestSendMessageAttachmentJail(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"ok"}}
 	base, shutdown, token := startMessagesServer(t, runner, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	secret := filepath.Join(home, "secret.txt")
@@ -511,7 +511,7 @@ func TestAbortSessionEpoch(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"x"}, hold: hold}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	go func() {

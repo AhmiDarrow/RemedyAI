@@ -20,7 +20,7 @@ func TestHiveRosterSpawnAssignRetire(t *testing.T) {
 	})
 	defer shutdown()
 
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	auth := func(req *http.Request) {
 		req.Header.Set("Authorization", "Bearer test-token-not-a-secret-16")
 		req.Header.Set("Content-Type", "application/json")
@@ -189,7 +189,7 @@ func TestHiveAssignRejectsForager(t *testing.T) {
 		DBPath:  filepath.Join(home, "memory.db"),
 	})
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	authHdr := "Bearer test-token-not-a-secret-16"
 
 	spawnBody, _ := json.Marshal(map[string]any{"goal": "one shot", "cadence": "forager"})

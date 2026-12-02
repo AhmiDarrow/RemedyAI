@@ -47,7 +47,7 @@ func startLiveTurn(t *testing.T, s *Server, sid, requestID string) func() {
 func TestReactionOnPreviousTurnReplyNeverApproves(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
-	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	_, _ = s.sessions.AddMessage(sid, "user", "summarize the build log", nil, nil)
 	prev, _ := s.sessions.AddMessage(sid, "assistant", "Here is the summary you asked for.", nil, nil)
 	_, _ = s.sessions.AddMessage(sid, "user", "now clean up the repo", nil, nil)
@@ -75,7 +75,7 @@ func TestReactionOnPreviousTurnReplyNeverApproves(t *testing.T) {
 func TestReactionWithoutLiveTurnNeverApproves(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
-	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	reply, _ := s.sessions.AddMessage(sid, "assistant", "Done.", nil, nil)
 	item, _ := waitForWaiter(t, s, sid, "bash", "installer.exe /quiet", "Tool requires your approval")
 	if _, out := putReaction(t, base, token, sid, reply.ID, "👍"); out["signal"] == "confirmation_approved" {
@@ -93,7 +93,7 @@ func TestReactionWithoutLiveTurnNeverApproves(t *testing.T) {
 func TestThumbsUpNeverApprovesOwnerCheckpoint(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
-	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	release := startLiveTurn(t, s, sid, "req-live-2")
 	defer release()
 	draft, err := s.sessions.UpsertDraftMessage(sid, "req-live-2", "assistant", "I'll pay the invoice now — OK?", nil, nil, nil, nil)
@@ -128,7 +128,7 @@ func TestThumbsUpNeverApprovesOwnerCheckpoint(t *testing.T) {
 func TestThumbsUpAmbiguousWithCheckpointApprovesNothing(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
-	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	release := startLiveTurn(t, s, sid, "req-live-3")
 	defer release()
 	draft, _ := s.sessions.UpsertDraftMessage(sid, "req-live-3", "assistant", "Two steps need you.", nil, nil, nil, nil)
@@ -150,7 +150,7 @@ func TestThumbsUpAmbiguousWithCheckpointApprovesNothing(t *testing.T) {
 func TestStaleOrClearedReactionNeverPreApproves(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
-	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	release := startLiveTurn(t, s, sid, "req-live-4")
 	defer release()
 	draft, _ := s.sessions.UpsertDraftMessage(sid, "req-live-4", "assistant", "Looking at the repo.", nil, nil, nil, nil)

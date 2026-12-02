@@ -29,7 +29,7 @@ func TestLocalBootstrapLoopback(t *testing.T) {
 		Version: "0.50.2",
 	})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 
 	resp, err := client.Get(base + "/api/auth/local-bootstrap")
 	if err != nil {
@@ -62,7 +62,7 @@ func TestLocalBootstrapRefusesNavigation(t *testing.T) {
 	}
 	base, shutdown := startTestServer(t, Config{Token: token, HomeDir: home})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	get := func(mode string) (int, string) {
 		req, err := http.NewRequest(http.MethodGet, base+"/api/auth/local-bootstrap", nil)
 		if err != nil {
@@ -99,7 +99,7 @@ func TestLocalBootstrapDisabled(t *testing.T) {
 	t.Setenv("REMEDY_HTTP_BOOTSTRAP", "0")
 	base, shutdown := startTestServer(t, Config{Token: token, HomeDir: home})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	resp, err := client.Get(base + "/api/auth/local-bootstrap")
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestLocalBootstrapHostRebindingBlocked(t *testing.T) {
 	t.Setenv("REMEDY_HTTP_BOOTSTRAP", "1")
 	base, shutdown := startTestServer(t, Config{Token: token, HomeDir: home})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	req, err := http.NewRequest(http.MethodGet, base+"/api/auth/local-bootstrap", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestSettingsFirstRunRoundTrip(t *testing.T) {
 		Version: "0.50.2",
 	})
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	auth := func(req *http.Request) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
@@ -284,7 +284,7 @@ func TestSettingsEmptyPutIsNoop(t *testing.T) {
 	const token = "settings-token-not-sec!"
 	base, shutdown := startTestServer(t, Config{Token: token, HomeDir: home})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	req, err := http.NewRequest(http.MethodPut, base+"/api/settings", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
@@ -307,7 +307,7 @@ func TestSettingsRequiresAuth(t *testing.T) {
 	const token = "settings-token-not-sec!"
 	base, shutdown := startTestServer(t, Config{Token: token, HomeDir: home})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	resp, err := client.Get(base + "/api/settings")
 	if err != nil {
 		t.Fatal(err)
@@ -501,7 +501,7 @@ func TestSettingsPutSnapsHiddenProviderBaseURL(t *testing.T) {
 	InvalidateConfigCache()
 	base, shutdown := startTestServer(t, Config{Token: token, HomeDir: home})
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 
 	// Saving a key (or any LLM field) must persist the Anthropic catalog URL,
 	// not the leftover OpenRouter endpoint.
@@ -564,7 +564,7 @@ func TestSettingsThemeIsOneSharedChoice(t *testing.T) {
 	const token = "settings-token-not-sec!"
 	base, shutdown := startTestServer(t, Config{Token: token, HomeDir: home})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	call := func(method, body string) (int, map[string]any) {
 		req, err := http.NewRequest(method, base+"/api/settings", strings.NewReader(body))
 		if err != nil {

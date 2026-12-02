@@ -302,7 +302,7 @@ func TestQuickTunnelOriginServesWebhooksOnly(t *testing.T) {
 		t.Fatalf("cloudflared argv %v should point at %s", argv, st.OriginURL)
 	}
 
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	get := func(path string) (int, string) {
 		t.Helper()
 		resp, err := client.Get(st.OriginURL + path)

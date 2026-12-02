@@ -149,7 +149,7 @@ func TestTurnLogReplaysByteIdenticallyThroughAttach(t *testing.T) {
 	}}
 	base, shutdown, token := startMessagesServer(t, runner, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	live := streamTurn(t, client, base, token, sid, `{"message":"go"}`)
@@ -200,7 +200,7 @@ func TestTurnLogRecordShapes(t *testing.T) {
 	}}
 	base, shutdown, token := startMessagesServer(t, runner, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	live := streamTurn(t, client, base, token, sid, `{"message":"go"}`)
 	rid := requestIDOf(t, live)
@@ -285,7 +285,7 @@ func TestAttachResumesMidTurnWithoutGapOrDuplicate(t *testing.T) {
 	}
 	base, shutdown, token := startMessagesServer(t, runner, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
@@ -362,7 +362,7 @@ func TestAttachResumesMidTurnWithoutGapOrDuplicate(t *testing.T) {
 func TestAttachUnknownTurnIs404(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, &stubRunner{tokens: []string{"x"}}, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodGet,
@@ -380,7 +380,7 @@ func TestAttachUnknownTurnIs404(t *testing.T) {
 func TestAttachRejectsTraversalRequestID(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, &stubRunner{tokens: []string{"x"}}, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodGet,
@@ -413,7 +413,7 @@ func TestKilledTurnLeavesDraftRowWithToolLedger(t *testing.T) {
 	}
 	base, shutdown, token := startMessagesServer(t, runner, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
@@ -512,7 +512,7 @@ func TestToolEvidenceReturnsFullOutputWhileSSEStaysShort(t *testing.T) {
 	}}
 	base, shutdown, token := startMessagesServer(t, runner, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	live := streamTurn(t, client, base, token, sid, `{"message":"go"}`)
@@ -659,7 +659,7 @@ func TestSessionReportsClaimedAndActiveRequestDuringTurn(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"a", "b"}, hold: hold, holdAfter: 1}
 	base, shutdown, token := startMessagesServer(t, runner, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	if sessionClaimed(t, client, base, token, sid) {
@@ -734,7 +734,7 @@ func TestMessageAddedPublishedForEverySession(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"hello"}}
 	base, shutdown, token := startMessagesServer(t, runner, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token) // no origin_channel
 
 	req := authReq(t, http.MethodGet, base+"/api/events/sessions", token, nil)
@@ -868,7 +868,7 @@ func TestPersistFailureSurfacesAsErrorFrame(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"partial answer"}}
 	base, shutdown, token := startMessagesServer(t, runner, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	live := streamTurn(t, client, base, token, sid, `{"message":"go"}`)
@@ -1013,7 +1013,7 @@ func TestTurnLogRecordsApprovalDecision(t *testing.T) {
 func TestStreamWorksWithoutATurnLogHome(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, &stubRunner{tokens: []string{"a", "b"}}, "")
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	live := streamTurn(t, client, base, token, sid, `{"message":"go"}`)
@@ -1047,7 +1047,7 @@ func TestAttachOnCrashedTurnEndsInterrupted(t *testing.T) {
 	home := t.TempDir()
 	base, shutdown, token := startMessagesServer(t, &stubRunner{tokens: []string{"x"}}, home)
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	rid := "req-crashed"

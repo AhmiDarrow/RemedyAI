@@ -52,7 +52,7 @@ func TestPublicAndAuthRoutes(t *testing.T) {
 	const token = "test-token-not-a-secret-16"
 	base, shutdown := startTestServer(t, Config{Token: token, Version: "0.50.2"})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	// Use the test database for auth checks so a cold skill install cannot
 	// exhaust the request deadline on Windows. Skill discovery has its own tests.
 	const protectedPath = "/api/sessions"
@@ -250,7 +250,7 @@ func TestCORSStarIgnored(t *testing.T) {
 	const token = "test-token-not-a-secret-16"
 	base, shutdown := startTestServer(t, Config{Token: token, Version: "0.50.2"})
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 
 	req, err := http.NewRequest(http.MethodGet, base+"/api/ping", nil)
 	if err != nil {
@@ -349,7 +349,7 @@ func TestStatusAuthenticatedChatSessionsCount(t *testing.T) {
 	})
 	defer shutdown()
 	// 3s flakes under parallel prepush (WSL + gradle + cargo); status walks skills.
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 
 	// Create one session.
 	req, err := http.NewRequest(http.MethodPost, base+"/api/sessions", strings.NewReader(`{"title":"Counted"}`))

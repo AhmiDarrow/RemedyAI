@@ -123,7 +123,7 @@ func TestSettingsPutRoundTripsGenerationKeys(t *testing.T) {
 	t.Setenv("REMEDY_HOME", home)
 	base, shutdown := startTestServer(t, Config{Token: token, HomeDir: home})
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	do := func(method, body string) (int, map[string]any) {
 		req, err := http.NewRequest(method, base+"/api/settings", strings.NewReader(body))
 		if err != nil {

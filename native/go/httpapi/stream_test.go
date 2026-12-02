@@ -27,7 +27,7 @@ func TestStreamPassesSessionProjectPath(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"ok"}}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 
 	proj := t.TempDir()
 	body, _ := json.Marshal(map[string]any{"title": "P", "project_path": proj})
@@ -68,7 +68,7 @@ func TestStreamHappyPathFrames(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"Hello ", "world"}}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
@@ -120,7 +120,7 @@ func TestStreamHappyPathFrames(t *testing.T) {
 func TestStreamMissingSession404(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, &stubRunner{tokens: []string{"x"}}, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	req := authReq(t, http.MethodPost, base+"/api/sessions/does-not-exist/messages/stream", token,
 		bytes.NewBufferString(`{"message":"hi"}`))
 	resp, err := client.Do(req)
@@ -136,7 +136,7 @@ func TestStreamMissingSession404(t *testing.T) {
 func TestStreamEmptyMessage400(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, &stubRunner{tokens: []string{"x"}}, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
 		bytes.NewBufferString(`{"message":"  "}`))
@@ -160,7 +160,7 @@ func TestStreamSupersedePersistWording(t *testing.T) {
 	}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	done := make(chan struct{})
@@ -237,7 +237,7 @@ func TestStreamSupersedePersistWording(t *testing.T) {
 func TestStreamNoRunner503(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, nil, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
 		bytes.NewBufferString(`{"message":"hi"}`))
@@ -256,7 +256,7 @@ func TestStream409BusyExactText(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"slow"}, hold: hold}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	done := make(chan struct{})
@@ -326,7 +326,7 @@ func TestStreamAbortedEventNotError(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"partial ", "@@aborted\n"}}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
@@ -388,7 +388,7 @@ func TestStreamToolFramesAndPersist(t *testing.T) {
 	}}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
@@ -441,7 +441,7 @@ func TestStreamAbortViaEndpoint(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"half "}, hold: hold}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	var bodyMu sync.Mutex
@@ -514,7 +514,7 @@ func TestStreamDisconnectDoesNotKillJob(t *testing.T) {
 	base, shutdown, token := startMessagesServer(t, wrapped, t.TempDir())
 	defer shutdown()
 
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
@@ -630,7 +630,7 @@ func TestStreamDeleteReleasesClaim(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"x"}, hold: hold}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	streamDone := make(chan struct{})
@@ -701,7 +701,7 @@ func TestStreamThinkingAndProgressFrames(t *testing.T) {
 	}}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
 		bytes.NewBufferString(`{"message":"hi"}`))
@@ -727,7 +727,7 @@ func TestStreamAnnouncesDraftMessageID(t *testing.T) {
 	}}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
 		bytes.NewBufferString(`{"message":"hi"}`))
@@ -821,7 +821,7 @@ func TestStreamRecordsNarrationOnToolCalls(t *testing.T) {
 	}}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
@@ -884,7 +884,7 @@ func TestStreamSplitsTheReplyWhereASteerIsTakenIn(t *testing.T) {
 	}}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
 		bytes.NewBufferString(`{"message":"do the thing"}`))

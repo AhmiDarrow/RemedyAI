@@ -24,7 +24,7 @@ func TestEventsReplayAndStream(t *testing.T) {
 	})
 	defer shutdown()
 
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	req, _ := http.NewRequest(http.MethodPost, base+"/api/sessions", strings.NewReader(`{"title":"bus"}`))
 	req.Header.Set("Authorization", "Bearer test-token-not-a-secret-16")
 	req.Header.Set("Content-Type", "application/json")

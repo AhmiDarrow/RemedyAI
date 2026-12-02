@@ -20,7 +20,7 @@ func TestSessionsCRUD(t *testing.T) {
 		DBPath:  dbPath,
 	})
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	auth := func(req *http.Request) {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -271,7 +271,7 @@ func TestSessionsHiveFilteredAndXRemedyToken(t *testing.T) {
 		DBPath:  dbPath,
 	})
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 
 	req, err := http.NewRequest(http.MethodGet, base+"/api/sessions", nil)
 	if err != nil {

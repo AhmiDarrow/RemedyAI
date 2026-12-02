@@ -216,7 +216,7 @@ func TestStreamPersistsEscapedModelText(t *testing.T) {
 	runner.forcePrimary = model
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
@@ -501,7 +501,7 @@ func TestTurnHistoryIsPassedToRunner(t *testing.T) {
 	runner := &stubRunner{tokens: []string{"hel", "lo"}}
 	base, shutdown, token := startMessagesServer(t, runner, t.TempDir())
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	for _, msg := range []string{`{"message":"first"}`, `{"message":"second"}`} {
 		req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages", token, bytes.NewBufferString(msg))

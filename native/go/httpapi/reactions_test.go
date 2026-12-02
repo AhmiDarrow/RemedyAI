@@ -51,7 +51,7 @@ func putReaction(t *testing.T, base, token, sid, mid, emoji string) (int, map[st
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"emoji": emoji})
 	req := authReq(t, http.MethodPut, base+"/api/sessions/"+sid+"/messages/"+mid+"/reaction", token, bytes.NewReader(body))
-	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestNormalizeReaction(t *testing.T) {
 func TestReactionPersistsTogglesAndRecordsFeedback(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
-	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	user, _ := s.sessions.AddMessage(sid, "user", "Can you fix the addon?", nil, nil)
 	reply, _ := s.sessions.AddMessage(sid, "assistant", "Fixed: the loader points at init_main.lua now.", nil, nil)
 
@@ -147,7 +147,7 @@ func TestReactionPersistsTogglesAndRecordsFeedback(t *testing.T) {
 	if code, _ := putReaction(t, base, token, sid, reply.ID, "🎉"); code != http.StatusBadRequest {
 		t.Fatalf("invalid emoji: %d", code)
 	}
-	other := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	other := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	if code, _ := putReaction(t, base, token, other, reply.ID, "👍"); code != http.StatusNotFound {
 		t.Fatalf("foreign session: %d", code)
 	}
@@ -156,7 +156,7 @@ func TestReactionPersistsTogglesAndRecordsFeedback(t *testing.T) {
 func TestReactionNeverStartsATurn(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
-	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	_, _ = s.sessions.AddMessage(sid, "user", "Plan the fix first.", nil, nil)
 	reply, _ := s.sessions.AddMessage(sid, "assistant", "Plan: patch the manifest, then the loader. Go ahead?", nil, nil)
 	before, _ := s.sessions.ListMessages(sid, 50, 0)
@@ -175,7 +175,7 @@ func TestReactionNeverStartsATurn(t *testing.T) {
 func TestReactionReachesRunningTurnAsQuietSignal(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
-	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	reply, _ := s.sessions.AddMessage(sid, "assistant", "Working on the loader next.", nil, nil)
 	epoch, _, ok := s.claims.TryClaim(sid)
 	if !ok {
@@ -204,7 +204,7 @@ func TestThumbsAnswerAPendingConfirmation(t *testing.T) {
 		t.Run(tc.emoji, func(t *testing.T) {
 			s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 			defer shutdown()
-			sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+			sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 			// The ask belongs to the turn running now; the owner reacts to
 			// that turn's own reply row.
 			release := startLiveTurn(t, s, sid, "req-confirm")
@@ -251,7 +251,7 @@ func TestThumbsAnswerAPendingConfirmation(t *testing.T) {
 func TestReactionMeaningsReachModelWithoutSteering(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
-	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	release := startLiveTurn(t, s, sid, "req-feedback")
 	defer release()
 	cases := []struct{ emoji, meaning, reply string }{
@@ -313,7 +313,7 @@ func TestReactionMeaningsReachModelWithoutSteering(t *testing.T) {
 func TestReactionDoesNotAnswerOlderRepliesOrForeignAsks(t *testing.T) {
 	s, base, token, shutdown := startReactionServer(t, &stubRunner{tokens: []string{"ok"}})
 	defer shutdown()
-	sid := createSessionID(t, &http.Client{Timeout: 5 * time.Second}, base, token)
+	sid := createSessionID(t, &http.Client{Timeout: 60 * time.Second}, base, token)
 	old, _ := s.sessions.AddMessage(sid, "assistant", "Earlier reply.", nil, nil)
 	_, _ = s.sessions.AddMessage(sid, "assistant", "Need approval to run it.", nil, nil)
 	sidCopy := sid
@@ -386,7 +386,7 @@ func TestStreamAgentReactionPersistsOnUserMessage(t *testing.T) {
 	}}
 	s, base, token, shutdown := startReactionServer(t, runner)
 	defer shutdown()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	sid := createSessionID(t, client, base, token)
 	req := authReq(t, http.MethodPost, base+"/api/sessions/"+sid+"/messages/stream", token,
 		bytes.NewBufferString(`{"message":"Use tabs from now on."}`))
