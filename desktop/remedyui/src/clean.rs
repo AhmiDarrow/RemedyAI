@@ -4,26 +4,35 @@
 //! Nothing is disabled: every panel stays one click away, and turning Clean
 //! off puts the rails back the way they were.
 
-use std::cell::OnceCell;
+use std::cell::Cell;
 
-use remedy_ui::reactive::Signal;
+use remedy_ui::reactive::{Scope, Signal};
 
 use crate::layout::RailMode;
 use crate::prefs::DesktopPrefs;
 
 thread_local! {
-    static CLEAN: OnceCell<Signal<bool>> = const { OnceCell::new() };
+    static CLEAN: Cell<Option<Signal<bool>>> = const { Cell::new(None) };
 }
 
-/// The live switch, read once from `desktop.json`.
+/// The live switch, read once from `desktop.json`. Detached: the first reader
+/// is often a binding in the chrome, and a signal it owned died when that part
+/// of the chrome was rebuilt (the switch then crashed on its next click).
 pub fn signal() -> Signal<bool> {
-    CLEAN.with(|c| *c.get_or_init(|| Signal::new(DesktopPrefs::load().clean)))
+    CLEAN.with(|slot| {
+        if let Some(s) = slot.get().filter(|s| s.is_alive()) {
+            return s;
+        }
+        let (s, _scope) = Scope::detached(|| Signal::new(DesktopPrefs::load().clean));
+        slot.set(Some(s));
+        s
+    })
 }
 
 /// Tracked read for bindings. The first read loads the saved choice, so a
 /// Clean view left on comes back on at the next start.
 pub fn on() -> bool {
-    signal().try_get().unwrap_or(false)
+    signal().get()
 }
 
 pub fn toggle() {
@@ -62,6 +71,21 @@ fn decode(s: &str) -> Option<(RailMode, RailMode)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first reader is often a binding that is later rebuilt. The switch
+    /// must outlive it: a click after that once crashed the UI.
+    #[test]
+    fn the_switch_outlives_its_first_reader() {
+        let (first, scope) = Scope::new(|| {
+            let _ = on();
+            signal()
+        });
+        scope.dispose();
+        assert!(first.is_alive(), "the switch died with the scope that first read it");
+        let was = signal().get();
+        signal().set(!was);
+        assert_eq!(on(), !was);
+    }
 
     #[test]
     fn rail_modes_round_trip() {

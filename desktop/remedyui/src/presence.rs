@@ -29,7 +29,7 @@ thread_local! {
     static FACE: Cell<Option<Face>> = const { Cell::new(None) };
     /// Bumped when the runtime draws or restores a face; painters read it so
     /// every face on screen repaints with the new seed at once.
-    static SEED_GEN: Signal<u32> = Signal::new(0);
+    static SEED_GEN: Cell<Option<Signal<u32>>> = const { Cell::new(None) };
     /// The session count the shared use was last counted at.
     static COUNTED: Cell<u32> = const { Cell::new(u32::MAX) };
     static HOUR_OVERRIDE: Cell<Option<u32>> = const { Cell::new(None) };
@@ -99,13 +99,13 @@ pub fn reload_seed() {
     if seed != face.seed {
         face.seed = seed;
         FACE.with(|c| c.set(Some(face)));
-        SEED_GEN.with(|g| g.update(|n| *n = n.wrapping_add(1)));
+        seed_gen().update(|n| *n = n.wrapping_add(1));
     }
 }
 
 fn stored_face_parts() -> (u64, face_skin::Facts, u32) {
     // Called from the painter: reading the signal repaints it on a new seed.
-    let _ = SEED_GEN.with(|g| g.get());
+    let _ = seed_gen().get();
     let face = stored_face().unwrap_or_else(read_face);
     (face.seed, face.facts, face.inner)
 }
@@ -869,4 +869,17 @@ mod tests {
         assert!(enabled_with(Some(true)));
         assert!(!enabled_with(Some(false)));
     }
+}
+
+/// The face-seed counter. Detached, so it outlives whichever binding reads it
+/// first (a signal owned by that binding died with it).
+fn seed_gen() -> Signal<u32> {
+    SEED_GEN.with(|slot| {
+        if let Some(s) = slot.get().filter(|s| s.is_alive()) {
+            return s;
+        }
+        let (s, _scope) = remedy_ui::reactive::Scope::detached(|| Signal::new(0u32));
+        slot.set(Some(s));
+        s
+    })
 }
