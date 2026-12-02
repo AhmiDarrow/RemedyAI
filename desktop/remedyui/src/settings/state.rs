@@ -144,6 +144,7 @@ pub struct Settings {
     /// Safeguards (the runtime's guards.go, docs/SECURITY.md).
     pub shell_in_auto: Signal<String>,
     pub messenger_tools: Signal<String>,
+    pub web_requests: Signal<String>,
     pub peer_tools: Signal<String>,
     pub api_max_body_mb: Signal<f64>,
     pub trust_profile: Signal<String>,
@@ -299,6 +300,7 @@ impl Settings {
             approval_mode: Signal::new("ask".into()),
             shell_in_auto: Signal::new("guard".into()),
             messenger_tools: Signal::new("safe".into()),
+            web_requests: Signal::new("ask".into()),
             peer_tools: Signal::new("safe".into()),
             api_max_body_mb: Signal::new(128.0),
             trust_profile: Signal::new("balanced".into()),
@@ -523,7 +525,7 @@ impl Settings {
         logic::save_body(&self.gather()).ok().as_ref() != Some(&applied)
     }
 
-    fn mark_applied(self) {
+    pub(crate) fn mark_applied(self) {
         self.applied.set(logic::save_body(&self.gather()).ok());
     }
 
@@ -582,6 +584,7 @@ impl Settings {
         self.approval_mode.set(jstr(v, "approval_mode", "ask"));
         self.shell_in_auto.set(jstr(v, "shell_in_auto", "guard"));
         self.messenger_tools.set(jstr(v, "messenger_tools", "safe"));
+        self.web_requests.set(jstr(v, "web_requests", "ask"));
         self.peer_tools.set(jstr(v, "peer_tools", "safe"));
         self.api_max_body_mb.set(jnum(v, "api_max_body_mb", 128.0));
         self.trust_profile.set(jstr(v, "trust_profile", "balanced"));
@@ -941,6 +944,7 @@ impl Settings {
         d.approval_mode = self.approval_mode.get();
         d.shell_in_auto = self.shell_in_auto.get();
         d.messenger_tools = self.messenger_tools.get();
+        d.web_requests = self.web_requests.get();
         d.peer_tools = self.peer_tools.get();
         d.api_max_body_mb = self.api_max_body_mb.get();
         d.trust_profile = self.trust_profile.get();

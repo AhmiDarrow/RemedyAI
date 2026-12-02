@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -341,7 +344,18 @@ func (r *Registry) Execute(ctx context.Context, request Request) (Result, error)
 		return Result{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 	if verr := tool.input.Validate(input); verr != nil {
-		return Result{}, fmt.Errorf("%w: %v", ErrInvalidInput, verr)
+		// Models often quote numbers and booleans ("max_results": "5"). Take
+		// the value the schema asks for when the string is exactly that, and
+		// check again; anything else is still refused.
+		fixed, changed := coerceToSchema(input, descriptor.InputSchema)
+		if !changed || tool.input.Validate(fixed) != nil {
+			return Result{}, fmt.Errorf("%w: %v", ErrInvalidInput, verr)
+		}
+		raw, err := json.Marshal(fixed)
+		if err != nil {
+			return Result{}, fmt.Errorf("%w: %v", ErrInvalidInput, verr)
+		}
+		input, execRequest.Input = fixed, raw
 	}
 	protected := descriptor.Risk != RiskReadOnly || len(descriptor.Capabilities) != 0 || len(descriptor.Permissions) != 0
 	if protected {
@@ -418,4 +432,65 @@ func decodeJSON(raw []byte) (any, error) {
 		return nil, errors.New("multiple JSON values")
 	}
 	return value, nil
+}
+
+// coerceToSchema turns top-level string values into the integer, number or
+// boolean their property declares, when the string is exactly such a value.
+func coerceToSchema(input any, schema json.RawMessage) (any, bool) {
+	obj, ok := input.(map[string]any)
+	if !ok {
+		return input, false
+	}
+	var doc struct {
+		Properties map[string]struct {
+			Type any `json:"type"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(schema, &doc) != nil {
+		return input, false
+	}
+	out := make(map[string]any, len(obj))
+	changed := false
+	for k, v := range obj {
+		out[k] = v
+		str, isStr := v.(string)
+		prop, known := doc.Properties[k]
+		if !isStr || !known {
+			continue
+		}
+		types := []string{}
+		switch t := prop.Type.(type) {
+		case string:
+			types = append(types, t)
+		case []any:
+			for _, x := range t {
+				if s, ok := x.(string); ok {
+					types = append(types, s)
+				}
+			}
+		}
+		str = strings.TrimSpace(str)
+		for _, t := range types {
+			if t == "string" {
+				break // a string is allowed as it is
+			}
+			if t == "integer" {
+				if n, err := strconv.ParseInt(str, 10, 64); err == nil {
+					out[k], changed = json.Number(strconv.FormatInt(n, 10)), true
+					break
+				}
+			}
+			if t == "number" {
+				if f, err := strconv.ParseFloat(str, 64); err == nil && !math.IsInf(f, 0) && !math.IsNaN(f) {
+					out[k], changed = json.Number(str), true
+					break
+				}
+			}
+			if t == "boolean" && (str == "true" || str == "false") {
+				out[k], changed = str == "true", true
+				break
+			}
+		}
+	}
+	return out, changed
 }

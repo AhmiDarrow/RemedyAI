@@ -278,7 +278,19 @@ fn composer_placeholder(ui: &Ui, studio: &Studio) -> String {
     messages().text(ui, key)
 }
 
+/// The key hint under the composer. Clean view drops it in Build, the default;
+/// Chat, Plan and a running turn keep it, so the mode and the queue keys show.
 fn composer_hint_line(ui: &Ui, studio: Studio) -> El {
+    let quiet = studio.clone();
+    let u = ui.clone();
+    crate::clean::unless_clean_and(
+        ui,
+        move || !quiet.streaming.get() && quiet.mode.get() == WorkMode::Build,
+        move || composer_hint_text(&u, studio.clone()),
+    )
+}
+
+fn composer_hint_text(ui: &Ui, studio: Studio) -> El {
     let st = studio.clone();
     let u = ui.clone();
     let colors = ui.theme().colors.clone();
@@ -320,8 +332,7 @@ fn field_row(ui: &Ui, studio: &Studio, field: &remedy_ui::TextField, unit: f32) 
     };
     let mic = mic_button(ui, studio);
     let send = send_button(ui, studio, field);
-    w::context_menu(
-        &w::row(ui)
+    let row = w::row(ui)
             .align(Align::Center)
             .gap(unit)
             .padding(Insets {
@@ -335,7 +346,12 @@ fn field_row(ui: &Ui, studio: &Studio, field: &remedy_ui::TextField, unit: f32) 
                 l.min_height = Length::Px(48.0);
                 l.shrink = 0.0;
             })
-            .style(crate::tokens::well_surface(&colors))
+            // Clean view: one soft rounded field instead of the bevelled well,
+            // restyled in place so the field keeps what is typed.
+            .style({
+                let colors = colors.clone();
+                move || if crate::clean::on() { tokens::clean_well(&colors) } else { tokens::well_surface(&colors) }
+            })
             .child(attach)
             .child(mic)
             .child(field.el().layout(|l| {
@@ -344,7 +360,9 @@ fn field_row(ui: &Ui, studio: &Studio, field: &remedy_ui::TextField, unit: f32) 
                 l.min_width = Length::Px(0.0);
                 l.min_height = Length::Px(36.0);
             }))
-            .child(send),
+            .child(send);
+    w::context_menu(
+        &row,
         {
             let st = studio.clone();
             let f = field.clone();

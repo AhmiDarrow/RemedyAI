@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 // gradeSkills is agent_learn.record_skill_turn_outcome (py 239-304): grade the
@@ -83,7 +85,7 @@ func gradeSkills(home string, t Turn, steps []nstep, now time.Time) (map[string]
 	if err := os.WriteFile(tmp, text, 0o600); err != nil {
 		return out, err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := secret.ReplaceFile(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return out, err
 	}

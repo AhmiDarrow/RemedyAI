@@ -54,6 +54,22 @@ pub fn toggle() {
     s.set(next);
 }
 
+/// What `build` makes, shown unless Clean view is on and `also()` holds. The
+/// element is removed, not collapsed (a collapsed node still paints its
+/// children), and built again when it comes back.
+pub fn unless_clean_and(
+    ui: &remedy_ui::Ui,
+    also: impl Fn() -> bool + 'static,
+    build: impl Fn() -> remedy_ui::El + 'static,
+) -> remedy_ui::El {
+    remedy_ui::show(ui, move || !(on() && also()), build).el()
+}
+
+/// [`unless_clean_and`] with no further condition: gone while Clean is on.
+pub fn unless_clean(ui: &remedy_ui::Ui, build: impl Fn() -> remedy_ui::El + 'static) -> remedy_ui::El {
+    unless_clean_and(ui, || true, build)
+}
+
 /// Height the status dock takes under the body: none in Clean view.
 pub fn dock_height() -> f32 {
     if on() { 0.0 } else { 44.0 }

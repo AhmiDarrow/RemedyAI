@@ -247,6 +247,10 @@ func (c *MattermostChannel) socketOnce(ctx context.Context) error {
 		return err
 	}
 	defer ws.Close()
+	// Cancelling (a settings save, shutdown) must end a quiet connection now,
+	// not after the next frame or heartbeat: unblock the read by closing it.
+	stopWatch := context.AfterFunc(ctx, func() { _ = ws.conn.Close() })
+	defer stopWatch()
 
 	c.mu.Lock()
 	seq := c.seq

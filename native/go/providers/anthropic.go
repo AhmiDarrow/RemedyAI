@@ -275,13 +275,23 @@ func (a *Anthropic) pump(
 
 	pauses := 0
 	for {
-		msg, err := drainRound(ctx, stream, first, emit)
+		// What this round has passed on: a retry streams the round again from
+		// the start, so it is only safe while nothing has gone out yet.
+		sent := false
+		counting := func(ev cognition.ModelEvent) bool {
+			if ev.Text != "" || ev.Thinking != "" || ev.ToolCall != nil {
+				sent = true
+			}
+			return emit(ev)
+		}
+		msg, err := drainRound(ctx, stream, first, counting)
 		if err != nil {
 			stream.Close()
-			// A body that dies mid-round is the common failure of a long
-			// build. Retry the round once with the same transcript rather
-			// than losing the turn; the engine sees one continuous round.
-			if !errors.Is(err, errStreamDropped) {
+			// A body that dies before any output is retried once with the same
+			// transcript. Once text or a call went out, a retry would stream
+			// it again: the saved reply would hold both copies, and a call
+			// could run twice. The turn then ends with what arrived.
+			if !errors.Is(err, errStreamDropped) || sent {
 				return
 			}
 			if !emit(cognition.ModelEvent{Thinking: "\n[stream dropped mid-round — retrying once]\n"}) {

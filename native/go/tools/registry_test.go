@@ -233,3 +233,34 @@ func TestRegistrySupportsEveryExecutorRuntime(t *testing.T) {
 		}
 	}
 }
+
+// A quoted number or boolean is taken as the type the schema asks for; any
+// other string is still refused.
+func TestExecuteTakesQuotedNumbersAndBooleans(t *testing.T) {
+	reg := NewRegistry()
+	var got map[string]any
+	desc := Descriptor{
+		ID: "test.coerce", Version: 1, Description: "x", Runtime: RuntimeGo, Risk: RiskReadOnly,
+		InputSchema:  json.RawMessage(`{"type":"object","properties":{"n":{"type":"integer"},"on":{"type":"boolean"},"q":{"type":"string"}},"additionalProperties":false}`),
+		OutputSchema: json.RawMessage(`{"type":"object"}`),
+	}
+	if err := reg.Register(desc, ExecutorFunc(func(_ context.Context, r Request) (Result, error) {
+		_ = json.Unmarshal(r.Input, &got)
+		return Result{Output: json.RawMessage(`{}`)}, nil
+	})); err != nil {
+		t.Fatal(err)
+	}
+	run := func(in string) error {
+		_, err := reg.Execute(context.Background(), Request{ToolID: "test.coerce", Version: 1, Input: json.RawMessage(in)})
+		return err
+	}
+	if err := run(`{"n":"5","on":"true","q":"7"}`); err != nil {
+		t.Fatalf("quoted values must be taken: %v", err)
+	}
+	if got["n"] != float64(5) || got["on"] != true || got["q"] != "7" {
+		t.Fatalf("executor saw %v", got)
+	}
+	if err := run(`{"n":"five"}`); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("a non-number must still be refused: %v", err)
+	}
+}

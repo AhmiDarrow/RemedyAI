@@ -4,6 +4,8 @@ package secret
 
 import (
 	"errors"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -23,12 +25,26 @@ func isTransientReplaceError(err error) bool {
 		errors.Is(err, windows.ERROR_LOCK_VIOLATION)
 }
 
+// extendedPath gives MoveFileEx the \\?\ form of a long absolute path, as
+// os.Rename does: without it, a path of 260+ characters fails on a PC that
+// has not enabled long paths (the Windows default).
+func extendedPath(p string) string {
+	if len(p) < 248 || strings.HasPrefix(p, `\\?\`) || !filepath.IsAbs(p) {
+		return p
+	}
+	p = filepath.Clean(p)
+	if strings.HasPrefix(p, `\\`) {
+		return `\\?\UNC\` + strings.TrimPrefix(p, `\\`)
+	}
+	return `\\?\` + p
+}
+
 func replaceFile(source, destination string) error {
-	from, err := windows.UTF16PtrFromString(source)
+	from, err := windows.UTF16PtrFromString(extendedPath(source))
 	if err != nil {
 		return err
 	}
-	to, err := windows.UTF16PtrFromString(destination)
+	to, err := windows.UTF16PtrFromString(extendedPath(destination))
 	if err != nil {
 		return err
 	}

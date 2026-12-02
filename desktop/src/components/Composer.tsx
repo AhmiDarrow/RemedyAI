@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { searchFiles, listCommands } from '../api/messages'
 import type { CommandDefinition } from '../types'
-import { useComposerAttachments } from '../hooks/useComposerAttachments'
+import { revokePreviews, useComposerAttachments } from '../hooks/useComposerAttachments'
 import {
   listenNativeFileDrop,
   takePendingFileDrops,
@@ -52,7 +52,7 @@ interface ComposerProps {
     text: string,
     attachments?: SendAttachment[],
     opts?: { mode?: 'after' | 'interrupt' | 'steer' },
-  ) => void
+  ) => void | boolean | Promise<void | boolean>
   onStop: () => void
   onCommand: (command: string) => void
   streaming: boolean
@@ -263,6 +263,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     addNativePayloads,
     removeAttachment,
     clearAttachments,
+    detachAttachments,
+    restoreAttachments,
     clearDragOver,
     armDragOver,
     dragDepth,
@@ -327,6 +329,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const suggestTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const submittingRef = useRef(false)
   /** Last applied edit key — re-apply when parent issues a new edit, including remount. */
+  // The chat a send left from: a send given back after a switch stays out of the new chat.
+  const sessionIdRef = useRef(sessionId)
+  sessionIdRef.current = sessionId
   const lastEditKeyRef = useRef<number | null>(null)
   /** Shell-style prompt history: newest first in storage; index navigates with ↑/↓. */
   const promptHistoryRef = useRef<string[]>(loadPromptHistory())
@@ -605,7 +610,20 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             is_text: a.is_text,
           }))
           // Streaming: steer the live turn by default; after / interrupt stay explicit.
-          onSend(text, payload.length ? payload : undefined, streaming ? { mode } : undefined)
+          const sentFrom = sessionId
+          const sentFiles = detachAttachments()
+          const result = onSend(text, payload.length ? payload : undefined, streaming ? { mode } : undefined)
+          // A send that did not go (Cancel on "run another turn?", no chat to
+          // send to) gives the box its text and files back.
+          void Promise.resolve(result).then((sent) => {
+            if (sent !== false) {
+              revokePreviews(sentFiles)
+              return
+            }
+            if (sessionIdRef.current !== sentFrom) return
+            setInput((cur) => (cur.trim() ? cur : text))
+            restoreAttachments(sentFiles)
+          })
         }
         setInput('')
         inputStashRef.current.delete(sessionStashKey(sessionId))

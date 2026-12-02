@@ -481,6 +481,7 @@ export function SettingsPanel({
       setAllowSkillCreation(s.allow_skill_creation !== false)
       setGuards({
         shell_in_auto: String(s.shell_in_auto || DEFAULT_GUARDS.shell_in_auto),
+        web_requests: String(s.web_requests || DEFAULT_GUARDS.web_requests),
         messenger_tools: String(s.messenger_tools || DEFAULT_GUARDS.messenger_tools),
         peer_tools: String(s.peer_tools || DEFAULT_GUARDS.peer_tools),
         api_max_body_mb: Number.isFinite(Number(s.api_max_body_mb))

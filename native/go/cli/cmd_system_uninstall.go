@@ -132,7 +132,11 @@ func sysWipeConfig(c *Ctx, home string) error {
 	}
 	auth := filepath.Join(root, "auth")
 	if sysExists(auth) {
-		_ = sysWipeRemove(root, auth, false)
+		// The tokens must really be gone before this says so (Windows keeps a
+		// file the runtime still holds open).
+		if err := sysWipeRemove(root, auth, false); err != nil {
+			return err
+		}
 		c.Printf("  removed %s\n", auth)
 	}
 	return nil
@@ -195,9 +199,15 @@ var sysMatchingProcesses = func(pattern string) [][2]string {
 // sysKillTree is the Zig kill_tree; replaceable in tests.
 var sysKillTree = func(pid int) error { return core.ProcessKillTree(uint32(pid)) }
 
-// sysStopLlamaServers is _stop_llama_server_processes.
-func sysStopLlamaServers() {
+// sysStopLlamaServers is _stop_llama_server_processes: only Remedy's own,
+// the servers started from this home. Another app's llama-server is not ours.
+func sysStopLlamaServers(root string) {
+	want := strings.ToLower(filepath.Clean(root))
 	for _, m := range sysMatchingProcesses("llama-server") {
+		cmd := strings.ToLower(strings.ReplaceAll(m[1], "/", string(filepath.Separator)))
+		if want == "" || !strings.Contains(cmd, want) {
+			continue
+		}
 		if pid, err := strconv.Atoi(m[0]); err == nil && pid > 0 {
 			_ = sysKillTree(pid)
 		}
@@ -213,11 +223,13 @@ func sysWipeVision(c *Ctx, home string) error {
 	if err != nil {
 		return err
 	}
-	sysStopLlamaServers()
+	sysStopLlamaServers(root)
 	vision := filepath.Join(root, "vision")
 	res, verr := sysWipeVisionData(root)
 	if sysExists(vision) {
-		_ = sysWipeRemove(root, vision, false)
+		if err := sysWipeRemove(root, vision, false); err != nil {
+			return err
+		}
 		if verr != nil {
 			c.Printf("  removed %s\n", vision)
 		}
@@ -232,7 +244,9 @@ func sysWipeVision(c *Ctx, home string) error {
 	for _, stray := range []string{"llama-server", "llama.cpp"} {
 		p := filepath.Join(root, stray)
 		if sysExists(p) {
-			_ = sysWipeRemove(root, p, false)
+			if err := sysWipeRemove(root, p, false); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

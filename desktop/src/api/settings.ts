@@ -121,6 +121,7 @@ export interface Settings {
   /** Safeguards (docs/SECURITY.md). */
   shell_in_auto?: string
   web_fetch_guard?: string
+  web_requests?: string
   messenger_tools?: string
   peer_tools?: string
   api_max_body_mb?: number
@@ -311,6 +312,7 @@ export interface SettingsUpdate {
   /** Safeguards (docs/SECURITY.md). */
   shell_in_auto?: string
   web_fetch_guard?: string
+  web_requests?: string
   messenger_tools?: string
   peer_tools?: string
   api_max_body_mb?: number

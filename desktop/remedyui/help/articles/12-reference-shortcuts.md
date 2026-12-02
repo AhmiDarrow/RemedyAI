@@ -20,7 +20,7 @@ Canonical list for Remedy Desktop. Also shown under **Settings → Help & shortc
 | **Ctrl+P** / **Ctrl+K** | Command palette |
 | **Ctrl+B** / **Shift+Tab** | Studio: cycle Chat / Plan / Build |
 | **Ctrl+1** / **Ctrl+2** | Grove / Studio |
-| **Ctrl+3** | Clean view: hide the status bar and fold the side rails (again to bring them back) |
+| **Ctrl+3** | Clean view: only the conversation and the composer (again to bring everything back) |
 | **Ctrl+,** | Open Settings (Grove sheet or Studio rail — stays on the current surface) |
 | **Ctrl+=** / **Ctrl++** | Larger text |
 | **Ctrl+-** | Smaller text |

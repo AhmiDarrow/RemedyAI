@@ -169,6 +169,10 @@ func TestDenyApprovalsAndStopStayOn(t *testing.T) {
 	if ConnectForbidden("POST", "/api/sessions/sid/abort", "", raw) != "" {
 		t.Fatal("session abort")
 	}
+	// Only Stop itself: a path that merely contains "abort" keeps its pane rule.
+	if ConnectForbidden("GET", "/api/sessions/sid/attachments/abort-x.pdf", "", raw) == "" {
+		t.Fatal("an attachment named abort-… must not pass the sessions pane")
+	}
 }
 
 func TestDenyAdjacentStatusPathIsNotJobsNext(t *testing.T) {

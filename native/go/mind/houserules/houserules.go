@@ -33,6 +33,13 @@ type Env struct {
 
 var mu sync.Mutex // _LOCK
 
+// Lock takes the house rules lock for a writer outside this package (the
+// first-run offer) and returns its unlock.
+func Lock() func() {
+	mu.Lock()
+	return mu.Unlock
+}
+
 type run struct {
 	env    Env
 	cfg    map[string]any // working copy of Config, updated after each Apply

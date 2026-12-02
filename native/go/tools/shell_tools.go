@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/core"
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 // bash is the command-string shell a frontier model actually writes, and jobs
@@ -554,7 +555,7 @@ func writeJobRecord(dir string, record jobRecord) error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("%w: could not record job %s: %v", ErrInvalidInput, record.ID, err)
 	}
-	if err := os.Rename(tmp, jobRecordPath(dir, record.ID)); err != nil {
+	if err := secret.ReplaceFile(tmp, jobRecordPath(dir, record.ID)); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("%w: could not record job %s: %v", ErrInvalidInput, record.ID, err)
 	}

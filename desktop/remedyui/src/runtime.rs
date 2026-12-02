@@ -553,6 +553,11 @@ fn hmac_matches_rfc4231_case_2() {
 /// Whether the program answering at `origin` holds `token`, asked without
 /// sending it. Another program (or another user's) on the port cannot answer,
 /// so it never gets the token from us.
+/// A local runtime answers a probe in milliseconds. One that holds the port but
+/// does not answer must not keep the window from opening for the default
+/// request timeout, three probes at a time.
+const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 pub(crate) fn listener_is_ours(origin: &str, token: &str) -> bool {
     use std::hash::{BuildHasher, Hasher};
     // Unpredictable per call: std's hasher keys come from the OS.
@@ -560,7 +565,7 @@ pub(crate) fn listener_is_ours(origin: &str, token: &str) -> bool {
     let nonce = format!("{:016x}{:016x}", word(), word());
     let got = Client::new(origin, None)
         .http
-        .send_blocking(Request::get(&format!("ping?nonce={nonce}")), &Cancel::new())
+        .send_blocking(Request::get(&format!("ping?nonce={nonce}")).timeout(Some(PROBE_TIMEOUT)), &Cancel::new())
         .ok()
         .and_then(|r| r.json::<serde_json::Value>().ok())
         .and_then(|v| v.get("proof").and_then(|p| p.as_str()).map(str::to_string));
@@ -577,12 +582,12 @@ pub(crate) fn ping_blocking(origin: &str, token: Option<&str>) -> bool {
     let cancel = Cancel::new();
     let ok_ping = client
         .http
-        .send_blocking(Request::get("ping"), &cancel)
+        .send_blocking(Request::get("ping").timeout(Some(PROBE_TIMEOUT)), &cancel)
         .is_ok();
     ok_ping
         || client
             .http
-            .send_blocking(Request::get("status"), &cancel)
+            .send_blocking(Request::get("status").timeout(Some(PROBE_TIMEOUT)), &cancel)
             .is_ok()
 }
 

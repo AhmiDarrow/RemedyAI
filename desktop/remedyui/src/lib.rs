@@ -1091,6 +1091,12 @@ pub fn home_rails_left(ui: &Ui) -> El {
     )
 }
 
+/// Clean view over a finished conversation: no status bar, both rails folded
+/// to thin strips, the title bar down to its essentials.
+pub fn home_clean(ui: &Ui) -> El {
+    chrome::preview_clean(ui)
+}
+
 /// Right rail open on Settings, left rail a thin strip.
 pub fn home_rails_right(ui: &Ui) -> El {
     let layout = layout::WorkspaceLayout {

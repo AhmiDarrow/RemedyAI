@@ -136,3 +136,26 @@ func TestPartnerToolsKeepTheAskedProjectPath(t *testing.T) {
 		t.Fatalf("other tools still drop it: %s", shell.Input)
 	}
 }
+
+// A helper started from a chat works on that chat's model, not the home
+// default (it ran on whatever local server answered).
+func TestStartedSessionInheritsTheChatsModel(t *testing.T) {
+	s := newHeadTestServer(t, &stubRunner{tokens: []string{"@@text:done"}})
+	p, m := "anthropic", "claude-test"
+	parent, err := s.sessions.Create(createSessionRequest{Title: "parent", LLMProvider: &p, Model: &m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := toolSessionsStart(s, partnerToolInput{SessionID: parent.ID, CallerOrigin: "desktop", Title: "job", Task: "do it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, _ := out.(map[string]any)["session"].(map[string]any)["session_id"].(string)
+	child, ok, err := s.sessions.Get(sid)
+	if err != nil || !ok {
+		t.Fatalf("child: %v", err)
+	}
+	if child.LLMProvider == nil || *child.LLMProvider != p || child.Model == nil || *child.Model != m {
+		t.Fatalf("child model: %v / %v", child.LLMProvider, child.Model)
+	}
+}

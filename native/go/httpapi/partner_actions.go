@@ -136,6 +136,11 @@ func (s *Server) partnerSpawnChild(spec childSpec) (partnerChild, error) {
 	if spec.Provider != "" && spec.Model != "" {
 		p, m := spec.Provider, spec.Model
 		req.LLMProvider, req.Model = &p, &m
+	} else if ps, ok, _ := s.sessions.Get(parent); ok && ps.LLMProvider != nil && ps.Model != nil &&
+		strings.TrimSpace(*ps.LLMProvider) != "" && strings.TrimSpace(*ps.Model) != "" {
+		// A helper works on the model of the chat that started it; without
+		// this it fell back to the home default, or to any local server.
+		req.LLMProvider, req.Model = ps.LLMProvider, ps.Model
 	}
 	sess, err := s.sessions.Create(req)
 	if err != nil {

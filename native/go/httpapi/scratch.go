@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 const scratchMaxChars = 256_000
@@ -81,7 +83,7 @@ func writeScratch(homeDir, sessionID, text string, append bool) (string, error) 
 		return "", err
 	}
 	_ = os.Remove(path)
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := secret.ReplaceFile(tmpPath, path); err != nil {
 		return "", err
 	}
 	cleanup = false

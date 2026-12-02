@@ -171,6 +171,7 @@ export function SettingsSections_rest(p: SettingsFormProps): ReactNode {
           <FormHint>
             Remedy asks each time before sending a web request, sharing data through a browser or connector,
             or running a command or helper outside the Windows scratch sandbox. These approvals apply in every mode.
+            Web searches and page reads follow the setting below.
           </FormHint>
           <FormLabel>Sandbox commands in Auto</FormLabel>
           <FormSelect
@@ -183,6 +184,22 @@ export function SettingsSections_rest(p: SettingsFormProps): ReactNode {
           </FormSelect>
           <FormHint>
             The scratch sandbox has no network or workspace access. Sensitive actions still need approval.
+          </FormHint>
+          <FormLabel>Web searches and page reads</FormLabel>
+          <FormSelect
+            value={guards.web_requests}
+            onChange={(v) => setGuards((g) => ({ ...g, web_requests: v }))}
+          >
+            <option value="ask">Ask each time (default)</option>
+            <option value="search">Search freely</option>
+            <option value="read">Search and read freely</option>
+          </FormSelect>
+          <FormHint>
+            {guards.web_requests === 'read'
+              ? 'Web searches and page reads in your own chats run without asking. A search query or page address can carry text out, so only choose this if you are fine with that. Browser typing and connectors still ask, and chats from messengers or other agents always ask.'
+              : guards.web_requests === 'search'
+                ? 'Web searches in your own chats run without asking. Opening a page still asks.'
+                : 'Every web search and every page Remedy opens waits for your yes.'}
           </FormHint>
           <FormLabel>People on your messenger allow lists may read</FormLabel>
           <FormSelect

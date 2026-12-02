@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 func writeJSONAtomic(path string, v any) error {
@@ -46,7 +48,7 @@ func writeJSONAtomic(path string, v any) error {
 	}
 	// os.Rename replaces the target on every platform Go supports. Removing
 	// it first left a window where a crash lost the file entirely.
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := secret.ReplaceFile(tmpPath, path); err != nil {
 		return fmt.Errorf("atomic replace: %w", err)
 	}
 	cleanup = false

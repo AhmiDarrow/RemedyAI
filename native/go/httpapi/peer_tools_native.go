@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 // peerTimeout mirrors A2AClient(timeout=30.0).
@@ -293,7 +295,7 @@ func peerAuditRotate(path string) {
 	}
 	tmp := path + ".tmp"
 	if os.WriteFile(tmp, []byte(strings.Join(keep, "\n")+"\n"), 0o600) == nil {
-		_ = os.Rename(tmp, path)
+		_ = secret.ReplaceFile(tmp, path)
 	}
 }
 

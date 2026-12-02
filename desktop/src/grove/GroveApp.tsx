@@ -132,7 +132,7 @@ export interface GroveAppProps {
     text: string,
     attachments?: SendAttachment[],
     opts?: { mode?: 'after' | 'interrupt' | 'steer'; sessionId?: string },
-  ) => Promise<void> | void
+  ) => Promise<void | boolean> | void | boolean
   stickNonce: number
   /** Owner reacts to one of Remedy's messages ('' clears). */
   onReact?: (messageId: string, emoji: string) => void
@@ -272,7 +272,12 @@ export function GroveApp({
         setDraft(text)
         // Hands-free: heard speech sends (payment/credential steps still
         // stop at their non-waivable checkpoints server-side).
-        await sendFromGroveRef.current?.(text)
+        try {
+          await sendFromGroveRef.current?.(text)
+        } catch (e) {
+          // The words stay in the box (setDraft above); say why they did not go.
+          setMicErr(e instanceof Error ? e.message : 'Send failed — try again.')
+        }
       }
     } else {
       voice.stopSpeaking()
@@ -482,7 +487,10 @@ export function GroveApp({
   const sendFromGrove = useCallback(
     async (text: string, attachments?: SendAttachment[]) => {
       const t = text.trim()
-      if ((!t && !attachments?.length) || busy) return
+      if (!t && !attachments?.length) return
+      // A send already running (a voice message): say so, so the box keeps
+      // what was typed instead of clearing it as if it had gone.
+      if (busy) throw new Error('Still sending — try again in a moment.')
       setBusy(true)
       try {
         let sid: string | null = null
@@ -497,10 +505,11 @@ export function GroveApp({
         // her — the words join the running turn at its next step (she keeps
         // going and folds them in). With an attachment, or if the turn just
         // ended, it falls back to stop-and-send. Idle sends are unaffected.
-        await handleSend(t, attachments, {
-          ...(sid ? { sessionId: sid } : {}),
-          mode: 'steer',
-        })
+        // Without this room's own conversation the send would fall back to
+        // whatever chat was open last.
+        if (!sid) throw new Error('Could not open this conversation — try again.')
+        const sent = await handleSend(t, attachments, { sessionId: sid, mode: 'steer' })
+        if (sent === false) throw new Error('The message was not sent.')
         setDraft('')
       } finally {
         setBusy(false)

@@ -142,11 +142,52 @@ thread_local! {
 }
 
 fn bind_float_ctl(ctl: FloatCtl) {
-    FLOAT_CTL.with(|c| *c.borrow_mut() = Some(ctl));
+    // A pop-out belongs to the workspace that opened it: its signals go with
+    // that workspace, so the window must not outlive it.
+    let old = FLOAT_CTL.with(|c| c.borrow_mut().replace(ctl));
+    if let Some(old) = old {
+        old.close_pop();
+    }
+}
+
+/// Closes the pop-out of the workspace being removed, and forgets it.
+fn drop_float_ctl(stage: Signal<Option<FloatStage>>) {
+    let mine = FLOAT_CTL.with(|c| {
+        let mut slot = c.borrow_mut();
+        if slot.as_ref().is_some_and(|ctl| ctl.stage == stage) { slot.take() } else { None }
+    });
+    if let Some(ctl) = mine {
+        ctl.close_pop();
+    }
 }
 
 fn float_ctl() -> Option<FloatCtl> {
     FLOAT_CTL.with(|c| c.borrow().clone())
+}
+
+/// The pane commands from the palette (they also work in Clean view, which
+/// hides the pane headers). False when no split workspace is on screen.
+pub fn palette_action(id: &str) -> bool {
+    let Some(ctl) = float_ctl() else {
+        return false;
+    };
+    match id {
+        "pane-pop-chat" => ctl.open_pop(MobilePane::Chat),
+        "pane-pop-actions" => ctl.open_pop(MobilePane::Actions),
+        "pane-fullscreen" => ctl.enter_fullscreen(MobilePane::Chat),
+        "pane-dock" => ctl.dock(),
+        "pane-swap" => {
+            let mut next = ctl.prefs.get();
+            next.actions_side = match next.actions_side {
+                ActionsSide::Left => ActionsSide::Right,
+                ActionsSide::Right => ActionsSide::Left,
+            };
+            ctl.prefs.set(next);
+            save(next);
+        }
+        _ => return false,
+    }
+    true
 }
 
 fn studio_app() -> Option<App> {
@@ -333,8 +374,10 @@ impl FloatCtl {
         let dock = self.clone();
         win.on_closed(move || {
             dock.pop.borrow_mut().take();
-            if dock.stage.get().is_some_and(|s| s.kind == FloatKind::PopOut) {
-                dock.set_stage(None);
+            // The workspace (and its stage) may already be gone: closing the
+            // window is then all there is to do.
+            if dock.stage.try_get().ok().flatten().is_some_and(|s| s.kind == FloatKind::PopOut) {
+                let _ = dock.stage.try_set(None);
             }
         });
         *self.pop.borrow_mut() = Some(win);
@@ -473,6 +516,8 @@ pub fn workspace(ui: &Ui, studio: Studio) -> El {
         prefs: prefs.clone(),
     });
     let esc = float.clone();
+    let gone = float.clone();
+    let root = root.on_removed(move || drop_float_ctl(gone));
     let root = root.on_key(move |e| {
         if e.composing || !e.pressed || e.key != Key::Escape {
             return false;
@@ -688,7 +733,16 @@ fn pane_shell(
         } else {
             chat_column(&u, st.clone(), pr.clone(), fl.clone(), n.get(), false)
         };
-        pane.style(tokens::panel_surface(&colors).radius(tokens::pane_corner(PANE_RADIUS)))
+        // Clean view: flat panes on the window itself, no frame. Restyled in
+        // place, so switching Clean keeps the scroll and what is expanded.
+        let colors = colors.clone();
+        pane.style(move || {
+            if crate::clean::on() {
+                StylePatch::new().background(colors.bg)
+            } else {
+                tokens::panel_surface(&colors).radius(tokens::pane_corner(PANE_RADIUS))
+            }
+        })
         .clip()
     })
     .el();
@@ -827,7 +881,28 @@ fn chat_column(
         .child(thread)
 }
 
+/// The pane's title bar. Clean view drops it: the panes are their content,
+/// and Pop out, Fullscreen, Dock and Swap are in the command palette.
+#[allow(clippy::too_many_arguments)]
 fn pane_head(
+    ui: &Ui,
+    prefs: Signal<ChatSplit>,
+    kicker: &'static str,
+    sub: &'static str,
+    is_chat: bool,
+    studio: Studio,
+    stacked: bool,
+    float: Signal<Option<FloatStage>>,
+    overlay: bool,
+) -> El {
+    let u = ui.clone();
+    crate::clean::unless_clean(ui, move || {
+        pane_head_row(&u, prefs.clone(), kicker, sub, is_chat, studio.clone(), stacked, float.clone(), overlay)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pane_head_row(
     ui: &Ui,
     prefs: Signal<ChatSplit>,
     kicker: &'static str,

@@ -51,10 +51,16 @@ export function DecisionCard({
   const shownRef = useRef<string | null>(null)
   const [armedId, setArmedId] = useState<string | null>(null)
 
+  // Only the newest poll may set the list: one sent before an answer must not
+  // bring the answered decision back. An answer counts as newer too.
+  const genRef = useRef(0)
   const refresh = useCallback(async () => {
     if (!serverReady) return
+    const gen = ++genRef.current
     try {
-      const all = keepShownFirst(orderDecisions(await listApprovals()), shownRef.current)
+      const listed = await listApprovals()
+      if (gen !== genRef.current) return
+      const all = keepShownFirst(orderDecisions(listed), shownRef.current)
       setItems(all)
       onCount?.(all.length)
       // A decision the owner has not seen yet brings the card back.
@@ -99,6 +105,7 @@ export function DecisionCard({
       if (!item || busy || armedId !== item.id) return
       setBusy(true)
       try {
+        genRef.current++
         const res = await resolveApproval(item.id, approve, approve ? scope : 'once')
         setFlash({ text: res.hint || (approve ? 'Okay — going ahead.' : 'Okay — I won’t.') })
         setItems((cur) => cur.filter((i) => i.id !== item.id))

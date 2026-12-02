@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 // CLIStore is memory.db opened the way Python's MemoryStore opens it, for the
@@ -921,7 +923,7 @@ func cliStoreWriteAtomic(path, text string) error {
 		_ = os.Remove(tmpPath)
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := secret.ReplaceFile(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
 	}

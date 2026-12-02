@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -52,9 +53,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [catalog, setCatalog] = useState<Catalog>(EN)
   const [languages, setLanguages] = useState<UiLanguageOption[]>([])
 
+  // Only the newest request may set the language: picking A then B must not
+  // end on A because A answered last.
+  const reloadGen = useRef(0)
   const reload = useCallback(async (code?: string) => {
+    const gen = ++reloadGen.current
     try {
       const data = await fetchI18n(code, hintFromNavigator() || undefined)
+      if (gen !== reloadGen.current) return
       setStoredState(data.ui_language || 'auto')
       setResolved(data.resolved || 'en')
       setDir(data.dir === 'rtl' ? 'rtl' : 'ltr')
@@ -63,6 +69,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       if (data.languages?.length) setLanguages(data.languages)
       applyDocument(resolvedNow, data.dir === 'rtl' ? 'rtl' : 'ltr')
     } catch {
+      if (gen !== reloadGen.current) return
       const hint = hintFromNavigator()
       const resolvedNow = gapLocaleId(hint) || 'en'
       setResolved(resolvedNow)

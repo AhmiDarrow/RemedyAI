@@ -2,13 +2,14 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-This build is **v2.2.0**.
+This build is **v2.3.0**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.3.0 — Clean view and fewer questions](#230---clean-view-and-fewer-questions)
 - [2.2.0 — Tool scripts](#220---tool-scripts)
 - [2.1.22 — In-app update and relaunch](#2122---in-app-update-and-relaunch)
 - [2.1.21 — Full mode and approval fixes](#2121---full-mode-and-approval-fixes)
@@ -55,6 +56,17 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.3.0 - Clean view and fewer questions
+
+- **Clean view, redone.** Ctrl+3 (or Clean in the title bar) now leaves only the conversation and the composer. The chat title stays. The details line, the Memory and Skills buttons, the mode switch, the pane headers and frames, the status bar and the key hint go. The composer becomes one soft rounded field. Everything that is hidden is still in the menu, the command palette and its shortcut. In Chat or Plan mode, or while Remedy is working, the hint under the composer stays, so you always see the mode. Switching Clean no longer crashes the window.
+- **Web searches without a question each time.** A new safeguard, *Web searches and page reads* (Settings → Safeguards), lets your own chats search the web, or search and read pages, without asking every time. It starts at *Ask each time*. Chats from messengers or other agents, browser typing and connectors always ask. See [SECURITY.md](../SECURITY.md).
+- **Helpers use your chat's model.** A background session Remedy starts from a chat now runs on that chat's model, instead of the default or any local server that happened to answer.
+- **Tools accept quoted numbers.** When a model writes `"5"` where a tool wants `5` (or `"true"` for `true`), the tool now takes it, instead of failing and leaving the model to guess why.
+- **Saves that do not fail on Windows.** Remedy's state files are written with a short retry when another program (antivirus, the indexer, a reader) briefly holds them. The scheduler's "could not access the file" errors are gone.
+- **Your local model by name.** The answering model shows as the model file's name, and Remedy recognises its own local server on whatever port you gave it.
+- **Settings keep up with other windows.** A change made from the phone or the web UI reaches an open desktop Settings panel, unless you have unsaved edits there.
+- **Fixes.** A message that does not send goes back in the box with its files. Closing a popped-out pane after switching mode no longer crashes. Switching Clean keeps your place in the chat. A dropped Claude connection no longer saves the reply twice. Uninstall stops only Remedy's own local model servers and says when something could not be removed. Pop out, fullscreen and swap are in the command palette.
 
 ## 2.2.0 - Tool scripts
 

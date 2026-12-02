@@ -167,6 +167,7 @@ var settingsLockKeys = map[string]struct{}{
 	"web_fetch_guard": {},
 	"messenger_tools": {},
 	"peer_tools":      {},
+	"web_requests":    {},
 	"api_max_body_mb": {},
 	"api_key":         {},
 	"http_bootstrap":  {},
@@ -331,9 +332,6 @@ func isStopOrApproval(method, path string) bool {
 		return true
 	}
 	if strings.HasSuffix(path, "/abort") && strings.HasPrefix(path, "/api/sessions/") {
-		return true
-	}
-	if strings.Contains(path, "/abort") && strings.HasPrefix(path, "/api/sessions/") {
 		return true
 	}
 	return path == "/api/turn-active"

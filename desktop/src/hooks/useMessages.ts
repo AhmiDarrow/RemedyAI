@@ -384,8 +384,12 @@ export function useMessages(sessionId: string | null) {
     try {
       // Newest-window: offset skips that many newest *server* messages.
       const offset = serverCountRef.current
+      // A full reload while this page loads (a turn ended) replaces the list
+      // and the count: a page fetched at the old offset would leave a gap.
+      const loadGen = loadGenBySessionRef.current.get(loadId) || 0
       const older = await listMessages(loadId, MESSAGE_PAGE, offset)
       if (sessionIdRef.current !== loadId) return
+      if ((loadGenBySessionRef.current.get(loadId) || 0) !== loadGen) return
       const list = Array.isArray(older) ? older : []
       setHasOlder(list.length >= MESSAGE_PAGE)
       if (list.length) {

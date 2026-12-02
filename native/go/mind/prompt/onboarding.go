@@ -8,7 +8,9 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/AhmiDarrow/RemedyAI/native/go/mind/houserules"
 	sf "github.com/AhmiDarrow/RemedyAI/native/go/mind/internal/statefile"
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 // The one-time first-run house-rules offer (core/house_rules.py:
@@ -52,9 +54,16 @@ func takeOnboardingOffer(env Env) bool {
 	}
 	rulesPath := filepath.Join(env.Home, "house_rules.toml")
 	sessionPath := filepath.Join(env.Home, "setup_session.json")
+	// The same lock as house_rules itself: an answer saved meanwhile is not
+	// overwritten by this read-modify-write.
+	defer houserules.Lock()()
 	rules := map[string]any{}
 	if data, err := os.ReadFile(rulesPath); err == nil {
-		_ = toml.Unmarshal(data, &rules)
+		// A file that does not parse (a hand edit) is left alone: rewriting
+		// it from an empty table would throw away every recorded answer.
+		if toml.Unmarshal(data, &rules) != nil {
+			return false
+		}
 	}
 	session := map[string]any{}
 	if data, err := os.ReadFile(sessionPath); err == nil {
@@ -107,7 +116,7 @@ func writeFileAtomic(path string, data []byte) error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := secret.ReplaceFile(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}

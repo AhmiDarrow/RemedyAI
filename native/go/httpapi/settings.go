@@ -62,6 +62,7 @@ var settableKeys = map[string]struct{}{
 	"messengers": {}, "assistant": {},
 	// Guards (guards.go, docs/SECURITY.md).
 	"shell_in_auto": {}, "web_fetch_guard": {}, "messenger_tools": {}, "peer_tools": {}, "api_max_body_mb": {},
+	"web_requests":    {},
 	"connect_enabled": {}, "connect_bind_host": {}, "connect_bind_port": {},
 	"connect_paused": {}, "connect_panes": {}, "connect_relay_url": {},
 	"connect_rdv_enabled":  {},
@@ -469,6 +470,7 @@ func normalizeSettingsPatch(patch, cfg ConfigMap) {
 		"web_fetch_guard": {defaultWebFetchGuard, "payload", "ask", "off"},
 		"messenger_tools": {defaultMessengerTools, "safe", "all", "none"},
 		"peer_tools":      {defaultPeerTools, "safe", "all", "none"},
+		"web_requests":    {defaultWebRequests, "ask", "search", "read"},
 	} {
 		if v, ok := patch[key]; ok && v != nil {
 			patch[key] = oneOf(fmt.Sprint(v), allowed[0], allowed[1:]...)
@@ -843,6 +845,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"web_fetch_guard":              loadToolGuards(cfg).WebFetch,
 		"messenger_tools":              loadToolGuards(cfg).Messenger,
 		"peer_tools":                   loadToolGuards(cfg).Peer,
+		"web_requests":                 loadToolGuards(cfg).Web,
 		"api_max_body_mb":              apiMaxBodyMB(cfg),
 		"auto_approve_threshold":       cfgFloat(cfg, "auto_approve_threshold", 0.8),
 		"log_level":                    strings.ToUpper(cfgString(cfg, "log_level", "INFO")),

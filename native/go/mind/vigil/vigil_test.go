@@ -199,3 +199,21 @@ func TestEndToEndWithoutPython(t *testing.T) {
 		t.Fatalf("journal=%+v", entries)
 	}
 }
+
+// The cap drops the threads tended longest ago, not the first by name.
+func TestTendedCapDropsTheOldest(t *testing.T) {
+	s := State{Tended: map[string]float64{}}
+	for i := 0; i < tendedKeep+2; i++ {
+		// Names run against time: "z…" is the oldest, "a…" the newest.
+		s.Tended[string(rune('z'-i))+"-thread"] = float64(1000 + i)
+	}
+	s.clamp()
+	if len(s.Tended) != tendedKeep {
+		t.Fatalf("kept %d, want %d", len(s.Tended), tendedKeep)
+	}
+	for _, gone := range []string{"z-thread", "y-thread"} {
+		if _, ok := s.Tended[gone]; ok {
+			t.Fatalf("%s is the oldest and must go", gone)
+		}
+	}
+}

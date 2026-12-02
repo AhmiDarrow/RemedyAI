@@ -81,20 +81,12 @@ var sysSkillPython = func() string {
 	return ""
 }
 
-// sysScrubbedEnv blanks REMEDY_* and credential-looking variables for a
-// skill script (execution.env.scrub_subprocess_env): the spawn API overlays
-// the parent's environment, so they are set empty rather than removed.
+// sysScrubbedEnv is the environment a skill script started for an MCP client
+// gets: the same allowlist as every other skill run (skChildEnv). A name
+// denylist let AWS_ACCESS_KEY_ID, GITHUB_PAT or a DATABASE_URL with a
+// password through.
 func sysScrubbedEnv() map[string]string {
-	env := map[string]string{}
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		up := strings.ToUpper(k)
-		if strings.HasPrefix(up, "REMEDY_") || strings.Contains(up, "API_KEY") ||
-			strings.Contains(up, "TOKEN") || strings.Contains(up, "SECRET") || strings.Contains(up, "PASSWORD") {
-			env[k] = ""
-		}
-	}
-	return env
+	return skChildEnv()
 }
 
 // sysRunSkillScript is SkillExecutor.run_script: python <script> args...,

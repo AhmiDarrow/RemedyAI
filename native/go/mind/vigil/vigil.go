@@ -100,20 +100,20 @@ func (s *State) clamp() {
 	if s.Tended == nil {
 		s.Tended = map[string]float64{}
 	}
-	var order []string
-	for _, k := range s.tendedOrder {
-		if _, ok := s.Tended[k]; ok && !sf.Contains(order, k) {
-			order = append(order, k)
-		}
-	}
-	var rest []string
+	// Oldest tended first, so the cap drops what was tended longest ago. The
+	// saved file loses insertion order (its keys come back sorted), so the
+	// time is the only order that survives a restart.
+	order := make([]string, 0, len(s.Tended))
 	for k := range s.Tended {
-		if !sf.Contains(order, k) {
-			rest = append(rest, k)
-		}
+		order = append(order, k)
 	}
-	sort.Strings(rest)
-	order = append(order, rest...)
+	sort.Slice(order, func(i, j int) bool {
+		a, b := s.Tended[order[i]], s.Tended[order[j]]
+		if a != b {
+			return a < b
+		}
+		return order[i] < order[j]
+	})
 	if len(order) > tendedKeep {
 		for _, k := range order[:len(order)-tendedKeep] {
 			delete(s.Tended, k)

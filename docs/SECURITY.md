@@ -39,6 +39,16 @@ The Windows scratch sandbox runs Command Prompt commands without network or proj
 
 An address or search query can send data even when it is short. Model-initiated web requests and browser actions that can submit text or page contents need one-time approval in every mode. This checkpoint takes priority over the legacy `web_fetch_guard` option. Web search goes to the configured search provider. Fetching this PC, the home network, and cloud metadata addresses is always refused.
 
+`web_requests` (Settings → Safeguards) decides whether your own chats ask for web searches and page reads:
+
+| Value | Without asking you |
+|---|---|
+| `ask` (default) | Nothing: every search and every page waits for your yes. |
+| `search` | Web searches. Opening a page still asks. |
+| `read` | Web searches and page reads. |
+
+What it does not cover: a search query or page address can carry text out of the PC, and with `search` or `read` Remedy can send it without asking. Choose them only if that is fine with you. In Ask and Auto, a page address with room to carry data still asks under `web_fetch_guard`; Full waives that, as it does for the rest of `web_fetch_guard`. Browser typing, clicks on pages, connectors and the clipboard always ask. Turns from messengers, other agents, the phone and background work started from outside always ask, whatever this is set to.
+
 ### What people on your messenger allow lists may read: `messenger_tools`
 
 | Value | Without asking you, they can have Remedy use |

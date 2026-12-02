@@ -15,6 +15,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	sf "github.com/AhmiDarrow/RemedyAI/native/go/mind/internal/statefile"
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 // File IO of core/house_rules.py: the restricted TOML writer (lines 468-533),
@@ -33,7 +34,7 @@ func writeAtomic(path string, data []byte) error {
 	}
 	var err error
 	for i := 0; i < 10; i++ { // Windows refuses a rename onto a file a reader holds open
-		if err = os.Rename(tmp, path); err == nil {
+		if err = secret.ReplaceFile(tmp, path); err == nil {
 			return nil
 		}
 	}

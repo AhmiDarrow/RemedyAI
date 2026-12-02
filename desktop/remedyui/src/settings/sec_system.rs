@@ -244,6 +244,13 @@ fn safeguards(ui: &Ui, s: Settings) -> El {
         .child(w::text(ui, move || shell_hint(&s.shell_in_auto.get()).to_string()).variant("small"))
         .child(bits::choice(
             ui,
+            tx("settings-web-requests"),
+            &[("ask", tx("settings-web-requests-ask")), ("search", tx("settings-web-requests-search")), ("read", tx("settings-web-requests-read"))],
+            s.web_requests,
+        ))
+        .child(w::text(ui, move || web_requests_hint(&s.web_requests.get())).variant("small"))
+        .child(bits::choice(
+            ui,
             tx("settings-people-on-your-messenger-allow-lists"),
             &[("safe", tx("settings-web-and-skills-only")), ("all", tx("settings-everything")), ("none", tx("settings-nothing-unasked"))],
             s.messenger_tools,
@@ -266,6 +273,15 @@ fn safeguards(ui: &Ui, s: Settings) -> El {
             })
             .variant("small"),
         )
+}
+
+fn web_requests_hint(mode: &str) -> String {
+    match mode {
+        "search" => tx("settings-web-requests-search-hint"),
+        "read" => tx("settings-web-requests-read-hint"),
+        _ => tx("settings-web-requests-ask-hint"),
+    }
+    .to_string()
 }
 
 fn shell_hint(mode: &str) -> String {

@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -89,40 +91,11 @@ func (s *Server) persistScheduler() {
 	if bytes.Equal(raw, s.schedSaved) {
 		return
 	}
-	if err := writeFileSynced(s.schedPath, raw, 0o600); err != nil {
+	if err := secret.WriteFileAtomic(s.schedPath, raw, 0o600); err != nil {
 		log.Printf("scheduler: persist %s: %v", s.schedPath, err)
 		return
 	}
 	s.schedSaved = raw
-}
-
-// writeFileSynced writes data to a sibling temp file, fsyncs it, and renames
-// it over path so a crash leaves either the old or the new snapshot.
-func writeFileSynced(path string, data []byte, perm os.FileMode) error {
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
 }
 
 func (s *Server) startSchedulerLoop(ctx context.Context) {

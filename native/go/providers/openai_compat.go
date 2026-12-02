@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -20,7 +21,11 @@ import (
 
 // Default stream client: no overall Timeout (long thinking/tool streams must not
 // die at 120s). Dial/TLS/header bounds only; body read follows ctx cancel / Stop.
-func defaultStreamHTTPClient() *http.Client {
+// One for the whole process, so connections are reused: a client per request
+// left every round's connection idle for 90 s, dozens of them in a tool loop.
+func defaultStreamHTTPClient() *http.Client { return sharedStreamClient() }
+
+var sharedStreamClient = sync.OnceValue(func() *http.Client {
 	return &http.Client{
 		Timeout: 0,
 		Transport: idleTransport{base: &http.Transport{
@@ -36,7 +41,7 @@ func defaultStreamHTTPClient() *http.Client {
 			ForceAttemptHTTP2:     true,
 		}},
 	}
-}
+})
 
 // streamIdleLimit is how long a response body may send nothing before the
 // connection counts as dead. Generous: a local model reading a long prompt on

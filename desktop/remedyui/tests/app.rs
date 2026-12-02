@@ -933,6 +933,14 @@ fn previews_match_their_golden_images() {
     assert_goldens("rails-dual", rails, remedy_desktop::home_rails_dual);
 }
 
+/// Clean view has its own test (its switch is per thread, so it cannot leak
+/// into the other previews).
+#[test]
+fn clean_view_matches_its_golden_images() {
+    no_spawn();
+    assert_goldens("studio-clean", &["forest", "light"], remedy_desktop::home_clean);
+}
+
 #[test]
 fn live_chat_preview_matches_its_golden_images() {
     // New mid-turn surface: a missing PNG is written and is not a failure.

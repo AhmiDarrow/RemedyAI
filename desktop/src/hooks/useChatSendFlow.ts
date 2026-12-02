@@ -137,6 +137,8 @@ export function useChatSendFlow(opts: {
     text: string
     attachments?: AttachmentMeta[]
     opts?: { mode?: 'after' | 'interrupt' | 'steer' }
+    /** Settles the send that opened the dialog: false on Cancel. */
+    resolve?: (sent: boolean) => void
   } | null>(null)
   const skipConcurrentConfirmRef = useRef(false)
 
@@ -339,7 +341,8 @@ export function useChatSendFlow(opts: {
           notify('Chat not ready', {
             body: 'Could not open a session — wait a second for the local server, then try New Session.',
           })
-          return
+          // Nothing was sent: the composer gets the text and files back.
+          return false
         }
         const choice = parseLifeTaskChoice(text)
         if (choice && !attachments?.length) {
@@ -419,8 +422,10 @@ export function useChatSendFlow(opts: {
           && shouldConfirmNewTurn(otherRunning)
           && !streaming
         ) {
-          setConcurrentConfirm({ text, attachments, opts })
-          return
+          // Settled by the dialog: Cancel gives the composer its text back.
+          return new Promise<boolean>((resolve) => {
+            setConcurrentConfirm({ text, attachments, opts, resolve })
+          })
         }
         skipConcurrentConfirmRef.current = false
         // Sticky multi-tab bind: map for *this* sid only (never the other tab).

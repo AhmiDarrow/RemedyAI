@@ -86,8 +86,6 @@ fn header(ui: &Ui, studio: Studio) -> El {
     let colors = ui.theme().colors.clone();
     let u_title = ui.clone();
     let st_title = studio.clone();
-    let u_sub = ui.clone();
-    let st_sub = studio.clone();
     let left = w::column(ui)
         .gap(unit * 0.4)
         .layout(|l| {
@@ -114,88 +112,26 @@ fn header(ui: &Ui, studio: Studio) -> El {
                 .layout(|l| l.min_width = Length::Px(0.0))
                 .style(tokens::typo(tokens::TITLE).foreground(colors.text)),
         )
-        .child(
-            w::text(ui, "")
-                .variant("muted")
-                .text(move || {
-                    let partner = messages().text(&u_sub, "partner-name");
-                    let provider = st_sub.provider.get();
-                    let model = logic::short_model(&st_sub.model.get());
-                    let active = st_sub.active.get();
-                    let list = st_sub.sessions.get();
-                    let count = active
-                        .and_then(|id| list.iter().find(|s| s.id == id).map(|s| s.message_count))
-                        .unwrap_or(0);
-                    let mut sub = partner;
-                    if !provider.is_empty() || !model.is_empty() {
-                        sub.push_str("  ·  ");
-                        if !provider.is_empty() && !model.is_empty() {
-                            sub.push_str(&format!("{provider} / {model}"));
-                        } else {
-                            sub.push_str(if provider.is_empty() {
-                                &model
-                            } else {
-                                &provider
-                            });
-                        }
-                    }
-                    if count > 0 {
-                        sub.push_str("  ·  ");
-                        sub.push_str(&crate::tr("chat-msg-count", &[("count", count.into())]));
-                    }
-                    sub
-                })
-                .truncate()
-                .layout(|l| l.min_width = Length::Px(0.0))
-                .style(tokens::typo(tokens::META).foreground(colors.muted)),
-        );
+        .child(crate::clean::unless_clean(ui, {
+            let u = ui.clone();
+            let st = studio.clone();
+            move || header_subtitle(&u, st.clone())
+        }));
 
     let live_st = studio.clone();
-    let mem = studio.clone();
-    let skills_st = studio.clone();
     let chips = w::row(ui)
         .align(Align::Center)
         .gap(unit)
-        .child(panel_button(
-            ui,
-            studio.clone(),
-            "memory",
-            "memory-tip",
-            {
-                let st = studio.clone();
-                move || st.depth.panel.get() == depth::SidePanel::Memory
-            },
-            move || {
-                let open = mem.depth.panel.get() == depth::SidePanel::Memory;
-                if open {
-                    mem.depth.panel.set(depth::SidePanel::None);
-                } else {
-                    mem.depth.panel.set(depth::SidePanel::Memory);
-                    mem.depth.panel_tab.set("memory".into());
-                    depth::load_memory(&mem);
-                }
-            },
-        ))
-        .child(panel_button(
-            ui,
-            studio.clone(),
-            "skills",
-            "skills-tip",
-            {
-                let st = studio.clone();
-                move || st.depth.panel.get() == depth::SidePanel::Skills
-            },
-            move || {
-                let open = skills_st.depth.panel.get() == depth::SidePanel::Skills;
-                if open {
-                    skills_st.depth.panel.set(depth::SidePanel::None);
-                } else {
-                    skills_st.depth.panel.set(depth::SidePanel::Skills);
-                    skills_st.depth.panel_tab.set("installed".into());
-                    depth::load_skills(&skills_st);
-                }
-            },
-        ))
+        .child(crate::clean::unless_clean(ui, {
+            let u = ui.clone();
+            let st = studio.clone();
+            move || memory_button(&u, st.clone())
+        }))
+        .child(crate::clean::unless_clean(ui, {
+            let u = ui.clone();
+            let st = studio.clone();
+            move || skills_button(&u, st.clone())
+        }))
         .child(
             show(ui, move || live_st.streaming.get(), {
                 let u = ui.clone();
@@ -234,7 +170,11 @@ fn header(ui: &Ui, studio: Studio) -> El {
             })
             .el(),
         )
-        .child(mode_switcher(ui, studio.clone()));
+        .child(crate::clean::unless_clean(ui, {
+            let u = ui.clone();
+            let st = studio.clone();
+            move || mode_switcher(&u, st.clone())
+        }));
 
     let chips = chips.layout(|l| {
         l.shrink = 0.0;
@@ -262,6 +202,94 @@ fn header(ui: &Ui, studio: Studio) -> El {
         .clip()
         .child(left)
         .child(chips)
+}
+
+/// "Remedy · provider / model · 12 messages" under the chat title.
+fn header_subtitle(ui: &Ui, studio: Studio) -> El {
+    let colors = ui.theme().colors.clone();
+    let u_sub = ui.clone();
+    let st_sub = studio;
+    w::text(ui, "")
+        .variant("muted")
+        .text(move || {
+            let partner = messages().text(&u_sub, "partner-name");
+            let provider = st_sub.provider.get();
+            let model = logic::short_model(&st_sub.model.get());
+            let active = st_sub.active.get();
+            let list = st_sub.sessions.get();
+            let count = active
+                .and_then(|id| list.iter().find(|s| s.id == id).map(|s| s.message_count))
+                .unwrap_or(0);
+            let mut sub = partner;
+            if !provider.is_empty() || !model.is_empty() {
+                sub.push_str("  ·  ");
+                if !provider.is_empty() && !model.is_empty() {
+                    sub.push_str(&format!("{provider} / {model}"));
+                } else {
+                    sub.push_str(if provider.is_empty() {
+                        &model
+                    } else {
+                        &provider
+                    });
+                }
+            }
+            if count > 0 {
+                sub.push_str("  ·  ");
+                sub.push_str(&crate::tr("chat-msg-count", &[("count", count.into())]));
+            }
+            sub
+        })
+        .truncate()
+        .layout(|l| l.min_width = Length::Px(0.0))
+        .style(tokens::typo(tokens::META).foreground(colors.muted))
+}
+
+fn memory_button(ui: &Ui, studio: Studio) -> El {
+    let mem = studio.clone();
+    panel_button(
+        ui,
+        studio.clone(),
+        "memory",
+        "memory-tip",
+        {
+            let st = studio.clone();
+            move || st.depth.panel.get() == depth::SidePanel::Memory
+        },
+        move || {
+            let open = mem.depth.panel.get() == depth::SidePanel::Memory;
+            if open {
+                mem.depth.panel.set(depth::SidePanel::None);
+            } else {
+                mem.depth.panel.set(depth::SidePanel::Memory);
+                mem.depth.panel_tab.set("memory".into());
+                depth::load_memory(&mem);
+            }
+        },
+    )
+}
+
+fn skills_button(ui: &Ui, studio: Studio) -> El {
+    let skills_st = studio.clone();
+    panel_button(
+        ui,
+        studio.clone(),
+        "skills",
+        "skills-tip",
+        {
+            let st = studio.clone();
+            move || st.depth.panel.get() == depth::SidePanel::Skills
+        },
+        move || {
+            let open = skills_st.depth.panel.get() == depth::SidePanel::Skills;
+            if open {
+                skills_st.depth.panel.set(depth::SidePanel::None);
+            } else {
+                skills_st.depth.panel.set(depth::SidePanel::Skills);
+                skills_st.depth.panel_tab.set("installed".into());
+                depth::load_skills(&skills_st);
+            }
+        },
+    )
 }
 
 pub(crate) fn feed(ui: &Ui, studio: Studio) -> El {

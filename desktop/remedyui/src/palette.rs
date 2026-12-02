@@ -30,6 +30,11 @@ pub fn commands(studio: &Studio) -> Vec<Command> {
         cmd("palette", "palette-title", "palette-palette-desc", "general"),
         cmd("plan", "palette-plan", "palette-plan-desc", "general"),
         cmd("clean", "titlebar-clean-view", "palette-clean-desc", "general"),
+        cmd("pane-pop-chat", "palette-pane-pop-chat", "palette-pane-desc", "panel"),
+        cmd("pane-pop-actions", "palette-pane-pop-actions", "palette-pane-desc", "panel"),
+        cmd("pane-fullscreen", "palette-pane-fullscreen", "palette-pane-desc", "panel"),
+        cmd("pane-dock", "palette-pane-dock", "palette-pane-desc", "panel"),
+        cmd("pane-swap", "chat-split-swap", "palette-pane-desc", "panel"),
         cmd("memory", "menu-memory", "palette-memory-desc", "panel"),
         cmd("skills", "menu-skills", "palette-skills-desc", "panel"),
         cmd("settings", "slide-settings", "palette-settings-desc", "panel"),
@@ -128,6 +133,10 @@ pub fn run(id: &str, studio: &Studio, chrome: Chrome, ui: &Ui) {
         "clean" => {
             chrome.close_overlay();
             crate::clean::toggle();
+        }
+        "pane-pop-chat" | "pane-pop-actions" | "pane-fullscreen" | "pane-dock" | "pane-swap" => {
+            chrome.close_overlay();
+            let _ = crate::chat_split::palette_action(id);
         }
         "memory" => chrome.toggle(Overlay::Memory),
         "skills" => chrome.toggle(Overlay::Skills),

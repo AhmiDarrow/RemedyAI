@@ -126,7 +126,7 @@ func writeSealedJSON(path string, payload map[string]any) error {
 		return err
 	}
 	_ = os.Remove(path)
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := secret.ReplaceFile(tmpPath, path); err != nil {
 		return err
 	}
 	cleanup = false

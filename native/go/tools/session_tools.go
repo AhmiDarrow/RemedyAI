@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 // Session-scoped tools: the checklist the owner watches, the screenshot the
@@ -363,7 +365,7 @@ func writeTodoState(path string, state TodoState) error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("%w: could not save the checklist to %s: %v", ErrInvalidInput, path, err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := secret.ReplaceFile(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("%w: could not save the checklist to %s: %v", ErrInvalidInput, path, err)
 	}

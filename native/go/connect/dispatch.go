@@ -22,9 +22,12 @@ const (
 // InnerMuxState holds per-session fragment buffers and inflight count.
 type InnerMuxState struct {
 	// ctx ends with the session, so a proxied stream does not outlive it.
-	ctx         context.Context
-	mu          sync.Mutex
-	fragments   map[uint32]*fragmentBuf
+	ctx       context.Context
+	mu        sync.Mutex
+	fragments map[uint32]*fragmentBuf
+	// refused holds requests already answered with an error while their
+	// later fragments may still arrive: those are dropped, not reassembled.
+	refused     map[uint32]bool
 	inflight    int
 	Panes       map[string]bool
 	PanesLive   func() map[string]bool // nil → Panes
@@ -314,24 +317,37 @@ func handleHTTPReqFrame(sess *Session, frame InnerFrame, state *InnerMuxState) e
 		return nil
 	}
 	state.mu.Lock()
+	// The rest of a request already refused: drop it, answer nothing more.
+	if state.refused[frame.ID] {
+		if frame.Fin() {
+			delete(state.refused, frame.ID)
+		}
+		state.mu.Unlock()
+		return nil
+	}
+	refuse := func(status int, msg, code string) error {
+		if !frame.Fin() {
+			if state.refused == nil {
+				state.refused = map[uint32]bool{}
+			}
+			state.refused[frame.ID] = true
+		}
+		state.mu.Unlock()
+		return sess.SendInnerHTTPRes(frame.ID, jsonError(status, msg, code), true)
+	}
 	buf := state.fragments[frame.ID]
 	if buf == nil {
 		if len(state.fragments) >= MaxFragments {
-			// Evict oldest partial.
-			for id := range state.fragments {
-				delete(state.fragments, id)
-				break
-			}
-			state.mu.Unlock()
-			return sess.SendInnerHTTPRes(frame.ID, jsonError(429, "fragments", "busy"), true)
+			// Full: refuse the new request. Evicting another's partial body
+			// would corrupt it, since its later fragments would start afresh.
+			return refuse(429, "fragments", "busy")
 		}
 		buf = &fragmentBuf{}
 		state.fragments[frame.ID] = buf
 	}
 	if len(buf.data)+len(frame.Payload) > MaxFragBytes {
 		delete(state.fragments, frame.ID)
-		state.mu.Unlock()
-		return sess.SendInnerHTTPRes(frame.ID, jsonError(413, "too large", "too_large"), true)
+		return refuse(413, "too large", "too_large")
 	}
 	buf.data = append(buf.data, frame.Payload...)
 	if !frame.Fin() {

@@ -17,6 +17,7 @@ import (
 	"filippo.io/age"
 	"modernc.org/sqlite"
 
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 	"github.com/AhmiDarrow/RemedyAI/native/go/sysres"
 )
 
@@ -128,7 +129,7 @@ func (s *CLIStore) BackupEncrypted(ctx context.Context, passphrase string) (stri
 		return "", err
 	}
 	path := strings.TrimSuffix(file.Name(), ".partial")
-	return path, os.Rename(file.Name(), path)
+	return path, secret.ReplaceFile(file.Name(), path)
 }
 
 // RecoverEncryptedBackup authenticates the whole file before writing a new

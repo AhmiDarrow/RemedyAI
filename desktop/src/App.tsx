@@ -2603,13 +2603,18 @@ export default function App() {
     <ConcurrentTurnDialog
       open={Boolean(concurrentConfirm)}
       runningCount={runningCount}
-      onCancel={() => setConcurrentConfirm(null)}
+      onCancel={() => {
+        concurrentConfirm?.resolve?.(false)
+        setConcurrentConfirm(null)
+      }}
       onContinue={() => {
         const pending = concurrentConfirm
         setConcurrentConfirm(null)
         if (!pending) return
         skipConcurrentConfirmRef.current = true
-        void handleSend(pending.text, pending.attachments, pending.opts)
+        void Promise.resolve(handleSend(pending.text, pending.attachments, pending.opts)).then((sent) =>
+          pending.resolve?.(sent !== false),
+        )
       }}
     />
 

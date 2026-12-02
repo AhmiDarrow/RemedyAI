@@ -47,3 +47,10 @@ func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 	}
 	return nil
 }
+
+// ReplaceFile renames source over destination. On Windows it retries briefly
+// while another handle (a reader polling the file, antivirus, the indexer)
+// holds the destination, instead of failing the write.
+func ReplaceFile(source, destination string) error {
+	return replaceFile(source, destination)
+}

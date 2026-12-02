@@ -109,3 +109,42 @@ func TestFullAllowsOrdinaryOwnerShellAndKeepsCheckpoints(t *testing.T) {
 		t.Fatal("an alternate spelling must not let a host command evade approval")
 	}
 }
+
+// web_requests lets the owner's own turns search, or search and read, without
+// the one-time card. Turns from outside and browser typing still ask.
+func TestWebRequestsSettingWaivesTheCardForOwnerReadsOnly(t *testing.T) {
+	reg, err := NewDefaultToolRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := newApprovalQueue()
+	q.SetMode("full")
+	search := cognition.ToolCall{ID: "s", Name: "web.search", Input: []byte(`{"query":"go release"}`)}
+	fetch := cognition.ToolCall{ID: "f", Name: "web.fetch", Input: []byte(`{"url":"https://go.dev/dl/"}`)}
+	typing := cognition.ToolCall{ID: "t", Name: "computer.type", Input: []byte(`{"text":"hi"}`)}
+	decide := func(web string, forceAsk bool, call cognition.ToolCall) cognition.Decision {
+		p := &RegistryPolicy{Registry: reg, Approvals: q, SessionID: "s1", ProtectOutbound: true,
+			Guards: loadToolGuards(ConfigMap{"web_requests": web}), ForceAsk: forceAsk,
+			LiveContext: func(string) string { return "https://site.example/ Page" }}
+		return p.Decide(context.Background(), call)
+	}
+	for _, c := range []struct {
+		web      string
+		force    bool
+		call     cognition.ToolCall
+		want     cognition.Decision
+		scenario string
+	}{
+		{"ask", false, search, cognition.Ask, "default asks for a search"},
+		{"search", false, search, cognition.Allow, "search runs a search"},
+		{"search", false, fetch, cognition.Ask, "search still asks for a page"},
+		{"read", false, fetch, cognition.Allow, "read runs a page read"},
+		{"read", true, search, cognition.Ask, "a turn from outside always asks"},
+		{"read", false, typing, cognition.Ask, "browser typing always asks"},
+		{"bogus", false, search, cognition.Ask, "an unknown value is the default"},
+	} {
+		if got := decide(c.web, c.force, c.call); got != c.want {
+			t.Errorf("%s: got %v", c.scenario, got)
+		}
+	}
+}

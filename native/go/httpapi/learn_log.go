@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 const (
@@ -139,7 +141,7 @@ func rotateLearnLogLocked(path string) {
 		_, _ = out.WriteString(line + "\n")
 	}
 	_ = out.Close()
-	_ = os.Rename(tmp, path)
+	_ = secret.ReplaceFile(tmp, path)
 }
 
 func readLearnLog(home string, limit int) []map[string]any {

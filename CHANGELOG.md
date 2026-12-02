@@ -4,6 +4,40 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-02
+
+### Added
+
+- `web_requests` safeguard (`ask` default, `search`, `read`): whether the owner's own chats ask before web searches and page reads. Turns from outside, browser typing and connectors always ask. In Settings on desktop and web, `/safeguards`, denied to the phone, documented in SECURITY.md.
+- Palette commands for the chat panes: pop out the chat or the actions, chat fullscreen, dock back, swap.
+- `secret.ReplaceFile`: the Windows rename with a short retry while another handle holds the destination, and the long-path form.
+
+### Changed
+
+- Clean view shows only the conversation and the composer: no subtitle, Memory/Skills buttons, mode switch, pane headers or frames, and no key hint in Build. The composer is one rounded field. Panes are restyled in place, so switching keeps scroll and expanded rows.
+- A background session started from a chat runs on that chat's provider and model.
+- A tool argument the model quoted (`"5"`, `"true"`) is taken as the integer, number or boolean its schema asks for, after validation fails and before it is refused.
+- Remedy's state files (scheduler, atomic JSON, hive store, sealed auth, tool sessions and job records, file edits, house rules, learning, onboarding, event log, connect) are replaced through `secret.ReplaceFile`.
+- The local model's label is its file name; the managed runtime is recognised on its configured port.
+- One HTTP client is shared by every model stream, so connections are reused.
+- Startup probes of the local runtime time out after 2 s.
+
+### Fixed
+
+- Desktop: the Clean switch and the face-seed counter no longer crash after the chrome is rebuilt (the signal was owned by the first binding that read it).
+- Desktop: a pop-out pane closes with the workspace that opened it, so its buttons, Esc and closing the window no longer crash after a mode switch.
+- Desktop: Settings keeps up with changes from other windows after the provider defaults are filled in.
+- Web: a send that does not go (Cancel on the concurrent-turn dialog, no chat to send to) gives the composer its text and files back; Grove keeps typed text while a voice message sends and never sends to the wrong chat; Grove's decision card ignores a poll older than the answer; loading older messages while a turn ends no longer leaves a gap; switching language twice quickly ends on the last choice.
+- An Anthropic stream that drops after sending output is not streamed again (the saved reply held both copies); a drop before output is still retried once.
+- Phone: a path that only contains "abort" no longer skips the pane rules; a full fragment table refuses the new request instead of corrupting another's body.
+- Messenger connections close at once when cancelled, so a settings save no longer waits for a quiet Slack, Mattermost or Discord socket.
+- A `house_rules.toml` that does not parse is no longer overwritten by the first-run offer, which now takes the house rules lock.
+- Uninstall reports a removal that failed, and stops only the llama.cpp servers started from Remedy's home.
+- MCP skill scripts get the same environment allowlist as other skill runs.
+- A cut-short managed Python extraction is installed again instead of reused.
+- The event log reopens after compaction even when the new file is briefly held.
+- Reflections keep queueing once eight are pending; the vigil drops the threads tended longest ago; inner-language audit lines are not lost between two turns.
+
 ## [2.2.0] - 2026-12-02
 
 ### Added

@@ -48,7 +48,7 @@ Type `/` in the composer for autocomplete. Commands also work via
 | `/effort` | `level?` | Reasoning effort, for models that take one |
 | `/learning` | `on`·`off` | Let her write new skills from what works |
 | `/vigil` | `on`·`off` | Night work while you are away |
-| `/safeguards` | alias `/guards` | The four safeguards and their values |
+| `/safeguards` | alias `/guards` | The safeguards and their values |
 | `/usage` | `days?` · alias `/cost` | Tokens used by each model round |
 | `/context` | | How full this conversation's context is |
 | `/providers` | | Model providers and which are connected |

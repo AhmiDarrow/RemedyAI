@@ -1,23 +1,23 @@
 {
-  "version": "v2.2.0",
-  "notes": "Remedy Desktop v2.2.0 \u2014 Windows installer, Linux AppImage, and macOS app",
-  "pub_date": "2026-12-02T07:19:54Z",
+  "version": "v2.3.0",
+  "notes": "Remedy Desktop v2.3.0 \u2014 Windows installer, Linux AppImage, and macOS app",
+  "pub_date": "2026-12-02T13:59:40Z",
   "platforms": {
     "windows-x86_64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.2.0/Remedy.Desktop_2.2.0_x64-setup.exe"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.3.0/Remedy.Desktop_2.3.0_x64-setup.exe"
     },
     "linux-x86_64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.2.0/Remedy.Desktop_2.2.0_amd64.AppImage"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/v2.3.0/Remedy.Desktop_2.3.0_amd64.AppImage"
     },
     "darwin-aarch64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.2.0/Remedy.Desktop_2.2.0_aarch64.app.tar.gz"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.3.0/Remedy.Desktop_2.3.0_aarch64.app.tar.gz"
     },
     "darwin-x86_64": {
       "signature": "",
-      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.2.0/Remedy.Desktop_2.2.0_x64.app.tar.gz"
+      "url": "https://github.com/AhmiDarrow/RemedyAI/releases/download/runtime-v2.3.0/Remedy.Desktop_2.3.0_x64.app.tar.gz"
     }
   }
 }

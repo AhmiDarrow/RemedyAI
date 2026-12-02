@@ -323,6 +323,8 @@ type sysUninstallFakes struct {
 	removed []string
 	killed  []int
 	visions []string
+	// home is the home under test, so a fake server can run from it.
+	home string
 }
 
 func installSysUninstallFakes(t *testing.T) *sysUninstallFakes {
@@ -336,7 +338,11 @@ func installSysUninstallFakes(t *testing.T) *sysUninstallFakes {
 		f.removed = append(f.removed, p)
 		return os.RemoveAll(p)
 	}
-	sysMatchingProcesses = func(string) [][2]string { return [][2]string{{"4242", "/opt/llama-server -m x.gguf"}} }
+	// One server from the home being wiped, and another app's: only Remedy's
+	// own is stopped.
+	sysMatchingProcesses = func(string) [][2]string {
+		return [][2]string{{"4242", f.home + "/rmb/llama-cpp/llama-server -m x.gguf"}, {"5151", "/opt/other-app/llama-server -m y.gguf"}}
+	}
 	sysKillTree = func(pid int) error { f.killed = append(f.killed, pid); return nil }
 	sysWipeVisionData = func(root string) (map[string]any, error) {
 		f.visions = append(f.visions, root)
@@ -437,6 +443,7 @@ func TestCLISystemUninstallSkillsWipeIsSelective(t *testing.T) {
 func TestCLISystemUninstallConfigWipeAlsoStopsAndRemovesVision(t *testing.T) {
 	f := installSysUninstallFakes(t)
 	home, _ := sysPopulatedHome(t)
+	f.home = home
 	if code, out, _ := sysRun(t, home, "y\n", "uninstall", "--config"); code != 0 {
 		t.Fatal(out)
 	}

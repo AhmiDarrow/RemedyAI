@@ -143,7 +143,9 @@ func (s *State) normalize() {
 		s.PendingChanges = []map[string]any{}
 	}
 	if len(s.PendingChanges) > pendingCap {
-		s.PendingChanges = s.PendingChanges[:pendingCap]
+		// The newest are kept, as queueReflection does: keeping the oldest
+		// froze the queue once it was full.
+		s.PendingChanges = s.PendingChanges[len(s.PendingChanges)-pendingCap:]
 	}
 }
 
@@ -326,9 +328,6 @@ func maybeReachOut(st *State, now float64, k map[string]any) {
 }
 
 func queueReflection(st *State, now float64) {
-	if len(st.PendingChanges) >= pendingCap {
-		return
-	}
 	var ideas []string
 	if st.Drives["rest"] >= 0.7 {
 		ideas = append(ideas, "Ease the unattended tick when rest is high, so I don't push when worn.")

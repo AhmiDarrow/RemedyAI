@@ -29,6 +29,9 @@ type toolGuards struct {
 	Messenger string
 	// Peer is peer_tools: safe | all | none.
 	Peer string
+	// Web is web_requests: ask | search | read. What the owner's own turns
+	// may send to the web without the one-time data-transfer card.
+	Web string
 	// MCPAuto names the connectors the owner let run in Auto without asking
 	// (approval = "auto" on the server). Every other connector asks in Auto.
 	MCPAuto map[string]bool
@@ -39,6 +42,7 @@ const (
 	defaultWebFetchGuard  = "payload"
 	defaultMessengerTools = "safe"
 	defaultPeerTools      = "safe"
+	defaultWebRequests    = "ask"
 	// defaultAPIMaxBodyMB caps one request body to the local API.
 	defaultAPIMaxBodyMB = 128
 )
@@ -59,6 +63,7 @@ func loadToolGuards(cfg ConfigMap) toolGuards {
 		WebFetch:  oneOf(cfgString(cfg, "web_fetch_guard", defaultWebFetchGuard), defaultWebFetchGuard, "payload", "ask", "off"),
 		Messenger: oneOf(cfgString(cfg, "messenger_tools", defaultMessengerTools), defaultMessengerTools, "safe", "all", "none"),
 		Peer:      oneOf(cfgString(cfg, "peer_tools", defaultPeerTools), defaultPeerTools, "safe", "all", "none"),
+		Web:       oneOf(cfgString(cfg, "web_requests", defaultWebRequests), defaultWebRequests, "ask", "search", "read"),
 		MCPAuto:   mcpAutoServers(cfg),
 	}
 }
@@ -68,7 +73,7 @@ func loadToolGuards(cfg ConfigMap) toolGuards {
 // phone cannot change it.
 func guardSettingsKey(k string) bool {
 	switch strings.TrimSpace(k) {
-	case "shell_in_auto", "web_fetch_guard", "messenger_tools", "peer_tools", "api_max_body_mb":
+	case "shell_in_auto", "web_fetch_guard", "messenger_tools", "peer_tools", "api_max_body_mb", "web_requests":
 		return true
 	}
 	return false
@@ -155,6 +160,19 @@ func webFetchCarriesData(input []byte) bool {
 		if len(seg) > webFetchSegmentLimit {
 			return true
 		}
+	}
+	return false
+}
+
+// webWithoutCard reports a web search or page read the owner let run without
+// the one-time data-transfer card (web_requests). Only search and fetch:
+// browser actions that can submit text always ask.
+func (g toolGuards) webWithoutCard(name string) bool {
+	switch toolNameDotted(name) {
+	case "web.search":
+		return g.Web == "search" || g.Web == "read"
+	case "web.fetch":
+		return g.Web == "read"
 	}
 	return false
 }

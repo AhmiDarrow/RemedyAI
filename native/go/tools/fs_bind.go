@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 	"github.com/AhmiDarrow/RemedyAI/native/go/sysres"
 )
 
@@ -378,7 +379,7 @@ func atomicWriteHost(abs string, data []byte) error {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("%w: writing %q failed: %v", ErrInvalidInput, abs, writeErr)
 	}
-	if err := os.Rename(tmp, abs); err != nil {
+	if err := secret.ReplaceFile(tmp, abs); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("%w: replacing %q failed: %v", ErrInvalidInput, abs, err)
 	}

@@ -72,7 +72,12 @@ export function ChildRoom({
     // Anchor the bubble just after Remedy's latest message so earlier history
     // stays in her main thread, not in this little window.
     if (bubbleFrom === null) setBubbleFrom(headMessages.length ? headMessages[headMessages.length - 1].id : '')
-    await sendToRemedy(aboutChild(child.label, text))
+    try {
+      await sendToRemedy(aboutChild(child.label, text))
+    } catch {
+      // Not sent: the words go back in the box rather than being lost.
+      setDraft((cur) => (cur.trim() ? cur : text))
+    }
   }
 
   // The bubble shows Remedy's thread from just after the anchor, so earlier

@@ -83,3 +83,16 @@ func TestMuscleRouteTargetAutoAndForced(t *testing.T) {
 		t.Fatalf("forced mind should win, got %q", got)
 	}
 }
+
+func TestLocalModelNameDropsThePath(t *testing.T) {
+	for in, want := range map[string]string{
+		`C:\models\Gemma-Q8_0.gguf`: "Gemma-Q8_0",
+		"/srv/m/qwen.gguf":          "qwen",
+		"default":                   "",
+		"llama3":                    "llama3",
+	} {
+		if got := localModelName(in); got != want {
+			t.Errorf("localModelName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

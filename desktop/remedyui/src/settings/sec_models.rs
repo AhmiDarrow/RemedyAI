@@ -62,6 +62,10 @@ fn provider(ui: &Ui, s: Settings) -> El {
             last_provider.set(id.clone());
         }
         if let Some(p) = catalog.iter().find(|p| p.id == id) {
+            // Filling in the provider's own defaults is not an edit of the
+            // owner's: a form that was saved stays saved, so a change made in
+            // another window still reaches it.
+            let was_clean = remedy_ui::reactive::untrack(|| !s.has_unsaved_edits());
             if s.base_url.get_untracked().unwrap_or_default().is_empty() && !p.base_url.is_empty() {
                 s.base_url.set(p.base_url.clone());
             }
@@ -71,6 +75,9 @@ fn provider(ui: &Ui, s: Settings) -> El {
                 && def != "default"
             {
                 s.model.set(def.to_string());
+            }
+            if was_clean {
+                remedy_ui::reactive::untrack(|| s.mark_applied());
             }
         }
         s.discover_models();

@@ -522,6 +522,19 @@ pub fn well_surface(colors: &ColorRoles) -> StylePatch {
         .radius(corner(Corner::Small))
 }
 
+/// The composer in Clean view: one soft rounded field. Every edge is set, so
+/// it replaces the bevelled well's per-edge colours when Clean is switched on.
+pub fn clean_well(colors: &ColorRoles) -> StylePatch {
+    let edge = BorderSide::new(1.0, hairline(colors).mix_oklab(colors.bg, 0.35));
+    StylePatch::new()
+        .background(colors.panel)
+        .border_side(BorderEdge::Top, edge)
+        .border_side(BorderEdge::End, edge)
+        .border_side(BorderEdge::Bottom, edge)
+        .border_side(BorderEdge::Start, edge)
+        .radius(14.0)
+}
+
 /// Selected: green accent edge on a raised plane (earth for hover).
 pub fn selected_surface(colors: &ColorRoles) -> StylePatch {
     raised_surface(colors).border(colors.accent)

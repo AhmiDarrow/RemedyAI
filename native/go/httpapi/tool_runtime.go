@@ -400,7 +400,10 @@ func (p *RegistryPolicy) Decide(_ context.Context, call cognition.ToolCall) cogn
 		fullShell := (name == "bash" || name == "shell.exec") &&
 			!p.ForceAsk && !p.Conservative && OriginIsOwner(p.Origin) &&
 			p.approvalMode() == "full" && !classifySensitiveComputer(call, live)
-		if destination != "" && !fullShell {
+		// web_requests: the owner's own turns may search, or search and read
+		// pages, without the card. Turns from outside always ask.
+		webFree := !p.ForceAsk && !p.Conservative && OriginIsOwner(p.Origin) && p.Guards.webWithoutCard(call.Name)
+		if destination != "" && !fullShell && !webFree {
 			if len(call.Input) > toolCommandPreviewLimit {
 				return cognition.Deny
 			}

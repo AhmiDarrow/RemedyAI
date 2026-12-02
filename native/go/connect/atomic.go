@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 // writeBytesAtomic writes data to path via a same-dir temp file then rename.
@@ -42,7 +44,7 @@ func writeBytesAtomic(path string, data []byte) error {
 	}
 	// Windows os.Rename refuses an existing destination; remove then rename.
 	_ = os.Remove(path)
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := secret.ReplaceFile(tmpPath, path); err != nil {
 		return fmt.Errorf("atomic replace: %w", err)
 	}
 	cleanup = false

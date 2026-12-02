@@ -90,7 +90,7 @@ API keys and OAuth tokens never leave as model input either way. Env override: `
 
 ## Safeguards against hidden instructions
 
-Text in a web page, a file or a message can try to tell Remedy what to do. The safeguards that stop it from acting on that, the setting for each one, and what each does not cover are in [SECURITY.md](../SECURITY.md): shell commands in Auto, web fetches that could carry data out, what messenger senders and other agents may read, and the request size limit. You change them in Settings → Security & power → Safeguards.
+Text in a web page, a file or a message can try to tell Remedy what to do. The safeguards that stop it from acting on that, the setting for each one, and what each does not cover are in [SECURITY.md](../SECURITY.md): shell commands in Auto, web fetches that could carry data out, whether your own chats ask before web searches and page reads, what messenger senders and other agents may read, and the request size limit. You change them in Settings → Security & power → Safeguards.
 
 ## Local API protection
 

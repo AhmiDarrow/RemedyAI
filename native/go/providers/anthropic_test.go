@@ -675,11 +675,10 @@ func TestAnthropicUsageIncludesCacheCounts(t *testing.T) {
 }
 
 func TestAnthropicRetriesADroppedStreamOnce(t *testing.T) {
-	// A body that stops after the first delta: no message_delta, so the round
+	// A body that stops before any output: no message_delta, so the round
 	// never reported a stop_reason.
 	dropped := sseEvent("message_start", `{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"claude-opus-5","content":[],"stop_reason":null,"usage":{"input_tokens":4,"output_tokens":1}}}`) +
-		sseEvent("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`) +
-		sseEvent("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}`)
+		sseEvent("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`)
 
 	rec := newRecorder(dropped, roundSSE("complete", "end_turn"))
 	a := newAdapter(rec.serve(t), "claude-opus-5")
@@ -688,6 +687,7 @@ func TestAnthropicRetriesADroppedStreamOnce(t *testing.T) {
 	if rec.calls() != 2 {
 		t.Fatalf("a dropped stream should be retried once, calls = %d", rec.calls())
 	}
+
 	if !events[len(events)-1].Done {
 		t.Fatalf("the retried round should complete: %+v", events)
 	}
@@ -954,5 +954,25 @@ func TestAnthropicReplaysAToolTurnExactlyAsReceived(t *testing.T) {
 	content, _ = messages[1].(map[string]any)["content"].([]any)
 	if first, _ := content[0].(map[string]any); len(content) != 1 || first["type"] != "tool_use" {
 		t.Fatalf("a different model must not be sent another model's thinking: %v", content)
+	}
+}
+// Once text went out, a retry would stream it again and the saved reply would
+// hold both copies: a drop after output ends the round instead.
+func TestAnthropicDoesNotRetryAfterOutput(t *testing.T) {
+	dropped := sseEvent("message_start", `{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"claude-opus-5","content":[],"stop_reason":null,"usage":{"input_tokens":4,"output_tokens":1}}}`) +
+		sseEvent("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`) +
+		sseEvent("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}`)
+	rec := newRecorder(dropped, roundSSE("complete", "end_turn"))
+	a := newAdapter(rec.serve(t), "claude-opus-5")
+	events := collect(t, a, simpleTurn())
+	if rec.calls() != 1 {
+		t.Fatalf("calls = %d: a round that already sent text must not be streamed again", rec.calls())
+	}
+	var text strings.Builder
+	for _, ev := range events {
+		text.WriteString(ev.Text)
+	}
+	if text.String() != "partial" {
+		t.Fatalf("text = %q, want only what arrived", text.String())
 	}
 }

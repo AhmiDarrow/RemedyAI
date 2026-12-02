@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 const (
@@ -247,7 +249,7 @@ func (h *hiveStore) writeLocked(d hiveDaughter) error {
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := secret.ReplaceFile(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}

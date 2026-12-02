@@ -389,11 +389,11 @@ func answeringModelMeta(m cognition.Model) (id, label, provider string) {
 		if strings.EqualFold(id, "qwen35-4b-mind") || (isLocalURL(base) && strings.Contains(base, fmt.Sprintf(":%d", visionDefaultPort)) && !strings.EqualFold(id, "vision-decoder")) {
 			return firstNonEmpty(id, "qwen35-4b-mind"), "Qwen3.5-4B mind", "mind"
 		}
-		if isLocalURL(base) && strings.Contains(base, fmt.Sprintf(":%d", rmbDefaultPort)) {
-			return firstNonEmpty(id, "rmb"), firstNonEmpty(id, "RMB"), "rmb"
+		if isLocalURL(base) && isManagedRmbURL(base) {
+			return firstNonEmpty(id, "rmb"), firstNonEmpty(localModelName(id), "RMB"), "rmb"
 		}
 		if isLocalURL(base) {
-			return firstNonEmpty(id, "local"), firstNonEmpty(id, "local model"), "local"
+			return firstNonEmpty(id, "local"), firstNonEmpty(localModelName(id), "local model"), "local"
 		}
 		prov := strings.TrimSpace(oc.Family)
 		if prov == "" {
@@ -473,4 +473,32 @@ func parseAnsweringModelToken(token string) *string {
 		return nil
 	}
 	return &name
+}
+
+// isManagedRmbURL says whether base is Remedy's own local runtime: on the
+// default port, or on the port its settings name (owners move it off 8787).
+func isManagedRmbURL(base string) bool {
+	if strings.Contains(base, fmt.Sprintf(":%d", rmbDefaultPort)) {
+		return true
+	}
+	disk := loadRmbJSON(ResolveHomeDir(""))
+	if len(disk) == 0 {
+		return false
+	}
+	port := anyInt(mergeRmbState(disk)["port"], rmbDefaultPort)
+	return strings.Contains(base, fmt.Sprintf(":%d/", port)) || strings.HasSuffix(strings.TrimRight(base, "/"), fmt.Sprintf(":%d", port))
+}
+
+// localModelName is a local model's id as people say it: a llama.cpp server
+// names its model by the file path, so ".../Gemma-Q8_0.gguf" shows as
+// "Gemma-Q8_0". "default" means no name was given.
+func localModelName(id string) string {
+	id = strings.TrimSpace(id)
+	if strings.EqualFold(id, "default") {
+		return ""
+	}
+	if i := strings.LastIndexFunc(id, func(r rune) bool { return r == '/' || r == '\\' }); i >= 0 {
+		id = id[i+1:]
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(id, ".gguf"), ".GGUF")
 }

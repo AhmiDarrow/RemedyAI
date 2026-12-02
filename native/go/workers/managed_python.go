@@ -59,8 +59,12 @@ func EnsureManagedPythonIn(rdir string) (string, error) {
 		return "", err
 	}
 	py := managedPythonBinary(rdir)
+	// Installed means the marker is there: it is written last, so a binary
+	// without it is an extraction that was cut short, and is done again.
 	if st, err := os.Stat(py); err == nil && !st.IsDir() {
-		return absPath(py), nil
+		if _, err := os.Stat(filepath.Join(rdir, "runtime.json")); err == nil {
+			return absPath(py), nil
+		}
 	}
 
 	filename := fmt.Sprintf("cpython-%s+%s-%s-install_only_stripped.tar.gz", pbsPy, pbsTag, pin.triple)

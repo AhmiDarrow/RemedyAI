@@ -220,6 +220,9 @@ const (
 // in Python's json.dumps layout, then the rotation.
 func recordAudit(env Env, kind, dense, decoded string) error {
 	path := filepath.Join(env.Home, auditName)
+	// Append and rotate as one step: two turns at once lost a line when one
+	// rotated between the other's read and write.
+	defer sf.Lock(path)()
 	line := `{"ts": ` + pyFloat(sf.Unix(env.now())) +
 		`, "kind": ` + pyJSONString(kind) +
 		`, "dense": ` + pyJSONString(dense) +

@@ -147,6 +147,23 @@ export function useComposerAttachments(opts: {
     inflightDropKeysRef.current.clear()
   }, [])
 
+  /** Empties the list without revoking previews: the caller may put it back. */
+  const detachAttachments = useCallback((): AttachmentMeta[] => {
+    const list = attachmentsRef.current
+    stashRef.current.delete(sessionKeyRef.current)
+    attachmentsRef.current = []
+    setAttachments([])
+    setUploadError('')
+    setAttachNotice('')
+    inflightDropKeysRef.current.clear()
+    return list
+  }, [])
+
+  /** Puts detached attachments back in front of anything added since. */
+  const restoreAttachments = useCallback((list: AttachmentMeta[]) => {
+    if (list.length) setAttachments((prev) => [...list, ...prev])
+  }, [])
+
   const removeAttachment = useCallback((idx: number) => {
     setAttachments((prev) => {
       const copy = [...prev]
@@ -321,6 +338,8 @@ export function useComposerAttachments(opts: {
     attachNotice,
     setAttachNotice,
     clearAttachments,
+    detachAttachments,
+    restoreAttachments,
     removeAttachment,
     addFiles,
     addNativePayloads,
@@ -329,5 +348,12 @@ export function useComposerAttachments(opts: {
     dragDepth,
     flashAttached,
     MAX_FILES,
+  }
+}
+
+/** Frees the preview images of attachments that were sent. */
+export function revokePreviews(list: AttachmentMeta[]) {
+  for (const a of list) {
+    if (a.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(a.previewUrl)
   }
 }

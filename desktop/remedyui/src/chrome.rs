@@ -1206,6 +1206,32 @@ pub fn preview_frame(ui: &Ui, overlay: Overlay, menu: bool) -> El {
     })
 }
 
+/// Clean view over a finished conversation, in the full window frame: no
+/// status bar, both rails folded to strips, the title bar at its essentials.
+pub fn preview_clean(ui: &Ui) -> El {
+    crate::clean::signal().set(true);
+    let chrome = Chrome::preview(Overlay::None);
+    let studio = Studio::preview_chat();
+    let body_studio = studio.clone();
+    hosted(ui, studio, chrome, move |ui| {
+        let layout = crate::layout::WorkspaceLayout {
+            left_rail: crate::layout::RailMode::Thin,
+            left_open: false,
+            right_rail: crate::layout::RailMode::Thin,
+            right_open: false,
+            ..crate::layout::WorkspaceLayout::default()
+        };
+        crate::shell_with(ui, body_studio.clone(), crate::rails::WorkspaceChrome::fixed(layout)).layout(|l| {
+            l.grow = 1.0;
+            l.shrink = 1.0;
+            l.basis = Length::Px(0.0);
+            l.height = Length::Percent(1.0);
+            l.max_height = Length::Percent(1.0);
+            l.min_height = Length::Px(0.0);
+        })
+    })
+}
+
 thread_local! {
     static DOCK_IN_HOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }

@@ -12,6 +12,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 const maxEventSize = 16 << 20
@@ -343,14 +345,23 @@ func (b *Bus) Compact(before time.Time) (dropped int, err error) {
 		_ = os.Remove(tmp)
 		return 0, err
 	}
-	swapErr := os.Rename(tmp, b.path)
-	file, err := os.OpenFile(b.path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return 0, err
-	}
-	if _, err = file.Seek(0, io.SeekEnd); err != nil {
-		file.Close()
-		return 0, err
+	swapErr := secret.ReplaceFile(tmp, b.path)
+	// b.file is closed now: every later Publish needs it back, so a reopen that
+	// fails (a scanner briefly holding the new file) is tried again, not given
+	// up on until the next restart.
+	var file *os.File
+	for attempt := 0; ; attempt++ {
+		file, err = os.OpenFile(b.path, os.O_CREATE|os.O_RDWR, 0o600)
+		if err == nil {
+			if _, err = file.Seek(0, io.SeekEnd); err == nil {
+				break
+			}
+			file.Close()
+		}
+		if attempt >= 100 {
+			return 0, err
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	b.file = file
 	if swapErr != nil {

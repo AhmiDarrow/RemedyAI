@@ -403,8 +403,8 @@ func (s *Server) executeFullSlash(sessionID, raw string, phone bool) map[string]
 		return who.setSetting(parts[0], strings.TrimSpace(strings.TrimPrefix(arg, parts[0])))
 	case "/safeguards", "/guards":
 		g := loadToolGuards(LoadConfig(s.homeDir))
-		return say("Safeguards:\n  shell_in_auto: %s\n  web_fetch_guard: %s\n  messenger_tools: %s\n  peer_tools: %s\n  api_max_body_mb: %d\n\nChange one with /set <name> <value>. What each does is in docs/SECURITY.md.",
-			g.Shell, g.WebFetch, g.Messenger, g.Peer, apiMaxBodyMB(LoadConfig(s.homeDir)))
+		return say("Safeguards:\n  shell_in_auto: %s\n  web_fetch_guard: %s\n  web_requests: %s\n  messenger_tools: %s\n  peer_tools: %s\n  api_max_body_mb: %d\n\nChange one with /set <name> <value>. What each does is in docs/SECURITY.md.",
+			g.Shell, g.WebFetch, g.Web, g.Messenger, g.Peer, apiMaxBodyMB(LoadConfig(s.homeDir)))
 
 	case "/usage", "/cost":
 		days := 7
