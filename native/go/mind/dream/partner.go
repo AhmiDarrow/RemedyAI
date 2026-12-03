@@ -78,7 +78,7 @@ func selfMoves(f *soul.Field) []string {
 	rel := f.Relational
 	switch strings.TrimSpace(rel.HelpMode) {
 	case "silent-doer":
-		moves = append(moves, "act first; one short summary after tools")
+		moves = append(moves, "act first, and say in a line what each step is for")
 	case "pair":
 		moves = append(moves, "think with them, then implement — do not vanish into a plan essay")
 	case "coach":
@@ -101,7 +101,7 @@ func selfMoves(f *soul.Field) []string {
 	}
 	for _, e := range recent {
 		if e.UserStance == "focused" {
-			moves = append(moves, "stay in the build — tools over narration until verified")
+			moves = append(moves, "stay in the build until it is verified; say what you find on the way")
 			break
 		}
 	}

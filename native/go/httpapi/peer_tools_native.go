@@ -371,7 +371,8 @@ func peerRPCSend(ctx context.Context, endpoint, text string, metadata map[string
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("A2A HTTP %d", resp.StatusCode)
 	}
-	raw, err := io.ReadAll(resp.Body)
+	// Another agent's answer: text for a model to read, never this large.
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
 		return nil, errors.New("timed out")
 	}

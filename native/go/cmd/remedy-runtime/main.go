@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"runtime"
@@ -126,6 +127,14 @@ func serveRuntime(addr, home string, smoke bool, onBound func(string)) int {
 	notify := append([]os.Signal{os.Interrupt}, parentwatch.ShutdownSignals()...)
 	ctx, stop := signal.NotifyContext(context.Background(), notify...)
 	defer stop()
+	// The desktop holds our input open and closes it to ask us to finish and
+	// leave: Windows has no SIGTERM to send a process without a console.
+	if os.Getenv("REMEDY_STOP_ON_STDIN_CLOSE") == "1" {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			stop()
+		}()
+	}
 
 	serveLock := servelock.New(home)
 	if ok, msg := serveLock.TryAcquire(); !ok {
@@ -153,6 +162,7 @@ func serveRuntime(addr, home string, smoke bool, onBound func(string)) int {
 	} else {
 		// Per-turn ResolveChatModel uses the configured provider or optional RMB.
 		cognition := httpapi.NewCognitionTurnRunner(httpapi.ResolveListenModel(home))
+		cognition.Config.Reconnects = 6 // about four minutes
 		cognition.HomeDir = home
 		// Everything a turn needs runs in this process or in a native helper:
 		// the prompt, the tools, mail and calendar, voice and vision. No

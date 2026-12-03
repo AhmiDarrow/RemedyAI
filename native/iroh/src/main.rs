@@ -346,6 +346,11 @@ fn spawn_portmap(endpoint: iroh::Endpoint, port: u16, events: Events) {
         client.procure_mapping();
         let mut watch = client.watch_external_address();
         let mut current: Option<std::net::SocketAddrV4> = None;
+        // The mapper trusts what a probe found for ten minutes and then renews by UPnP,
+        // whatever made the mapping. A PCP lease is an hour and renews at thirty minutes, so
+        // it was never renewed and the phone lost its way an hour after the PC started.
+        let mut fresh = tokio::time::interval(Duration::from_secs(5 * 60));
+        fresh.tick().await;
         loop {
             let next = *watch.borrow_and_update();
             if next != current {
@@ -369,8 +374,23 @@ fn spawn_portmap(endpoint: iroh::Endpoint, port: u16, events: Events) {
                         break;
                     }
                 }
+                _ = fresh.tick() => {
+                    let _ = tokio::time::timeout(Duration::from_secs(10), client.probe()).await;
+                }
                 _ = tokio::time::sleep(Duration::from_secs(30)), if current.is_none() => {
+                    // Probe first: after ten minutes the mapper no longer trusts what it
+                    // found at start and retries a stale router answer. The counts go to
+                    // the log so a router that keeps refusing leaves evidence.
+                    let _ = tokio::time::timeout(Duration::from_secs(10), client.probe()).await;
                     client.procure_mapping();
+                    let m = client.metrics();
+                    events
+                        .emit(json!({
+                            "event": "portmap_retry",
+                            "attempts": m.mapping_attempts.get(),
+                            "failures": m.mapping_failures.get(),
+                        }))
+                        .await;
                 }
             }
         }

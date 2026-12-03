@@ -2,10 +2,11 @@ package httpapi
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"log"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -138,7 +139,7 @@ func (s *Server) partnerDispatch(ctx context.Context) {
 			h.mu.Unlock()
 			return
 		}
-		runCtx, cancel := context.WithTimeout(claimCtx, partnerRunTimeout)
+		runCtx, cancel := context.WithCancel(claimCtx)
 		h.running[req.SessionID] = &partnerRunning{Req: req, StartedAt: h.now(), Cancel: cancel}
 		s.markPartnerStateLocked(req, partnerStateWorking, "")
 		h.saveLocked()
@@ -237,16 +238,28 @@ func (s *Server) executePartnerRun(ctx context.Context, epoch int, req partnerRu
 	// The claim context is cancelled on every release, so "was this run
 	// stopped?" is read from the stream's own aborted signal instead.
 	aborted := false
+	// Every frame (text, thinking, a tool call or its result) is progress.
+	runCtx, stopIdle := context.WithCancel(ctx)
+	defer stopIdle()
+	var wentIdle atomic.Bool
+	idle := time.AfterFunc(h.idleLimit, func() {
+		wentIdle.Store(true)
+		stopIdle()
+	})
+	defer idle.Stop()
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
 		for f := range sink.ch {
+			if !wentIdle.Load() {
+				idle.Reset(h.idleLimit)
+			}
 			if strings.HasPrefix(f.Data, "event: aborted") {
 				aborted = true
 			}
 		}
 	}()
-	s.runDetachedStream(sess.ID, epoch, ctx, requestID, TurnRequest{
+	s.runDetachedStream(sess.ID, epoch, runCtx, requestID, TurnRequest{
 		SessionID:     req.SessionID,
 		Prompt:        req.Prompt,
 		Model:         sess.Model,
@@ -265,10 +278,8 @@ func (s *Server) executePartnerRun(ctx context.Context, epoch int, req partnerRu
 	state, why := parsePartnerStatus(text)
 	turnOK := true
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		// The deadline is the first cause when it fires; a normal release
-		// afterwards does not change ctx.Err().
-		state, why, turnOK = partnerStateError, "Ran out of time.", false
+	case wentIdle.Load() && aborted:
+		state, why, turnOK = partnerStateError, fmt.Sprintf("Stopped: nothing happened for %d minutes.", int(h.idleLimit.Minutes())), false
 	case aborted:
 		state, why, turnOK = partnerStateStopped, "Stopped.", false
 	case strings.TrimSpace(text) == "":

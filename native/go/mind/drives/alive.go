@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	sf "github.com/AhmiDarrow/RemedyAI/native/go/mind/internal/statefile"
 	"github.com/AhmiDarrow/RemedyAI/native/go/mind/soul"
@@ -351,15 +350,26 @@ func queueReflection(st *State, now float64) {
 
 var beliefSpaceRE = regexp.MustCompile(`\s+`)
 
+// tellsAboutThemRE is someone telling about themselves: "I like tea", "my dog is
+// called Rex". A request or a question says nothing lasting.
+var tellsAboutThemRE = regexp.MustCompile(`(?i)\b(?:i|we)(?:['’](?:m|re|ve)| am| are| was| were| like| love| enjoy| prefer| hate| believe| always| never| usually| work| live| grew)\b|` +
+	`\bmy \w+(?: \w+)? (?:is|are|was|were)\b`)
+
+// beliefLine keeps what the owner told about themselves in an episode's arc
+// ("user: … | did: …"), or "".
 func beliefLine(arc, user string) string {
-	line := strings.Trim(beliefSpaceRE.ReplaceAllString(arc, " "), " -—:")
-	if utf8.RuneCountInString(line) < 12 {
+	said, _, _ := strings.Cut(strings.TrimPrefix(arc, "user: "), " | did: ")
+	said = strings.TrimSpace(beliefSpaceRE.ReplaceAllString(said, " "))
+	if strings.Contains(said, "?") || !tellsAboutThemRE.MatchString(said) || soul.LooksLikeWorkResidue(said) {
 		return ""
 	}
-	if !regexp.MustCompile(`(?i)\b(i|we|he|she|they|` + regexp.QuoteMeta(user) + `)\b`).MatchString(line) {
-		line = "About us: " + line
-	}
-	return sf.Cut(line, 160)
+	return sf.Cut(user+" said: "+said, 160)
+}
+
+// isCommandBelief reports a line older versions stored: the owner's request,
+// word for word, as a belief.
+func isCommandBelief(b string) bool {
+	return strings.HasPrefix(b, "user: ") || strings.HasPrefix(b, "About us: user: ")
 }
 
 func recentOutcomeValence(st *State) float64 {
@@ -432,8 +442,8 @@ func ConsolidateFromDream(env soul.Env, f *soul.Field) (int, error) {
 		}
 		var rows []scored
 		for _, e := range eps {
-			text := strings.TrimSpace(e.Arc)
-			if utf8.RuneCountInString(text) < 12 || soul.LooksLikeWorkResidue(text) {
+			text := beliefLine(e.Arc, user)
+			if text == "" {
 				continue
 			}
 			strength := e.Strength
@@ -448,13 +458,18 @@ func ConsolidateFromDream(env soul.Env, f *soul.Field) (int, error) {
 			}
 			return rows[a].text > rows[b].text
 		})
-		beliefs := append([]string(nil), st.Beliefs...)
+		beliefs := []string{}
+		for _, b := range st.Beliefs {
+			if !isCommandBelief(b) {
+				beliefs = append(beliefs, b)
+			}
+		}
 		for i, r := range rows {
 			if i == 6 {
 				break
 			}
-			if b := beliefLine(r.text, user); b != "" && !sf.Contains(beliefs, b) {
-				beliefs = append(beliefs, b)
+			if !sf.Contains(beliefs, r.text) {
+				beliefs = append(beliefs, r.text)
 				added++
 			}
 		}

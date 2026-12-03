@@ -206,6 +206,11 @@ claimidx_public_ledger = false
 # changed when"; conversations, memory and settings are never trimmed by it.
 # event_log_days = 7
 
+# Daily copies of the chat and memory database to keep in backups/ (0 = none).
+# They are put back by themselves when the database is too damaged to open. A
+# chat or memory you delete stays in them until they are replaced.
+# chat_backup_days = 7
+
 # Largest request to the local API in MiB (0 = none). File uploads follow it.
 # api_max_body_mb = 128
 

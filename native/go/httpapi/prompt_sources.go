@@ -96,6 +96,10 @@ func (p serverPromptSources) MemoryBlock(query, projectPath string) string {
 		if looksLikeSecret(text) || looksLikeInstructionLaunder(text) {
 			continue
 		}
+		if guessOffTopic(f, query) {
+			shown[recallKey(text)] = true // nor recalled below
+			continue
+		}
 		pin := ""
 		if f["pinned"] == true {
 			pin = "📌 "
@@ -162,7 +166,8 @@ func (p serverPromptSources) MemoryBlock(query, projectPath string) string {
 		spent := 0
 		for _, h := range p.s.sessions.searchPartnerAndEntries(query, 6, projectPath) {
 			text := strings.TrimSpace(firstNonEmpty(h.Content, h.Title))
-			if utf8.RuneCountInString(text) < 8 || shown[recallKey(text)] {
+			if utf8.RuneCountInString(text) < 8 || shown[recallKey(text)] ||
+				(h.Inferred && !sharesTopic(query, h.Title+" "+text)) {
 				continue
 			}
 			shown[recallKey(text)] = true

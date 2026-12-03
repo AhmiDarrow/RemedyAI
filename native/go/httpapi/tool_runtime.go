@@ -60,6 +60,10 @@ func deadlineForTool(id string) time.Duration {
 		// when it expires. A delegated mission runs for tens of minutes; a
 		// runtime deadline here would abandon it mid-build.
 		return 0
+	case id == "jobs":
+		// action=wait bounds itself; the deadline must be past its longest wait,
+		// or "still running" comes back as a failed call.
+		return tools.JobWaitMax + 30*time.Second
 	case strings.HasPrefix(id, "prompt."):
 		return promptToolDeadline
 	case strings.HasPrefix(id, "web."):
@@ -521,7 +525,9 @@ func toolCommandPreview(call cognition.ToolCall) string {
 	if len(call.Input) == 0 {
 		return call.Name
 	}
-	text := strings.TrimSpace(string(call.Input))
+	// The model's own wording is not the action: the owner decides on the command,
+	// and the same command under other words is the same approval.
+	text := strings.TrimSpace(string(cognition.WithoutNote(call.Name, call.Input)))
 	if len(text) <= toolCommandPreviewLimit {
 		return text
 	}

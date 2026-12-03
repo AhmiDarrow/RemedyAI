@@ -23,6 +23,34 @@ pub fn spawn_json(
         });
 }
 
+/// GET `path`, asked again twice when it fails: for what is loaded once and
+/// would otherwise stay missing after one lost request.
+pub fn spawn_get_again(
+    client: &Client,
+    path: String,
+    done: impl FnOnce(Result<Value, String>) + Send + 'static,
+) {
+    let http = client.http();
+    let _ = std::thread::Builder::new()
+        .name("remedy-depth".into())
+        .spawn(move || {
+            let ask = || {
+                http.send_blocking(Request::get(&path), &Cancel::new())
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r.json::<Value>().map_err(|e| e.to_string()))
+            };
+            let mut out = ask();
+            for wait in [250, 1000] {
+                if out.is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                out = ask();
+            }
+            done(out);
+        });
+}
+
 pub fn spawn_bytes(
     client: &Client,
     req: Request,

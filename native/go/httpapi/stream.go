@@ -36,9 +36,22 @@ func interruptedTurnNote(reason string) string {
 	return stopNote
 }
 
-func interruptedTurnContent(partial, reason string, hasTools bool) string {
+// awaitingApprovalNote tells the owner, and the next turn's model, that the
+// turn stopped on an unanswered approval: the tool never ran. Without it the
+// model guessed the helper "got cut off" (2026-12-02).
+func awaitingApprovalNote(tool string) string {
+	if tool == "" {
+		return ""
+	}
+	return "(Stopped while waiting for your approval to run `" + tool + "`. It never ran.)"
+}
+
+func interruptedTurnContent(partial, reason string, hasTools bool, awaiting string) string {
 	body := strings.TrimSpace(partial)
 	note := interruptedTurnNote(reason)
+	if a := awaitingApprovalNote(awaiting); a != "" {
+		note = a + "\n\n" + note
+	}
 	if body == "" {
 		if hasTools {
 			return "*(Used tools — see process.)*\n\n" + note
@@ -251,6 +264,9 @@ func redactStreamError(err error) string {
 	if msg == "" {
 		return "Stream error"
 	}
+	if text := providerErrorText(msg); text != "" {
+		return text
+	}
 	low := strings.ToLower(msg)
 	switch {
 	case strings.Contains(low, "budget exhausted") || strings.Contains(low, "step budget"):
@@ -354,7 +370,7 @@ func (s *Server) handleStreamMessage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if title, refresh := maybeAutoTitle(sess, userText, attDicts); refresh {
+		if title, refresh := maybeAutoTitle(sess, userText, attDicts, func() []string { return s.sessions.ownerMessages(sid) }); refresh {
 			_ = s.sessions.SetTitle(sid, title)
 		}
 		ex, _, _ := s.sessions.Get(sid)
@@ -558,12 +574,14 @@ func (s *Server) runDetachedStream(
 		// the turn's length; the final row and the turn log keep them whole.
 		draftToolResults []map[string]any
 		aborted          bool
-		persistDone      bool
-		answeredModel    *string
-		draftAt          = time.Now()
-		draftLen         int
-		writeFailed      bool
-		draftAnnounced   bool
+		// awaitingTool is the tool an unanswered approval card holds back.
+		awaitingTool   string
+		persistDone    bool
+		answeredModel  *string
+		draftAt        = time.Now()
+		draftLen       int
+		writeFailed    bool
+		draftAnnounced bool
 		// draftLedger is how many tool calls + results the saved draft row
 		// holds; a draft write only rewrites the tool columns when it differs.
 		draftLedger int
@@ -710,7 +728,7 @@ func (s *Server) runDetachedStream(
 		}
 		reason := s.claims.PeekAbortReason(sid)
 		hasTools := len(collectedToolCalls) > 0 || len(collectedToolResults) > 0
-		finalize(interruptedTurnContent(fullResponse.String(), reason, hasTools))
+		finalize(interruptedTurnContent(fullResponse.String(), reason, hasTools, awaitingTool))
 	}
 
 	emitAborted := func() {
@@ -726,6 +744,7 @@ func (s *Server) runDetachedStream(
 		}
 		if text, ok := modelTextToken(token); ok {
 			s.moodNote(sid, func(p *moodPhase) { p.thinking, p.spoke = false, true })
+			awaitingTool = ""
 			fullResponse.WriteString(text)
 			ts.assistantText(text)
 			upsertDraft(false)
@@ -767,6 +786,7 @@ func (s *Server) runDetachedStream(
 			upsertDraft(!nested)
 			ts.toolUse(id, name, via, parent, args)
 		case strings.HasPrefix(token, "@@tool_result:"):
+			awaitingTool = ""
 			res := parseToolResultToken(token)
 			s.moodNote(sid, func(p *moodPhase) {
 				p.tools = max(p.tools-1, 0)
@@ -808,7 +828,11 @@ func (s *Server) runDetachedStream(
 				sink.push(streamFrame{Data: sseFrame("vault_host_request", request)})
 			}
 		case strings.HasPrefix(token, "@@status:"):
-			ts.status(strings.TrimSpace(token[len("@@status:"):]))
+			st := strings.TrimSpace(token[len("@@status:"):])
+			if strings.HasPrefix(st, "Waiting for your approval") && len(collectedToolCalls) > 0 {
+				awaitingTool, _ = collectedToolCalls[len(collectedToolCalls)-1]["name"].(string)
+			}
+			ts.status(st)
 		case strings.HasPrefix(token, "@@steered"):
 			splitAtSteer()
 			// Land the message even if there was no earlier reply to close.
@@ -881,7 +905,7 @@ func (s *Server) runDetachedStream(
 		return nil
 	}
 
-	turnErr := s.runner.RunTurn(ctx, req, emit)
+	turnErr := runContained(s.runner, ctx, req, emit)
 	if errors.Is(turnErr, errStreamAborted) {
 		turnErr = nil
 		aborted = true

@@ -382,6 +382,13 @@ func TickLearnedSkills(home string, now time.Time, limit int) ([]SkillChange, er
 		}
 		st := stats[name]
 		d := evaluateHealth(healthOf(s, dir, st), now)
+		// Learned before requests had to name a task: however well it runs, it is
+		// offered for the wrong ones. The file stays, and one the owner ruled on is theirs.
+		task, _ := s.meta.get("source_task")
+		ruled, _ := s.meta.get("manual_override")
+		if text := scalarText(task); task != nil && text != "" && !pyTruthy(ruled) && s.status != "deprecated" && !NamesATask(text) {
+			d = healthDecision{"prune", name + ": learned from a request that names no task (" + text + ")", "deprecated"}
+		}
 		if d.action == "hold" || d.action == "reject" || d.newStatus == "" || d.newStatus == s.status {
 			continue
 		}

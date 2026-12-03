@@ -4,6 +4,7 @@ package secret
 
 import (
 	"errors"
+	"math/rand/v2"
 	"path/filepath"
 	"strings"
 	"time"
@@ -17,7 +18,7 @@ import (
 // every 20-50ms) makes MoveFileEx fail with ERROR_ACCESS_DENIED until that
 // read finishes. Reads are short, so a brief retry turns a silently lost write
 // into a slightly later one.
-var replaceBudget = 2 * time.Second
+var replaceBudget = 10 * time.Second
 
 func isTransientReplaceError(err error) bool {
 	return errors.Is(err, windows.ERROR_ACCESS_DENIED) ||
@@ -49,15 +50,13 @@ func replaceFile(source, destination string) error {
 		return err
 	}
 	deadline := time.Now().Add(replaceBudget)
-	delay := time.Millisecond
 	for {
 		err = windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
 		if err == nil || !isTransientReplaceError(err) || time.Now().After(deadline) {
 			return err
 		}
-		time.Sleep(delay)
-		if delay < 50*time.Millisecond {
-			delay *= 2
-		}
+		// Short and uneven, never backing off: the gaps between several readers are
+		// brief, and waits that grow to 50 ms leave too few tries to land in one.
+		time.Sleep(200*time.Microsecond + rand.N(1800*time.Microsecond))
 	}
 }

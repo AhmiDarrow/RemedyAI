@@ -2,7 +2,6 @@ package prompt
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -321,6 +320,16 @@ func soulMissing(env Env, req soulRequest) []string {
 	return miss
 }
 
+func bondWord(v float64) string {
+	switch {
+	case v >= 0.72:
+		return "close"
+	case v >= 0.45:
+		return "good"
+	}
+	return "strained"
+}
+
 // soulBlock is build_soul_context_block. Call only when soulMissing is empty.
 func soulBlock(env Env, req soulRequest) (string, error) {
 	senv := env.soulEnv()
@@ -370,7 +379,9 @@ func soulBlock(env Env, req soulRequest) (string, error) {
 		}
 	}
 	rel := f.Relational
-	lines = append(lines, fmt.Sprintf("Bond: rapport≈%.2f trust≈%.2f turns_together=%d", rel.Rapport, rel.Trust, rel.TurnsTogether))
+	// Words, not numbers: nobody behaves differently over 0.01, and a line that
+	// changes every turn is paid for every turn.
+	lines = append(lines, "Bond: "+bondWord(rel.Rapport)+" rapport, "+bondWord(rel.Trust)+" trust.")
 	stage := "new"
 	if rel.TurnsTogether >= 200 {
 		stage = "old friend"

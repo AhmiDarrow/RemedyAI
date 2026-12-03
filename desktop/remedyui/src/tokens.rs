@@ -1,10 +1,11 @@
 //! Shared spacing, type, surfaces and elevation for the Studio shell.
 
-use remedy_ui::core::{Color, Insets};
+use remedy_ui::core::{Color, Insets, Vec2};
 use remedy_ui::style::{
-    BorderEdge, BorderSide, ColorRoles, LetterSpacing, LineHeight, Shadow, StylePatch,
-    TextTransform,
+    BorderEdge, BorderSide, ColorRoles, Gradient, GradientStop, LetterSpacing, LineHeight, Shadow,
+    StylePatch, TextTransform,
 };
+use remedy_ui::view::{motion::Pace, Transition};
 
 use crate::theme_pack::{self, DepthTokens};
 
@@ -416,18 +417,52 @@ pub(crate) fn navigation_style(colors: &ColorRoles, selected: bool) -> StylePatc
     }
 }
 
-/// Hard 2px solid offset. Blur stays zero.
-pub fn elevation(colors: &ColorRoles) -> Shadow {
-    let d = depth_for(colors);
-    let off = theme_pack::current().chrome.elevation_offset;
-    Shadow::new(off, off, theme_pack::current().chrome.elevation_blur, d.shadow)
+/// A theme whose surfaces are lighter than its text.
+fn is_light(colors: &ColorRoles) -> bool {
+    colors.bg.contrast(Color::BLACK) > colors.bg.contrast(Color::WHITE)
 }
 
-/// A slightly longer hard offset for menus and overlays.
+/// What a raised control casts: close and soft, straight down.
+pub fn elevation(colors: &ColorRoles) -> Shadow {
+    let chrome = theme_pack::current().chrome;
+    let ink = if is_light(colors) { 0.16 } else { 0.55 };
+    Shadow::new(0.0, chrome.elevation_offset, chrome.elevation_blur, Color::BLACK.with_alpha(ink))
+}
+
+/// What a menu or popover casts: it floats well above the page.
 pub fn elevation_overlay(colors: &ColorRoles) -> Shadow {
-    let d = depth_for(colors);
-    let off = theme_pack::current().chrome.elevation_offset + 1.0;
-    Shadow::new(off, off, 0.0, d.shadow)
+    let ink = if is_light(colors) { 0.20 } else { 0.50 };
+    Shadow::new(0.0, 10.0, 30.0, Color::BLACK.with_alpha(ink))
+}
+
+/// Light falling on a raised surface from above: barely there, over the surface's own color.
+pub fn sheen(colors: &ColorRoles) -> Gradient {
+    let (light, shade) = if is_light(colors) { (0.45, 0.025) } else { (0.045, 0.07) };
+    Gradient::linear(180.0, [
+        GradientStop::new(Color::WHITE).alpha(light).at(0.0),
+        GradientStop::new(Color::WHITE).alpha(0.0).at(0.5),
+        GradientStop::new(Color::BLACK).alpha(0.0).at(0.5),
+        GradientStop::new(Color::BLACK).alpha(shade).at(1.0),
+    ])
+}
+
+/// The shade the rim of a sunken field throws into it.
+fn sunk(colors: &ColorRoles) -> Gradient {
+    let shade = if is_light(colors) { 0.05 } else { 0.22 };
+    Gradient::linear(180.0, [
+        GradientStop::new(Color::BLACK).alpha(shade).at(0.0),
+        GradientStop::new(Color::BLACK).alpha(0.0).at(0.3),
+    ])
+}
+
+/// How something new comes into view: up a few pixels, and out of nothing.
+pub fn appear(ui: &remedy_ui::Ui) -> Transition {
+    Transition::slide(Vec2::new(0.0, 6.0), ui.motion(Pace::Standard))
+}
+
+/// How a panel comes into view from the side it belongs to.
+pub fn slide_in(ui: &remedy_ui::Ui, from: Vec2) -> Transition {
+    Transition::slide(from, ui.motion(Pace::Standard))
 }
 
 fn bevel_edges(highlight: Color, shade: Color) -> StylePatch {
@@ -454,6 +489,7 @@ pub fn raised_surface(colors: &ColorRoles) -> StylePatch {
     let d = depth_for(colors);
     bevel_edges(d.highlight, d.well)
         .background(surface_raised(colors))
+        .background_layers([sheen(colors)])
         .border(hairline(colors))
         .shadow(elevation(colors))
         .radius(corner(Corner::Small))
@@ -478,6 +514,7 @@ pub fn overlay_surface(colors: &ColorRoles) -> StylePatch {
     }
     bevel_edges(d.highlight, d.well)
         .background(surface_overlay(colors))
+        .background_layers([sheen(colors)])
         .border(hairline(colors))
         .shadow(elevation_overlay(colors))
         .radius(corner(Corner::Small))
@@ -516,8 +553,12 @@ pub fn well_surface(colors: &ColorRoles) -> StylePatch {
         WorkspaceStyle::Workbench => {}
     }
     let d = depth_for(colors);
-    bevel_edges(d.well, d.highlight)
+    // One quiet line all round, a little darker where the light does not reach and lighter
+    // where it does: at full strength only half of the box had an edge.
+    let line = hairline(colors);
+    bevel_edges(line.mix_oklab(d.well, 0.3), line.mix_oklab(d.highlight, 0.3))
         .background(colors.bg)
+        .background_layers([sunk(colors)])
         .border(hairline(colors))
         .radius(corner(Corner::Small))
 }

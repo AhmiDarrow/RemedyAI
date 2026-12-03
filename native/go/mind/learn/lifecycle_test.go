@@ -282,6 +282,22 @@ func TestTickSkipsWhatIsNotLearned(t *testing.T) {
 	}
 }
 
+func TestTickRetiresSkillsLearnedFromNoTask(t *testing.T) {
+	home := t.TempDir()
+	good := runs([]string{"a", "b", "c"}, 2, true)
+	writeTestSkill(t, home, "bash-proceed", "validated", omap{{"auto_generated", true}, {"source_task", "proceed"}})
+	writeTestSkill(t, home, "bash-kept", "active", omap{{"auto_generated", true}, {"source_task", "keep going"}, {"manual_override", "promote"}})
+	writeTestSkill(t, home, "bash-parser", "active", omap{{"auto_generated", true}, {"source_task", "Fix the parser build"}})
+	writeStats(t, home, map[string][]run{"bash-proceed": good, "bash-kept": good, "bash-parser": good})
+	changes, err := TickLearnedSkills(home, lcNow, 0)
+	if err != nil || len(changes) != 1 || changes[0].Name != "bash-proceed" || changes[0].To != "deprecated" {
+		t.Fatalf("changes=%+v err=%v", changes, err)
+	}
+	if again, _ := TickLearnedSkills(home, lcNow, 0); len(again) != 0 {
+		t.Fatalf("it came back: %+v", again)
+	}
+}
+
 func TestTickLimit(t *testing.T) {
 	home := t.TempDir()
 	stats := map[string][]run{}

@@ -48,13 +48,33 @@ func loadState(env soul.Env) (State, error) {
 
 func cooldown(env soul.Env) float64 { return sf.Float(env.Knobs, "dream_cooldown_s", defaultCooldown) }
 
-// ShouldDream reports whether the cooldown has passed.
+// nothingNew reports that no episode happened since the last dream. Dreaming of
+// the same ones again and again wore her out, emptied her curiosity and pushed
+// the bond to its limit, all while nothing happened.
+func nothingNew(f *soul.Field, last float64) bool {
+	if f == nil || last == 0 {
+		return false
+	}
+	for _, e := range f.Episodes {
+		if e.TS > last {
+			return false
+		}
+	}
+	return true
+}
+
+// ShouldDream reports whether the cooldown has passed and there is something
+// new to dream of.
 func ShouldDream(env soul.Env) (bool, error) {
 	st, err := loadState(env)
 	if err != nil {
 		return false, err
 	}
-	return sf.Unix(env.Now())-st.LastDreamTS >= cooldown(env), nil
+	if sf.Unix(env.Now())-st.LastDreamTS < cooldown(env) {
+		return false, nil
+	}
+	f, err := soul.Load(env)
+	return err == nil && !nothingNew(f, st.LastDreamTS), err
 }
 
 // claim stamps the cooldown if it has passed. false means skip.
@@ -153,6 +173,10 @@ func addHabit(f *soul.Field, h string) {
 // Cycle runs one dream. A cooldown or too-few-episodes skip returns
 // Skipped=true and changes nothing in the field.
 func Cycle(env soul.Env, force bool) (Result, error) {
+	before, err := loadState(env)
+	if err != nil {
+		return Result{}, err
+	}
 	ok, err := claim(env, force)
 	if err != nil {
 		return Result{}, err
@@ -163,6 +187,10 @@ func Cycle(env soul.Env, force bool) (Result, error) {
 	var res Result
 	f, err := soul.Mutate(env, func(f *soul.Field) (bool, error) {
 		res.EpisodesBefore = len(f.Episodes)
+		if !force && nothingNew(f, before.LastDreamTS) {
+			res.Skipped, res.Reason = true, "nothing_new"
+			return false, nil
+		}
 		hasGoals := len(f.Pledges) > 0 || len(f.FutureDreams) > 0 || len(f.Relational.OpenThreads) > 0
 		if res.EpisodesBefore < 2 && !force && !hasGoals {
 			res.Skipped, res.Reason = true, "too_few_episodes"
@@ -201,14 +229,17 @@ func consolidate(env soul.Env, f *soul.Field, res *Result) {
 		res.DominantStance = top[0]
 	}
 
+	now := sf.Unix(env.Now())
 	var threads counter
 	for _, e := range recent {
+		if soul.ThreadIsOld(e.TS, now) {
+			continue
+		}
 		t := spaceRE.ReplaceAllString(strings.ToLower(strings.TrimSpace(e.OpenThread)), " ")
 		if len([]rune(t)) >= 8 && !soul.LooksLikeSecretSoul(t) {
 			threads.add(sf.Cut(t, 160))
 		}
 	}
-	now := sf.Unix(env.Now())
 	for _, thr := range threads.mostCommon(5) {
 		n := threads.n[thr]
 		if n < 2 {
@@ -256,7 +287,7 @@ func consolidate(env soul.Env, f *soul.Field, res *Result) {
 	case "playful":
 		f.Relational.Rapport = min(0.95, f.Relational.Rapport+0.03)
 	case "focused":
-		addHabit(f, "Stay in builder mode: tools over narration until green.")
+		addHabit(f, "In a build, keep at it until it is verified, and say what you find on the way.")
 	}
 
 	res.Rehearsed = soul.RehearseEpisodes(f.Episodes, now, env.Knobs)
@@ -274,8 +305,7 @@ func consolidate(env soul.Env, f *soul.Field, res *Result) {
 			continue
 		}
 		if !sf.Contains(f.SelfHabits, d) && strings.HasPrefix(d, "Toward ") {
-			parts := strings.SplitN(d, ":", 2)
-			move := strings.TrimSpace(parts[len(parts)-1])
+			move := strings.TrimSpace(d[strings.LastIndex(d, ": ")+1:]) // the goal may hold a colon
 			if move != "" && !sf.Contains(f.SelfHabits, move) {
 				f.SelfHabits = append(f.SelfHabits, sf.Cut(move, 120))
 				break

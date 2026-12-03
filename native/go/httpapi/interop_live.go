@@ -439,7 +439,7 @@ func (s *Server) interopRunLive(ctx context.Context, protocol string, task map[s
 
 	var reply strings.Builder
 	var lastEmit time.Time
-	turnErr := s.runner.RunTurn(runCtx, TurnRequest{
+	turnErr := runContained(s.runner, runCtx, TurnRequest{
 		SessionID:   sess.ID,
 		Prompt:      text,
 		Model:       sess.Model,

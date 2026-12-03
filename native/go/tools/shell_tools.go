@@ -44,7 +44,9 @@ const (
 	jobListTailLines = 20
 	jobIDRandomBytes = 6
 	jobWaitDefaultMS = 60_000
-	jobWaitMaxMS     = 120_000
+	// Under the five minutes a provider keeps a prompt cached, so a long build
+	// costs few round trips and the next one is still cheap.
+	jobWaitMaxMS = 270_000
 )
 
 // sessionIDPattern is what may become a directory name under <home>/sessions.
@@ -68,6 +70,7 @@ func RegisterShellTools(registry *Registry) error {
 			"required":["command"],
 			"properties":{
 				"command":{"type":"string","minLength":1,"description":"The command line to run, exactly as you would type it in a terminal. Pipes, redirection and && are the host shell's."},
+				"description":{"type":"string","description":"What this command does, in 3 to 8 plain words for the person watching, in their language: Running the desktop tests. Shown while it runs. Always give one."},
 				"sandbox":{"type":"boolean","description":"Run a Windows cmd.exe command without network or project access in a disposable scratch directory. Leave shell and cwd unset. Host commands require owner approval."},
 				"cwd":{"type":"string","description":"Absolute working directory. Defaults to the bound project folder; a directory outside the allowed scope is clamped back to it."},
 				"timeout_ms":{"type":"integer","minimum":1,"maximum":600000,"description":"Kill the command after this long (default 600000, ten minutes). On timeout exit_code is 1 and timed_out is true."},
@@ -118,7 +121,7 @@ func RegisterShellTools(registry *Registry) error {
 			"properties":{
 				"action":{"type":"string","enum":["list","tail","read","wait","kill"],"description":"List this session's jobs, tail or read a log, wait for the job to exit, or kill a job."},
 				"job_id":{"type":"string","description":"Job ID from bash with background:true. Required for all actions except list."},
-				"wait_ms":{"type":"integer","minimum":1,"maximum":120000,"description":"Maximum time to wait with action=wait (default 60000). Returns early if the job finishes."},
+				"wait_ms":{"type":"integer","minimum":1,"maximum":270000,"description":"Maximum time to wait with action=wait (default 60000). Returns early if the job finishes."},
 				"lines":{"type":"integer","minimum":1,"maximum":2000,"description":"How many lines tail or read returns (default 500 for tail, 2000 for read, maximum 2000)."},
 				"offset":{"type":"integer","minimum":1,"description":"1-based line to start from for action=read. Pass next_offset from a previous read to continue. Ignored for tail."},
 				` + propHomeDir + `,
@@ -709,6 +712,9 @@ type steerWakeKey struct{}
 func WithSteerWake(ctx context.Context, wake <-chan struct{}) context.Context {
 	return context.WithValue(ctx, steerWakeKey{}, wake)
 }
+
+// JobWaitMax is the longest one jobs wait can take.
+const JobWaitMax = jobWaitMaxMS * time.Millisecond
 
 func waitJob(ctx context.Context, dir, id string, waitMS int) (Result, error) {
 	record, err := requireJob(dir, id)

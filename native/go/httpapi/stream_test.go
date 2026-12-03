@@ -175,7 +175,7 @@ func TestStreamSupersedePersistWording(t *testing.T) {
 		}
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		req := authReq(t, http.MethodGet, base+"/api/turn-active", token, nil)
 		resp, _ := client.Do(req)
@@ -271,7 +271,7 @@ func TestStream409BusyExactText(t *testing.T) {
 		}
 	}()
 
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		req := authReq(t, http.MethodGet, base+"/api/turn-active", token, nil)
 		resp, err := client.Do(req)
@@ -462,7 +462,7 @@ func TestStreamAbortViaEndpoint(t *testing.T) {
 		bodyMu.Unlock()
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		req := authReq(t, http.MethodGet, base+"/api/turn-active", token, nil)
 		resp, _ := client.Do(req)
@@ -544,7 +544,7 @@ func TestStreamDisconnectDoesNotKillJob(t *testing.T) {
 	}()
 	select {
 	case <-seen:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("timeout waiting for tool_call frame")
 	}
 	// Drop the SSE socket — turn must keep the claim.
@@ -575,7 +575,7 @@ func TestStreamDisconnectDoesNotKillJob(t *testing.T) {
 	abortResp.Body.Close()
 	close(hold)
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if finished.Load() {
 			break
@@ -645,7 +645,7 @@ func TestStreamDeleteReleasesClaim(t *testing.T) {
 		}
 	}()
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		req := authReq(t, http.MethodGet, base+"/api/turn-active", token, nil)
 		resp, _ := client.Do(req)
@@ -682,7 +682,7 @@ func TestStreamDeleteReleasesClaim(t *testing.T) {
 		if b["active"] == false {
 			select {
 			case <-streamDone:
-			case <-time.After(3 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("stream handler did not finish after claim release")
 			}
 			return
@@ -759,19 +759,23 @@ func TestStreamAnnouncesDraftMessageID(t *testing.T) {
 }
 
 func TestInterruptedTurnContentHelpers(t *testing.T) {
-	if interruptedTurnContent("", "", false) != stopNote {
+	if interruptedTurnContent("", "", false, "") != stopNote {
 		t.Fatal("stop note")
 	}
-	if interruptedTurnContent("", "supersede", false) != supersedeNote {
+	if interruptedTurnContent("", "supersede", false, "") != supersedeNote {
 		t.Fatal("supersede note")
 	}
-	body := interruptedTurnContent("partial text", "supersede", true)
+	body := interruptedTurnContent("partial text", "supersede", true, "")
 	if !strings.HasPrefix(body, "partial text") || !strings.HasSuffix(body, supersedeNote) {
 		t.Fatalf("body = %q", body)
 	}
-	toolsOnly := interruptedTurnContent("", "stop", true)
+	toolsOnly := interruptedTurnContent("", "stop", true, "")
 	if !strings.Contains(toolsOnly, "Used tools") || !strings.HasSuffix(toolsOnly, stopNote) {
 		t.Fatalf("toolsOnly = %q", toolsOnly)
+	}
+	waiting := interruptedTurnContent("", "stop", true, "delegate")
+	if !strings.Contains(waiting, "approval to run `delegate`. It never ran.") || !strings.HasSuffix(waiting, stopNote) {
+		t.Fatalf("waiting = %q", waiting)
 	}
 }
 

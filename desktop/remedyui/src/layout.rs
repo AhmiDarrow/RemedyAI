@@ -143,6 +143,45 @@ pub enum Side {
     Right,
 }
 
+/// Where a rail is docked. A rail keeps its slide, size and mode when it moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Edge {
+    pub const ALL: [Edge; 4] = [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom];
+
+    /// Stable id stored on disk.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Edge::Left => "left",
+            Edge::Right => "right",
+            Edge::Top => "top",
+            Edge::Bottom => "bottom",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Edge> {
+        Edge::ALL.into_iter().find(|e| e.as_str() == value)
+    }
+
+    /// A rail that runs along the top or bottom.
+    pub fn flat(self) -> bool {
+        matches!(self, Edge::Top | Edge::Bottom)
+    }
+
+    /// The window edge nearest a point, by share of the window's size.
+    pub fn nearest(x: f32, y: f32, width: f32, height: f32) -> Edge {
+        let (x, y) = (x / width.max(1.0), y / height.max(1.0));
+        let far = [(Edge::Left, x), (Edge::Right, 1.0 - x), (Edge::Top, y), (Edge::Bottom, 1.0 - y)];
+        far.into_iter().min_by(|a, b| a.1.total_cmp(&b.1)).map_or(Edge::Left, |(e, _)| e)
+    }
+}
+
 /// Both rails, persisted together. There is no separate left/right/dual setting:
 /// dual is both rails open, left is the left rail open and the right thin, and
 /// right is the opposite (including after swap).
@@ -164,6 +203,10 @@ pub struct WorkspaceLayout {
     pub left_rail: RailMode,
     /// Right rail mode.
     pub right_rail: RailMode,
+    /// Where the left rail is docked: its own side until the owner moves it.
+    pub left_at: Edge,
+    /// Where the right rail is docked. Never the same edge as the left one.
+    pub right_at: Edge,
 }
 
 /// Narrow viewport: only one panel is temporarily open. Matches
@@ -197,6 +240,8 @@ impl Default for WorkspaceLayout {
             right_open: false,
             left_rail: RailMode::Open,
             right_rail: RailMode::Thin,
+            left_at: Edge::Left,
+            right_at: Edge::Right,
         }
     }
 }
@@ -215,6 +260,14 @@ impl WorkspaceLayout {
         match side {
             Side::Left => self.left_width,
             Side::Right => self.right_width,
+        }
+    }
+
+    /// Where `side`'s rail is docked.
+    pub fn at(self, side: Side) -> Edge {
+        match side {
+            Side::Left => self.left_at,
+            Side::Right => self.right_at,
         }
     }
 
@@ -290,7 +343,28 @@ pub fn normalize(layout: WorkspaceLayout) -> WorkspaceLayout {
         right_rail,
         left_open: left_rail == RailMode::Open,
         right_open: right_rail == RailMode::Open,
+        left_at: layout.left_at,
+        right_at: match (layout.left_at, layout.right_at) {
+            (a, b) if a != b => b,
+            (Edge::Right, _) => Edge::Left,
+            _ => Edge::Right,
+        },
     }
+}
+
+/// Dock `side`'s rail at `edge`. A rail already there takes the edge this one leaves.
+pub fn layout_move(prev: &WorkspaceLayout, side: Side, edge: Edge) -> WorkspaceLayout {
+    let mut next = *prev;
+    let left = prev.at(side);
+    let (mine, other) = match side {
+        Side::Left => (&mut next.left_at, &mut next.right_at),
+        Side::Right => (&mut next.right_at, &mut next.left_at),
+    };
+    if *other == edge {
+        *other = left;
+    }
+    *mine = edge;
+    next
 }
 
 /// Merge `patch` into `prev`. Two Browsers collapse to one: the side just set
@@ -352,6 +426,8 @@ pub fn layout_swap(prev: &WorkspaceLayout) -> WorkspaceLayout {
         right_open: prev.left_open,
         left_rail: prev.right_rail,
         right_rail: prev.left_rail,
+        left_at: prev.left_at,
+        right_at: prev.right_at,
     }
 }
 
@@ -529,6 +605,8 @@ fn layout_json(layout: &WorkspaceLayout) -> Value {
         "rightOpen": layout.right_open,
         "leftRail": layout.left_rail.as_str(),
         "rightRail": layout.right_rail.as_str(),
+        "leftAt": layout.left_at.as_str(),
+        "rightAt": layout.right_at.as_str(),
     })
 }
 
@@ -579,7 +657,10 @@ fn parse_layout(raw: &str) -> Option<WorkspaceLayout> {
             right_open,
         )
     };
+    let edge = |key: &str, fallback: Edge| obj.get(key).and_then(Value::as_str).and_then(Edge::parse).unwrap_or(fallback);
     Some(WorkspaceLayout {
+        left_at: edge("leftAt", defaults.left_at),
+        right_at: edge("rightAt", defaults.right_at),
         left: coerce_slide_value(obj.get("left"), defaults.left),
         right: coerce_slide_value(obj.get("right"), defaults.right),
         left_width: read_width(obj.get("leftWidth"), defaults.left_width),
@@ -632,6 +713,23 @@ fn js_bool(value: Option<&Value>) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_rail_moves_to_any_edge_and_is_saved_there() {
+        let start = WorkspaceLayout::default();
+        let top = layout_move(&start, Side::Left, Edge::Top);
+        assert_eq!((top.left_at, top.right_at), (Edge::Top, Edge::Right));
+        assert_eq!((top.left, top.left_rail), (start.left, start.left_rail), "it keeps what it showed");
+        let swapped = layout_move(&top, Side::Right, Edge::Top);
+        assert_eq!((swapped.left_at, swapped.right_at), (Edge::Right, Edge::Top), "one rail to an edge");
+        assert_eq!(parse_layout(&layout_json(&swapped).to_string()), Some(swapped));
+        let old = parse_layout(r#"{"left":"sessions","leftRail":"open","rightRail":"thin"}"#).expect("an older file");
+        assert_eq!((old.left_at, old.right_at), (Edge::Left, Edge::Right));
+        let both = normalize(WorkspaceLayout { right_at: Edge::Left, ..start });
+        assert_ne!(both.left_at, both.right_at);
+        assert_eq!(Edge::nearest(500.0, 20.0, 1000.0, 700.0), Edge::Top);
+        assert_eq!(Edge::nearest(980.0, 300.0, 1000.0, 700.0), Edge::Right);
+    }
+
     fn temp_dir(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!(
             "remedy-layout-{name}-{}-{}",
@@ -678,6 +776,7 @@ mod tests {
                 right_open: true,
                 left_rail: RailMode::Icons,
                 right_rail: RailMode::Open,
+                ..WorkspaceLayout::default()
             },
         );
         let layout = load_workspace_layout_from(&dir);
@@ -775,6 +874,7 @@ mod tests {
             right_open: true,
             left_rail: RailMode::Open,
             right_rail: RailMode::Open,
+            ..WorkspaceLayout::default()
         });
         assert_eq!(next.right, SlideId::Browser);
         assert_eq!(next.left, SlideId::Sessions);
@@ -832,6 +932,7 @@ mod tests {
             right_open: true,
             left_rail: RailMode::Open,
             right_rail: RailMode::Open,
+            ..WorkspaceLayout::default()
         });
         assert_eq!(from_right.right, SlideId::Settings);
         assert_eq!(from_right.left, SlideId::Browser);
@@ -848,6 +949,7 @@ mod tests {
             right_open: false,
             left_rail: RailMode::Open,
             right_rail: RailMode::Thin,
+            ..WorkspaceLayout::default()
         });
         assert_eq!(from_left.left, SlideId::Settings);
         assert_eq!(from_left.right, SlideId::Browser);

@@ -266,9 +266,9 @@ impl History {
             index_request.set(ticket);
             let path = format!("sessions/{}/history", crate::runtime::encode_path_seg(&sid));
             let read = read.clone();
-            crate::depth::api::spawn_json(
+            crate::depth::api::spawn_get_again(
                 &client,
-                remedy_ui::net::Request::get(&path),
+                path,
                 move |result| {
                     let Ok(mut value) = result else { return };
                     let Ok(mut turns) = serde_json::from_value::<Vec<Turn>>(value["turns"].take())
@@ -535,7 +535,8 @@ mod tests {
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let worker_stop = stop.clone();
         let server = std::thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(15);
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let mut lost = false;
             while !worker_stop.load(std::sync::atomic::Ordering::Relaxed)
                 && Instant::now() < deadline
             {
@@ -568,6 +569,10 @@ mod tests {
                         "200 OK",
                         r#"{"messages":[{"id":"older","role":"user","content":"Older prompt"},{"id":"old-reply","role":"assistant","content":"Older reply","reactions":{"user":"❤️"}}]}"#,
                     )
+                } else if line.contains("/history ") && !lost {
+                    // The first request is lost; the strip asks again.
+                    lost = true;
+                    continue;
                 } else if line.contains("/history ") {
                     (
                         "200 OK",
@@ -595,7 +600,7 @@ mod tests {
                 .child(crate::chat::feed(ui, wire).layout(|l| l.height = Length::Percent(1.0)));
         });
         let wait_until = |app: &mut TestApp, done: &dyn Fn(&TestApp) -> bool| {
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = Instant::now() + Duration::from_secs(30);
             while !done(app) && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(8));
                 app.frames(2);

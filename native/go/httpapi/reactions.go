@@ -15,9 +15,9 @@ import (
 // Message reactions: exactly four, one per side per message.
 //
 // The owner reacts to Remedy's replies; Remedy reacts to the owner's
-// messages (the react tool). An owner reaction is a quiet signal, never a
-// new turn: 👍 / 👎 answer a pending confirmation when Remedy is blocked on
-// one, reach a running turn as guidance, and are otherwise just recorded.
+// messages (the react tool). 👍 / 👎 answer a pending confirmation when
+// Remedy is blocked on one, and any reaction reaches a running turn as
+// guidance. When she is idle she answers it: see reaction_reply.go.
 // Every owner reaction is also kept as feedback Remedy can consult later
 // (what landed and what didn't).
 
@@ -259,7 +259,8 @@ func reactionHistoryNote(emoji, content string) string {
 	return fmt.Sprintf("(Owner reacted %s to this Remedy reply — %s. Quoted reply: %q.)", emoji, meaning, reactionSnippet(content, 160))
 }
 
-// deliverReactionSignal routes an owner reaction. It never starts a turn.
+// deliverReactionSignal routes an owner reaction. It never starts a turn;
+// answerReaction may, after it reports "recorded".
 //   - 👍 / 👎 answer a confirmation only when the reaction is bound to it:
 //     the reacted message is the newest reply AND was written by the turn
 //     that is running right now (same request_id), and that turn is blocked
@@ -324,6 +325,9 @@ func (s *Server) handleSetReaction(w http.ResponseWriter, r *http.Request) {
 	mid := strings.TrimSpace(r.PathValue("msg_id"))
 	var req struct {
 		Emoji *string `json:"emoji"`
+		// Mode is what the chat is set to (chat, plan or build): a 👍 that says
+		// yes to an offer works within it. Absent is chat.
+		Mode string `json:"mode"`
 	}
 	raw, _ := io.ReadAll(io.LimitReader(r.Body, 4<<10))
 	if err := json.Unmarshal(raw, &req); err != nil || req.Emoji == nil {
@@ -356,6 +360,11 @@ func (s *Server) handleSetReaction(w http.ResponseWriter, r *http.Request) {
 	var approval map[string]any
 	if target.Previous != emoji {
 		signal, approval = s.deliverReactionSignal(sid, mid, emoji, target.Content)
+		if signal == "recorded" {
+			s.answerReaction(sid, mid, emoji, target.Content, req.Mode)
+		} else {
+			s.reactionReplies.schedule(sid, nil)
+		}
 		_ = s.sessions.recordReactionFeedback(sid, mid, emoji, target.Content)
 		s.publishReaction(sid, mid)
 	}

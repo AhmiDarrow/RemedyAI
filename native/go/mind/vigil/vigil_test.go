@@ -84,6 +84,7 @@ func TestWakeLimits(t *testing.T) {
 			_ = os.WriteFile(env.Path(StateFile), []byte(`{"enabled":true,"max_wakes_per_day":2,"min_gap_s":3600}`), 0o600)
 			for i, d := range c.steps {
 				clk.add(d)
+				turns(t, env, 1) // something new to dream of
 				clk.add(3 * time.Minute) // the dream cooldown is 2 minutes
 				res, err := Tick(env)
 				if err != nil {

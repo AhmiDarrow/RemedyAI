@@ -75,6 +75,9 @@ type approvalQueue struct {
 	waiters map[string][]chan approvalResolveResult
 	mode    string
 	now     func() time.Time
+	// conservative is the owner's trust profile of that name: full does not
+	// cover commands under it.
+	conservative bool
 
 	// observer records approval activity into the session's live turn log, so
 	// the owner can see afterwards what they were asked and what they decided.
@@ -224,6 +227,8 @@ func (q *approvalQueue) Mode() string {
 // SetMode switches ask/auto/full. Entering auto or full approves every
 // pending non-sensitive item and wakes the turns blocked on them; sensitive
 // (payment / credential) items stay pending — no mode waives an owner moment.
+// Entering full also lets the owner's waiting shell commands go: full allows
+// that same command without a card when it is made a moment later.
 func (q *approvalQueue) SetMode(mode string) string {
 	m := normalizeApprovalMode(mode)
 	q.mu.Lock()
@@ -243,6 +248,18 @@ func (q *approvalQueue) SetMode(mode string) string {
 			approved = append(approved, &cp)
 		}
 	}
+	if m == "full" && prev != "full" && !q.conservative {
+		for _, item := range q.items {
+			if item.Status != "pending" || !coveredByFull(item) {
+				continue
+			}
+			item.Status = "approved"
+			item.resolvedAt = q.now()
+			q.signalWaiterLocked(item.ID, true)
+			cp := *item
+			approved = append(approved, &cp)
+		}
+	}
 	now := q.mode
 	q.mu.Unlock()
 	// The turn log and every window's banner learn what the mode switch approved.
@@ -252,16 +269,32 @@ func (q *approvalQueue) SetMode(mode string) string {
 	return now
 }
 
+// coveredByFull reports a card that exists only because a command leaves the
+// sandbox, with nothing about money or credentials in it: what RegistryPolicy
+// allows in full (fullShell in Decide).
+func coveredByFull(item *pendingApproval) bool {
+	if item.Reason != transferApprovalReason || !OriginIsOwner(item.Origin) {
+		return false
+	}
+	if name := toolNameDotted(item.ToolName); name != "bash" && name != "shell.exec" {
+		return false
+	}
+	_, input, _ := strings.Cut(item.Command, "\n") // after the destination line
+	return !classifySensitiveComputer(cognition.ToolCall{Name: item.ToolName, Input: []byte(input)}, "")
+}
+
 func (q *approvalQueue) SyncFromConfig(cfg ConfigMap) string {
 	if cfg == nil {
 		q.mu.Lock()
 		defer q.mu.Unlock()
 		return q.mode
 	}
+	q.mu.Lock()
+	q.conservative = normalizeTrustProfile(cfg["trust_profile"]) == "conservative"
+	mode := q.mode
+	q.mu.Unlock()
 	if _, ok := cfg["approval_mode"]; !ok {
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		return q.mode
+		return mode
 	}
 	return q.SetMode(cfgString(cfg, "approval_mode", "ask"))
 }

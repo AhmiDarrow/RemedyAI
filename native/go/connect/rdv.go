@@ -519,6 +519,7 @@ func (s *MqttSession) Publish(ctx context.Context, topic string, payload []byte,
 
 // ReaderLoop consumes inbound packets until closed.
 func (s *MqttSession) ReaderLoop(ctx context.Context) {
+	defer contained("the rendezvous link", nil)
 	for {
 		select {
 		case <-ctx.Done():

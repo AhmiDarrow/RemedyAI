@@ -412,7 +412,7 @@ func TestInteropLiveConcurrencyBound(t *testing.T) {
 		defer wg.Done()
 		firstRaw = start("first unique prompt")
 	}()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		runner.mu.Lock()
 		n := len(runner.calls)

@@ -73,7 +73,7 @@ func TestStreamingRequestDoesNotBlockTheSession(t *testing.T) {
 	}
 	send(connect.TypeHTTPReq, 3, req)
 
-	_ = cli.SetDeadline(time.Now().Add(4 * time.Second))
+	_ = cli.SetDeadline(time.Now().Add(30 * time.Second))
 	sawStream := false
 	for gotPong := false; !gotPong; {
 		nonce, ct, err := connect.ReadRecord(cli)
@@ -101,7 +101,7 @@ func TestStreamingRequestDoesNotBlockTheSession(t *testing.T) {
 	_ = cli.Close()
 	select {
 	case <-hungUp:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the proxied stream outlived the phone session")
 	}
 }

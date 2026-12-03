@@ -42,7 +42,9 @@ const (
 // limit of their own.
 const (
 	partnerActivityMax = 200
-	partnerRunTimeout  = 45 * time.Minute
+	// partnerIdleLimit stops a background run that has shown no activity for this
+	// long. A run that keeps working has no time limit.
+	partnerIdleLimit = 45 * time.Minute
 )
 
 type partnerHeartbeat struct {
@@ -178,6 +180,8 @@ type partnerHub struct {
 	wg      sync.WaitGroup
 	now     func() time.Time
 	readRes func() sysres.Snapshot
+	// idleLimit is partnerIdleLimit; tests shorten it.
+	idleLimit time.Duration
 	// lastTick is when the scheduler loop last looked for due work.
 	lastTick time.Time
 	// interrupted are runs a shutdown cut short; they stay pending so the
@@ -192,6 +196,8 @@ func newPartnerHub(home string) *partnerHub {
 		now:     time.Now,
 		readRes: sysres.Read,
 		st:      defaultPartnerState(),
+
+		idleLimit: partnerIdleLimit,
 	}
 	if home = strings.TrimSpace(home); home != "" {
 		h.path = filepath.Join(home, "partner_head.json")

@@ -34,6 +34,7 @@ pub fn commands(studio: &Studio) -> Vec<Command> {
         cmd("pane-pop-actions", "palette-pane-pop-actions", "palette-pane-desc", "panel"),
         cmd("pane-fullscreen", "palette-pane-fullscreen", "palette-pane-desc", "panel"),
         cmd("pane-dock", "palette-pane-dock", "palette-pane-desc", "panel"),
+        cmd("pane-fold", "palette-pane-fold", "palette-pane-desc", "panel"),
         cmd("pane-swap", "chat-split-swap", "palette-pane-desc", "panel"),
         cmd("memory", "menu-memory", "palette-memory-desc", "panel"),
         cmd("skills", "menu-skills", "palette-skills-desc", "panel"),
@@ -134,7 +135,7 @@ pub fn run(id: &str, studio: &Studio, chrome: Chrome, ui: &Ui) {
             chrome.close_overlay();
             crate::clean::toggle();
         }
-        "pane-pop-chat" | "pane-pop-actions" | "pane-fullscreen" | "pane-dock" | "pane-swap" => {
+        "pane-pop-chat" | "pane-pop-actions" | "pane-fullscreen" | "pane-dock" | "pane-fold" | "pane-swap" => {
             chrome.close_overlay();
             let _ = crate::chat_split::palette_action(id);
         }
@@ -280,11 +281,14 @@ pub fn panel(ui: &Ui, studio: Studio, chrome: Chrome) -> El {
 }
 
 fn ui_chip(ui: &Ui, category: &str, mark: remedy_ui::core::Color) -> El {
-    w::text(ui, category).style(
-        StylePatch::new()
-            .foreground(mark)
-            .padding(Insets::all(ui.theme().spacing.unit)),
-    )
+    // One width, so the commands beside them start on one line.
+    w::text(ui, category)
+        .nowrap()
+        .layout(|l| {
+            l.min_width = Length::Px(72.0);
+            l.shrink = 0.0;
+        })
+        .style(StylePatch::new().foreground(mark).padding(Insets::all(ui.theme().spacing.unit)))
 }
 
 #[cfg(test)]

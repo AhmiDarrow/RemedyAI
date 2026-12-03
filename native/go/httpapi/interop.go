@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 const (
@@ -120,7 +122,7 @@ func (s *Server) ensureInteropToken() string {
 	}
 	tok := uuid.NewString() + uuid.NewString()
 	path := filepath.Join(s.interopDir(), interopTokenFile)
-	_ = os.WriteFile(path, []byte(tok), 0o600)
+	_ = secret.WriteFileAtomic(path, []byte(tok), 0o600)
 	return tok
 }
 
@@ -695,7 +697,7 @@ func interopTouchWindow(path, bucket, key string, windowS int, limit int) bool {
 	entry["times"] = arr
 	table[key] = entry
 	raw, _ := json.Marshal(data)
-	_ = os.WriteFile(path, raw, 0o600)
+	_ = secret.WriteFileAtomic(path, raw, 0o600)
 	return true
 }
 
@@ -718,7 +720,7 @@ func (s *Server) loadInteropTasks() map[string]map[string]any {
 func (s *Server) saveInteropTasks(store map[string]map[string]any) {
 	path := filepath.Join(s.interopDir(), "tasks.json")
 	payload, _ := json.Marshal(map[string]any{"version": 1, "tasks": store})
-	_ = os.WriteFile(path, payload, 0o600)
+	_ = secret.WriteFileAtomic(path, payload, 0o600)
 }
 
 func (s *Server) interopGetTask(id string) map[string]any {

@@ -1948,10 +1948,15 @@ pub fn react(studio: &Studio, message_id: &str, emoji: &str) {
         return;
     };
     let path = format!("sessions/{sid}/messages/{message_id}/reaction");
+    let mode = match studio.mode.get() {
+        crate::studio::WorkMode::Chat => "chat",
+        crate::studio::WorkMode::Plan => "plan",
+        crate::studio::WorkMode::Build => "build",
+    };
     let (st, wake) = (studio.clone(), waker().ok());
     api::spawn_json(
         &client,
-        Request::put(&path).json(&json!({ "emoji": next })),
+        Request::put(&path).json(&json!({ "emoji": next, "mode": mode })),
         move |out| {
             // The server did not take the reaction, so the message shows the old one again.
             let (Err(_), Some(wake)) = (out, wake) else {

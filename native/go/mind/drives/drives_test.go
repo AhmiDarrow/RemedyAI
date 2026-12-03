@@ -109,3 +109,33 @@ func TestDrivesOffIsANoOp(t *testing.T) {
 		t.Fatal("drives off must not write alive.json")
 	}
 }
+
+func TestABeliefIsWhatTheyToldNotWhatTheyAsked(t *testing.T) {
+	for arc, want := range map[string]string{
+		"user: Reply with exactly the single word pong and nothing else.": "",
+		"user: make the fixes":                                      "",
+		"user: what did I say my dog is called?":                    "",
+		"user: we plant tomatoes":                                   "",
+		"user: I live near the coast now | did: That sounds lovely": "Ahmi said: I live near the coast now",
+		"user: my dog is called Rex":                                "Ahmi said: my dog is called Rex",
+	} {
+		if got := beliefLine(arc, "Ahmi"); got != want {
+			t.Errorf("%q -> %q, want %q", arc, got, want)
+		}
+	}
+	env := soul.Env{Home: t.TempDir(), UserName: "Ahmi"}
+	if _, err := mutate(env, func(st *State) (bool, error) {
+		st.Beliefs = []string{"About us: user: make the fixes", "user: test say 1-10", "About us: we plant tomatoes"}
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f := &soul.Field{Episodes: []soul.Episode{{Arc: "user: my dog is called Rex"}, {Arc: "user: make the fixes"}}}
+	if _, err := ConsolidateFromDream(env, f); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := Load(env)
+	if len(st.Beliefs) != 2 || st.Beliefs[0] != "About us: we plant tomatoes" || st.Beliefs[1] != "Ahmi said: my dog is called Rex" {
+		t.Fatalf("beliefs %q", st.Beliefs)
+	}
+}

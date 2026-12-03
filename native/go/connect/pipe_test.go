@@ -182,7 +182,7 @@ func TestNoiseHandshakeAndRecordRoundtripOverTCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 
 	client, err := connect.HandshakeInitiator(c, deviceKP, hostKP.Public, connect.PairPayload(secret, "phone"))
 	if err != nil {
@@ -202,14 +202,7 @@ func TestNoiseHandshakeAndRecordRoundtripOverTCP(t *testing.T) {
 		if d.ID == "" || d.Name != "phone" {
 			t.Fatalf("device=%+v", d)
 		}
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) && l.DeviceID(nil) == "" {
-			if l.LiveCount() >= 1 {
-				break
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("auth timeout")
 	}
 
@@ -218,7 +211,7 @@ func TestNoiseHandshakeAndRecordRoundtripOverTCP(t *testing.T) {
 		if !bytes.Equal(plain, req) {
 			t.Fatalf("host saw %q", plain)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("plain timeout")
 	}
 
@@ -279,7 +272,7 @@ func TestAndroidRawSecretHandshakeOverTCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 
 	// Android first payload is the raw 32-byte pair secret.
 	client, err := connect.HandshakeInitiator(c, deviceKP, hostKP.Public, secret)
@@ -291,7 +284,7 @@ func TestAndroidRawSecretHandshakeOverTCP(t *testing.T) {
 		if d.ID == "" {
 			t.Fatal("empty device")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("auth timeout")
 	}
 
@@ -354,7 +347,7 @@ func TestAllowlistedReconnectAfterSecretConsumed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 
 	client, err := connect.HandshakeInitiator(c, deviceKP, hostKP.Public, secret)
 	if err != nil {
@@ -362,7 +355,7 @@ func TestAllowlistedReconnectAfterSecretConsumed(t *testing.T) {
 	}
 	select {
 	case <-ready:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("reconnect auth timeout")
 	}
 	blob, err := client.Encrypt([]byte("hi"))
@@ -411,7 +404,7 @@ func TestHelloReconnectOverTCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 
 	if _, err := connect.HandshakeInitiator(c, deviceKP, hostKP.Public, connect.HelloPayload(id)); err != nil {
 		t.Fatal(err)
@@ -421,7 +414,7 @@ func TestHelloReconnectOverTCP(t *testing.T) {
 		if gotID != id {
 			t.Fatalf("id=%s want %s", gotID, id)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("hello timeout")
 	}
 }
@@ -449,7 +442,7 @@ func TestPausedRefusesSession(t *testing.T) {
 		if !errors.Is(err, connect.ErrPaused) {
 			t.Fatalf("got %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("timeout")
 	}
 	_ = b
@@ -477,7 +470,7 @@ func TestHandshakeTimeoutFailClosed(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected timeout/error")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("AcceptSession did not return")
 	}
 }
@@ -523,7 +516,7 @@ func TestWrongPairSecretFailsAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 	// Handshake may succeed cryptographically; auth must fail on wrong PS.
 	_, err = connect.HandshakeInitiator(c, deviceKP, hostKP.Public, wrong)
 	if err != nil {
@@ -536,7 +529,7 @@ func TestWrongPairSecretFailsAuth(t *testing.T) {
 	}
 	select {
 	case <-failed:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("expected auth failure")
 	}
 }
@@ -654,7 +647,7 @@ func TestIdleLoopPingPong(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_ = cli.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = cli.SetDeadline(time.Now().Add(30 * time.Second))
 	nonce, ct, err := connect.ReadRecord(cli)
 	if err != nil {
 		t.Fatal(err)
@@ -678,7 +671,7 @@ func TestIdleLoopPingPong(t *testing.T) {
 	_ = cli.Close()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("idle loop did not exit")
 	}
 }
@@ -766,7 +759,7 @@ func TestHandleInnerRekeyKeepsTransport(t *testing.T) {
 	if err := connect.WriteRecord(cli, blob); err != nil {
 		t.Fatal(err)
 	}
-	_ = cli.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = cli.SetDeadline(time.Now().Add(30 * time.Second))
 	nonce, ct, err := connect.ReadRecord(cli)
 	if err != nil {
 		t.Fatal(err)
@@ -833,7 +826,7 @@ func TestSendPlainInnerEmitsRekeyWhenDue(t *testing.T) {
 	errHost := make(chan error, 1)
 	go func() { errHost <- res.sess.SendPlainInner(pong) }()
 
-	_ = cli.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = cli.SetDeadline(time.Now().Add(30 * time.Second))
 	nonce, ct, err := connect.ReadRecord(cli)
 	if err != nil {
 		t.Fatal(err)

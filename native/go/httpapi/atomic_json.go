@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
@@ -56,10 +58,24 @@ func writeJSONAtomic(path string, v any) error {
 	return nil
 }
 
+// readJSONFile reads a state file. Most callers start afresh when it fails, and
+// their next save replaces the file: so a file another program holds for a
+// moment is tried again, and a damaged one is first copied to <path>.unreadable.
 func readJSONFile(path string, dest any) error {
 	raw, err := os.ReadFile(path)
+	for try := 0; err != nil && !errors.Is(err, os.ErrNotExist) && try < 10; try++ {
+		time.Sleep(20 * time.Millisecond)
+		raw, err = os.ReadFile(path)
+	}
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(raw, dest)
+	err = json.Unmarshal(raw, dest)
+	if err != nil {
+		aside := path + ".unreadable"
+		if _, statErr := os.Stat(aside); errors.Is(statErr, os.ErrNotExist) {
+			_ = secret.WriteFileAtomic(aside, raw, 0o600)
+		}
+	}
+	return err
 }

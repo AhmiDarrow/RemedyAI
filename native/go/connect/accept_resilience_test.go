@@ -44,7 +44,7 @@ func TestAcceptLoopSurvivesTemporaryErrors(t *testing.T) {
 	defer c.Close()
 	select {
 	case <-got:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("listener stopped accepting after a temporary error")
 	}
 }

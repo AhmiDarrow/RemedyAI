@@ -239,7 +239,7 @@ func (b *HostBridge) setUICommand(command map[string]any) {
 	cmd := cloneMap(command)
 	b.uiCommand = cmd
 	raw, _ := json.Marshal(cmd)
-	_ = os.WriteFile(b.uiPath, raw, 0o600)
+	_ = secret.WriteFileAtomic(b.uiPath, raw, 0o600)
 }
 
 func (b *HostBridge) clearUICommand(jobID *string) {

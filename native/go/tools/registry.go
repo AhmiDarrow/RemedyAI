@@ -435,7 +435,9 @@ func decodeJSON(raw []byte) (any, error) {
 }
 
 // coerceToSchema turns top-level string values into the integer, number or
-// boolean their property declares, when the string is exactly such a value.
+// boolean their property declares, when the string is exactly such a value,
+// and lowers a time or size limit above its maximum to that maximum: a model
+// that asks for 620 s where 600 s is the most wants the most.
 func coerceToSchema(input any, schema json.RawMessage) (any, bool) {
 	obj, ok := input.(map[string]any)
 	if !ok {
@@ -443,7 +445,8 @@ func coerceToSchema(input any, schema json.RawMessage) (any, bool) {
 	}
 	var doc struct {
 		Properties map[string]struct {
-			Type any `json:"type"`
+			Type    any          `json:"type"`
+			Maximum *json.Number `json:"maximum"`
 		} `json:"properties"`
 	}
 	if json.Unmarshal(schema, &doc) != nil {
@@ -492,5 +495,27 @@ func coerceToSchema(input any, schema json.RawMessage) (any, bool) {
 			}
 		}
 	}
+	for k, v := range out {
+		n, isNum := v.(json.Number)
+		most := doc.Properties[k].Maximum
+		if !isNum || most == nil || !isLimitField(k) {
+			continue
+		}
+		got, err1 := n.Float64()
+		top, err2 := most.Float64()
+		if err1 == nil && err2 == nil && got > top {
+			out[k], changed = *most, true
+		}
+	}
 	return out, changed
+}
+
+// isLimitField says a property is a cap on time or size, where less than asked
+// is still what was asked for. Never a value that picks something (a key code).
+func isLimitField(name string) bool {
+	switch name {
+	case "timeout_ms", "timeout_s", "wait_ms", "limit", "lines", "context":
+		return true
+	}
+	return strings.HasPrefix(name, "max_")
 }

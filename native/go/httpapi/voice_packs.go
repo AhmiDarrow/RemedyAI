@@ -258,6 +258,14 @@ func dropLegacyVoiceFiles(homeDir, pack string) {
 	}
 }
 
+func getDownload(url string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	return startDownload(req, downloadStall)
+}
+
 // fetchVoiceFile downloads one small pinned file (a reference clip).
 func fetchVoiceFile(url, dest, wantSHA string) error {
 	if fileExists(dest) {
@@ -268,7 +276,7 @@ func fetchVoiceFile(url, dest, wantSHA string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return err
 	}
-	resp, err := http.Get(url)
+	resp, err := getDownload(url)
 	if err != nil {
 		return err
 	}
@@ -336,7 +344,7 @@ func fetchVoiceArchive(a voiceArchive, parent string, report func(status string,
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return err
 	}
-	resp, err := http.Get(a.URL)
+	resp, err := getDownload(a.URL)
 	if err != nil {
 		return err
 	}

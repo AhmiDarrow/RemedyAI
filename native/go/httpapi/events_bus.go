@@ -238,6 +238,7 @@ func (s *Server) startEventLogCompaction(ctx context.Context) {
 	}
 	go func() {
 		compact()
+		pruneScratch(s.homeDir, time.Now())
 		t := time.NewTicker(24 * time.Hour)
 		defer t.Stop()
 		for {
@@ -246,6 +247,7 @@ func (s *Server) startEventLogCompaction(ctx context.Context) {
 				return
 			case <-t.C:
 				compact()
+				pruneScratch(s.homeDir, time.Now())
 			}
 		}
 	}()

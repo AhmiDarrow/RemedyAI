@@ -80,6 +80,19 @@ func partnerSessionToolDefs() []partnerToolDef {
 			schema: `{"type":"object","required":["target"],"properties":{"target":{"type":"string"},` + partnerBoundProps + `},"additionalProperties":false}`,
 			run:    toolSessionsStop,
 		},
+		{
+			id:   "sessions.archive",
+			risk: tools.RiskMutation,
+			desc: "Archive sessions the owner is done with, or bring them back with restore. An archived session leaves the owner's list " +
+				"and stays whole: it is under Archive there, and sessions.search and sessions.read still find it. Nothing is deleted. " +
+				"A session that is working, and this conversation, are left alone and named in the result.",
+			schema: `{"type":"object","required":["targets"],"properties":{
+				"targets":{"type":"array","minItems":1,"maxItems":200,"items":{"type":"string"},"description":"Session ids from sessions.list."},
+				"restore":{"type":"boolean","description":"true brings them back from the archive."},
+				` + partnerBoundProps + `},"additionalProperties":false}`,
+			run:     toolSessionsArchive,
+			returns: `"changed":` + objectRows + `,"left":` + objectRows + `,"archived":{"type":"boolean"}`,
+		},
 	}
 }
 
@@ -113,6 +126,9 @@ func sessionPublic(s *Server, sess ChatSession) map[string]any {
 		"where":      sessionWhere(s, sess),
 		"messages":   sess.MessageCount,
 		"working":    sess.Claimed,
+	}
+	if sess.Archived {
+		row["archived"] = true
 	}
 	if sess.ProjectPath != nil && strings.TrimSpace(*sess.ProjectPath) != "" {
 		row["project_path"] = *sess.ProjectPath
@@ -302,4 +318,47 @@ func toolSessionsStop(s *Server, in partnerToolInput) (any, error) {
 	reason := "stopped by Remedy for the owner"
 	s.claims.Abort(sess.ID, nil, &reason)
 	return map[string]any{"note": "Stopped."}, nil
+}
+
+func toolSessionsArchive(s *Server, in partnerToolInput) (any, error) {
+	if isChildOrigin(in.CallerOrigin) {
+		return nil, errors.New("a helper cannot file the owner's sessions — report back to Remedy instead")
+	}
+	if len(in.Targets) == 0 {
+		return nil, errors.New("say which sessions: targets are ids from sessions.list")
+	}
+	head := ""
+	if s.partner != nil {
+		s.partner.mu.Lock()
+		head = s.partner.st.HeadSessionID
+		s.partner.mu.Unlock()
+	}
+	archived := !in.Restore
+	changed, left := []map[string]any{}, []map[string]any{}
+	for _, id := range in.Targets {
+		sess, err := findOwnerSession(s, id)
+		why := ""
+		switch {
+		case err != nil:
+			why = err.Error()
+		case archived && (sess.ID == head || sess.ID == strings.TrimSpace(in.SessionID)):
+			why = "that is this conversation"
+		case archived && sess.Claimed:
+			why = "it is working right now"
+		}
+		if why == "" {
+			_, err = s.sessions.PatchMeta(sess.ID, sessionMetaPatch{Archived: &archived})
+			if err != nil {
+				why = err.Error()
+			}
+		}
+		if why != "" {
+			left = append(left, map[string]any{"session_id": id, "title": sess.Title, "why": why})
+			continue
+		}
+		title, count := sess.Title, sess.MessageCount
+		s.publishSessionEvent(SessionEvent{Type: "session_updated", SessionID: sess.ID, OriginChannel: sess.OriginChannel, Title: &title, MessageCount: &count})
+		changed = append(changed, map[string]any{"session_id": sess.ID, "title": sess.Title})
+	}
+	return map[string]any{"changed": changed, "left": left, "archived": archived}, nil
 }

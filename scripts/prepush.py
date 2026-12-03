@@ -227,8 +227,9 @@ NATIVE = Lane(
         # builds. Without it they skip, and a wrong one went unseen.
         Step("zig build release-safe", "zig build -Doptimize=ReleaseSafe", cwd="native/zig"),
         # Run every test without rehashing recorded filesystem inputs afterward.
-        Step("go test", "go test -json -count=1 ./...", cwd="native/go"),
-        Step("go race", "go test -json -count=1 -race ./...", cwd="native/go"),
+        # Go stops a package at 10 minutes by default; httpapi under -race needs more on a slow disk.
+        Step("go test", "go test -json -count=1 -timeout 30m ./...", cwd="native/go"),
+        Step("go race", "go test -json -count=1 -timeout 30m -race ./...", cwd="native/go"),
         Step("go vet", "go vet ./...", cwd="native/go"),
         Step("language boundaries", "go run ./cmd/check-boundaries -root ..", cwd="native/go"),
         Step(
@@ -505,7 +506,7 @@ def _wsl_go_test_command() -> str | None:
     go_dir = _wsl_path(ROOT / "native" / "go")
     # Go's result cache hashes test filesystem inputs after the tests finish.
     # On DrvFS that can keep the gate waiting after all the test binaries exit.
-    inner = f"cd {go_dir} && go test -json -count=1 ./..."
+    inner = f"cd {go_dir} && go test -json -count=1 -timeout 30m ./..."
     return f'wsl -e bash -lc "{inner}"'
 
 

@@ -455,8 +455,9 @@ func AcceptSession(ctx context.Context, conn net.Conn, cfg SessionConfig) (*Sess
 // RunSession accepts a session then runs OnAuthed, or waits until idle/stop.
 // The listener closes the socket when the handler returns, so this blocks for
 // the session lifetime (HTTP/inner dispatch lands in a later slice).
-func RunSession(ctx context.Context, conn net.Conn, cfg SessionConfig) (*Session, error) {
-	sess, err := AcceptSession(ctx, conn, cfg)
+func RunSession(ctx context.Context, conn net.Conn, cfg SessionConfig) (sess *Session, err error) {
+	defer contained("a phone connection", &err)
+	sess, err = AcceptSession(ctx, conn, cfg)
 	if err != nil {
 		return nil, err
 	}

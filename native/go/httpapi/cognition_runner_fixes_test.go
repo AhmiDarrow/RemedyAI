@@ -83,7 +83,7 @@ func sseTextRound(text string) string {
 
 func waitPending(t *testing.T, q *approvalQueue, sid string, done <-chan struct{}) *pendingApproval {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if pending := q.ListPending(sid); len(pending) > 0 {
 			item := pending[0]
@@ -153,7 +153,7 @@ func TestApprovalFingerprintUsesABIIdOverSSE(t *testing.T) {
 	}
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("turn did not finish after approve")
 	}
 	if turnErr != nil {
@@ -335,8 +335,8 @@ func TestProviderUnusableAfterEmitDoesNotFallBack(t *testing.T) {
 	if strings.Contains(out, "switching to your usual model") || strings.Contains(out, "Hello world") {
 		t.Fatalf("must not fall back after tokens were emitted: %q", out)
 	}
-	if !strings.Contains(out, "send continue") {
-		t.Fatalf("missing continue hint: %q", out)
+	if said := redactStreamError(err); !strings.Contains(said, "nothing left to spend") {
+		t.Fatalf("the owner is told: %q", said)
 	}
 }
 

@@ -34,6 +34,8 @@ pub struct WorkStep {
     pub narration: Option<String>,
     /// A short argument preview (`command`, `path`, `argv`, …), when the call carried one.
     pub detail: Option<String>,
+    /// What this call does, said plainly while it runs ("Reading chat.rs").
+    pub doing: String,
     /// Pretty-printed args for Med/Full process detail (the full command, path, pattern, …).
     pub args_text: Option<String>,
     /// Tool output or preview, persisted on the step so the trail can show it.
@@ -93,9 +95,11 @@ impl NestedCalls {
 
 impl WorkStep {
     fn new(id: impl Into<String>, name: impl Into<String>, status: StepStatus) -> Self {
+        let name = name.into();
         Self {
             id: id.into(),
-            name: name.into(),
+            doing: doing(&name, &Value::Null),
+            name,
             status,
             error: None,
             narration: None,
@@ -319,6 +323,9 @@ pub fn on_tool_call(steps: &mut Vec<WorkStep>, breaks: &mut Vec<usize>, partial:
     }
     step.args_text = args_text(&v);
     step.detail = short_args(&v);
+    if let Some(args) = call_args(&v) {
+        step.doing = doing(&step.name, args);
+    }
     step.at = Some(crate::time::now_secs());
     steps.push(step);
 }
@@ -966,6 +973,54 @@ pub fn short_tool(name: &str) -> String {
     }
 }
 
+/// A call in plain words, for the line shown while it runs. A command is said in
+/// her own words when she gave them (`description`).
+pub fn doing(name: &str, args: &Value) -> String {
+    let arg = |keys: &[&str]| keys.iter().find_map(|k| stringish(args.get(*k))).map(|s| one_line(&s, 80));
+    let say = |id: &'static str, what: Option<String>| match what {
+        Some(what) => crate::tr(id, &[("what", what.into())]),
+        None => crate::tr("live-tool", &[("what", short_tool(name).into())]),
+    };
+    let file = || arg(&["path", "file_path", "file", "filepath"]).map(|p| file_name(&p));
+    match name.replace('_', ".").as_str() {
+        "bash" | "bash.exec" | "shell.exec" | "host.run" => {
+            if let Some(words) = arg(&["description"]) {
+                return words;
+            }
+            say("live-running", arg(&["command", "cmd"]).map(|c| one_line(after_cd(&c), 60)))
+        }
+        "run" => crate::tr("live-script", &[]),
+        "read" | "file.read" | "read.file" => say("live-reading", file()),
+        "edit" | "write" | "file.edit" | "file.write" | "write.file" => say("live-editing", file()),
+        "apply.patch" => {
+            let files = args.get("input").and_then(Value::as_str).and_then(patch_files_line);
+            say("live-editing", files.map(|f| one_line(&f, 80)))
+        }
+        "grep" | "glob" => say("live-searching", arg(&["pattern", "query"])),
+        "web.search" => say("live-web", arg(&["query", "q"])),
+        "web.fetch" | "computer.navigate" => say("live-opening", arg(&["url"]).map(|u| crate::grove::logic::host_of(&u))),
+        "jobs" => crate::tr("live-job", &[]),
+        "delegate" => crate::tr("live-helper", &[]),
+        "todo" => crate::tr("live-list", &[]),
+        n if n.starts_with("children.") => crate::tr("live-helper", &[]),
+        n if n.starts_with("computer.") => crate::tr("live-screen", &[]),
+        _ => say("live-tool", Some(short_tool(name))),
+    }
+}
+
+fn file_name(path: &str) -> String {
+    path.rsplit(['/', '\\']).find(|p| !p.is_empty()).unwrap_or(path).to_string()
+}
+
+/// A command without the `cd folder &&` it starts with.
+fn after_cd(command: &str) -> &str {
+    let c = command.trim();
+    match c.split_once("&&") {
+        Some((cd, rest)) if cd.trim_start().starts_with("cd ") => rest.trim(),
+        _ => c,
+    }
+}
+
 /// Her reply in the order it happened: what she said before a run of steps, and the steps.
 /// A run starts at a step she narrated; steps before her first words have no words.
 pub fn flow(steps: &[WorkStep]) -> Vec<(Option<String>, Vec<WorkStep>)> {
@@ -990,6 +1045,18 @@ pub fn latest_thought(thinking: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The live line says a call in plain words: hers for a command, else the thing it works on.
+    #[test]
+    fn a_running_call_is_said_plainly() {
+        let said = |name: &str, args: Value| doing(name, &args).replace(['\u{2068}', '\u{2069}'], "");
+        assert_eq!(said("bash", serde_json::json!({"command": "cargo test", "description": "Running the tests"})), "Running the tests");
+        assert_eq!(said("bash", serde_json::json!({"command": "cd /c/x && cargo test"})), "Running cargo test");
+        assert_eq!(said("read", serde_json::json!({"path": "C:\\a\\src\\chat.rs"})), "Reading chat.rs");
+        assert_eq!(said("web_fetch", serde_json::json!({"url": "https://example.com/a/b"})), "Opening example.com");
+        assert_eq!(said("read", Value::Null), "Using Read");
+        assert_eq!(said("memory.save", Value::Null), "Using Save");
+    }
 
     /// A script's calls fold into its run step as counts, live and saved.
     #[test]

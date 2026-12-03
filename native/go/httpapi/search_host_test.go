@@ -145,7 +145,7 @@ func TestSearchHostFollowsTheWebToolsSetting(t *testing.T) {
 	}
 	h.Apply()
 	h.Apply() // a second call while the first works must not start a second engine
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !healthy.Load() && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}

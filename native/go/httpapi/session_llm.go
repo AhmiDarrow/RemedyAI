@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 )
@@ -207,26 +208,15 @@ func (s *Server) handleSetSessionLLM(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Always remember last model for this provider; global default only when asked.
-	path := FindConfigPath(s.homeDir)
-	if path == "" {
-		path = DefaultConfigPath(s.homeDir)
-	}
-	if path != "" {
-		if cfg == nil {
-			cfg = ConfigMap{}
-		}
-		lastBy, _ := asStringMap(cfg["last_model_by_provider"])
-		if lastBy == nil {
-			lastBy = map[string]any{}
-		}
-		lastBy[provider] = model
-		cfg["last_model_by_provider"] = lastBy
+	if err := editConfig(s.homeDir, func(cfg ConfigMap) {
+		setLastModel(cfg, provider, model)
 		if req.MakeDefault {
 			cfg["llm_provider"] = provider
 			cfg["llm_model"] = model
 			cfg["llm_base_url"] = baseURL
 		}
-		_ = WriteConfig(path, cfg)
+	}); err != nil {
+		log.Printf("model choice not remembered: %v", err)
 	}
 
 	toast := fmt.Sprintf("Now using %s · %s", provider, model)

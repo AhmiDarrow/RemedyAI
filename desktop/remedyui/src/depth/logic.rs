@@ -123,23 +123,6 @@ pub fn looks_like_text_name(name: &str, mime: &str) -> bool {
 
 // --- sanitize (sanitizeChat.ts) ---
 
-pub fn looks_like_tool_markup(text: &str) -> bool {
-    if text.is_empty() {
-        return false;
-    }
-    let lower = text.to_ascii_lowercase();
-    lower.contains("dsml")
-        || lower.contains("tool_calls")
-        || lower.contains("tool calls")
-        || lower.contains("tool-calls")
-        || lower.contains("function_calls")
-        || lower.contains("function calls")
-        || lower.contains("<invoke")
-        || lower.contains("</invoke")
-        || lower.contains("<parameter")
-        || lower.contains("invoke_parameter")
-}
-
 pub fn sanitize_assistant_text(text: &str) -> String {
     if text.is_empty() {
         return String::new();
@@ -155,54 +138,57 @@ pub fn sanitize_assistant_text(text: &str) -> String {
         }
         t.push_str(line);
     }
-    if looks_like_tool_markup(&t) {
+    if t.contains('<') {
         t = strip_tool_markup(&t);
     }
     collapse_blank_lines(t.trim())
 }
 
+/// Drops tool-call tags a model wrote as text. Talk about them stays: only the tags
+/// themselves go, and nothing in a code block or a line with inline code.
 fn strip_tool_markup(text: &str) -> String {
-    let mut out = String::new();
-    let lower = text.to_ascii_lowercase();
-    // Drop invoke / parameter tags and DSML markers by scanning bytes, but
-    // copy whole chars so a non-ASCII reply is not split into garbage.
-    let mut i = 0;
-    let b = text.as_bytes();
-    while i < b.len() {
-        if b[i] == b'<' {
-            let rest = &lower[i..];
-            if rest.starts_with("<invoke")
-                || rest.starts_with("</invoke")
-                || rest.starts_with("<parameter")
-                || rest.starts_with("</parameter")
-                || rest.starts_with("<invoke_parameter")
-                || rest.starts_with("</invoke_parameter")
-                || rest.starts_with("<invoke_step")
-                || rest.starts_with("</invoke_step")
-            {
-                if let Some(end) = text[i..].find('>') {
-                    i += end + 1;
-                    out.push(' ');
-                    continue;
+    let mut lines = Vec::new();
+    let mut fenced = false;
+    for line in text.split('\n') {
+        let fence = line.trim_start().starts_with("```");
+        fenced ^= fence;
+        if fence || fenced || line.contains('`') {
+            lines.push(line.to_string());
+            continue;
+        }
+        let (mut kept, mut rest, mut cut) = (String::new(), line, false);
+        while let Some(at) = rest.find('<') {
+            let (before, tag) = rest.split_at(at);
+            kept.push_str(before);
+            match tag.find('>') {
+                Some(end) if is_tool_tag(&tag[1..end]) => {
+                    cut = true;
+                    rest = &tag[end + 1..];
+                }
+                _ => {
+                    kept.push('<');
+                    rest = &tag[1..];
                 }
             }
         }
-        let ch = text[i..].chars().next().unwrap_or('\u{FFFD}');
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    let mut cleaned = String::new();
-    for line in out.split('\n') {
-        let l = line.to_ascii_lowercase();
-        if l.contains("dsml") || l.contains("tool_calls") || l.contains("function_calls") {
-            continue;
+        kept.push_str(rest);
+        if !cut || !kept.trim().is_empty() {
+            lines.push(kept);
         }
-        if !cleaned.is_empty() {
-            cleaned.push('\n');
-        }
-        cleaned.push_str(line);
     }
-    collapse_blank_lines(cleaned.trim())
+    lines.join("\n")
+}
+
+/// `/invoke name="bash"`, `｜DSML｜parameter …`: what stands between `<` and `>`.
+fn is_tool_tag(inner: &str) -> bool {
+    let bars = |c: char| matches!(c, '|' | '｜' | ' ');
+    let inner = inner.trim_start_matches('/').trim_start_matches(bars);
+    let inner = inner.strip_prefix("DSML").unwrap_or(inner).trim_start_matches(bars);
+    let name: String = inner.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "invoke" | "parameter" | "invoke_parameter" | "invoke_step" | "tool_calls" | "function_calls"
+    )
 }
 
 fn collapse_blank_lines(text: &str) -> String {
@@ -1452,6 +1438,20 @@ mod tests {
         let t = sanitize_assistant_text("Hello\n@@status:vision\nThere");
         assert!(t.contains("Hello"));
         assert!(!t.to_ascii_lowercase().contains("@@status"));
+    }
+
+    #[test]
+    fn only_leaked_tool_tags_are_cut_from_a_reply() {
+        let said = "I made three tool calls.\nThe `tool_calls` array holds <parameter> entries, see `<invoke>`.\nDSML is one format.";
+        assert_eq!(sanitize_assistant_text("The tool_calls array is empty.\nDSML is one format."), "The tool_calls array is empty.\nDSML is one format.");
+        assert_eq!(sanitize_assistant_text(said), said);
+        let code = "```xml\n<invoke name=\"a\">\n    <parameter name=\"b\">1</parameter>\n```";
+        assert_eq!(sanitize_assistant_text(code), code);
+        assert_eq!(
+            sanitize_assistant_text("Looking.\n<｜DSML｜tool_calls>\n<｜DSML｜invoke name=\"bash\">\n</｜DSML｜invoke>\n</｜DSML｜tool_calls>\nDone é."),
+            "Looking.\nDone é."
+        );
+        assert_eq!(sanitize_assistant_text("2 < 3 and <b>bold</b>"), "2 < 3 and <b>bold</b>");
     }
 
     #[test]

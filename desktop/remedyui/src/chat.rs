@@ -119,6 +119,7 @@ fn header(ui: &Ui, studio: Studio) -> El {
         }));
 
     let live_st = studio.clone();
+    let badge_st = studio.clone();
     let chips = w::row(ui)
         .align(Align::Center)
         .gap(unit)
@@ -163,7 +164,15 @@ fn header(ui: &Ui, studio: Studio) -> El {
                                 }),
                         )
                         .child(
-                            w::text(&u, crate::tr("busy-badge", &[]))
+                            w::text(&u, {
+                                let st = badge_st.clone();
+                                move || {
+                                    let sid = st.active.get().unwrap_or_default();
+                                    // Live while she works; Needs you while a turn waits on a card.
+                                    let key = if st.depth.session_waiting(&sid) { "badge-needs-you" } else { "busy-badge" };
+                                    crate::tr(key, &[])
+                                }
+                            })
                                 .style(tokens::typo(tokens::META).foreground(accent).weight(620.0)),
                         )
                 }
@@ -766,6 +775,8 @@ pub(crate) fn style_message(ui: &Ui, message: El, user: bool) -> El {
         let fill = match preference().as_str() {
             "rounded" => StylePatch::new()
                 .background(surface)
+                .background_layers([tokens::sheen(&colors)])
+                .shadow(tokens::elevation(&colors))
                 .border(edge)
                 .border_width(1.0)
                 .radius(18.0),
@@ -774,6 +785,8 @@ pub(crate) fn style_message(ui: &Ui, message: El, user: bool) -> El {
                 .border_width(0.0),
             _ => StylePatch::new()
                 .background(surface)
+                .background_layers([tokens::sheen(&colors)])
+                .shadow(tokens::elevation(&colors))
                 .border(edge)
                 .border_width(1.0)
                 .border_side(
@@ -793,20 +806,17 @@ pub(crate) fn style_message(ui: &Ui, message: El, user: bool) -> El {
     })
 }
 
-/// Her thinking inside the message: closed it is one line (the thought she is on, or
-/// "Thinking"), open it is all of it. `live` follows the thinking as it streams.
-pub(crate) fn thinking_row(ui: &Ui, thinking: impl Fn() -> String + 'static, live: bool) -> El {
+/// The thinking kept with a saved message: closed it is one line, open it is all of it.
+/// While she works, the activity line carries it.
+pub(crate) fn thinking_row(ui: &Ui, thinking: impl Fn() -> String + 'static) -> El {
     let colors = ui.theme().colors.clone();
     let open = Signal::new(false);
     let thinking = Rc::new(thinking);
-    let (head_src, body_src, has_src) = (thinking.clone(), thinking.clone(), thinking.clone());
+    let (body_src, has_src) = (thinking.clone(), thinking.clone());
     let head = w::text(ui, "")
         .text(move || {
             let mark = if open.get() { "▾" } else { "▸" };
-            match (live, work::latest_thought(&head_src())) {
-                (true, Some(now)) if !open.get() => format!("{mark} {}", crate::tr("chat-thinking-now", &[("now", now.into())])),
-                _ => format!("{mark} {}", crate::tr("work-thinking", &[])),
-            }
+            format!("{mark} {}", crate::tr("work-thinking", &[]))
         })
         .style(tokens::typo(tokens::META).foreground(colors.muted))
         .on_click(move || open.update(|v| *v = !*v))
@@ -959,6 +969,63 @@ fn sealed_card(ui: &Ui, studio: Studio, text: &str) -> El {
     bubble_card(ui, body, false, false)
 }
 
+/// From this many notes on, what she said while working folds away once the chat moves on.
+const FOLD_NOTES_FROM: usize = 3;
+
+/// What she said on the way to a reply. Open while that reply is the newest thing in the chat;
+/// after that one line ("Worked · 12m 04s · 26 steps") that opens it again.
+fn folded_notes(
+    ui: &Ui,
+    studio: Studio,
+    id: String,
+    notes: Vec<(String, Option<i64>)>,
+    steps: usize,
+    took: Option<i64>,
+) -> El {
+    let open = Signal::new(false);
+    let newest = {
+        let studio = studio.clone();
+        move || studio.messages.with(|all| all.last().is_some_and(|m| m.id == id))
+    };
+    let mut label = messages().text(ui, "work-worked");
+    if let Some(secs) = took.filter(|s| *s > 0) {
+        label.push_str(&format!(" · {}", crate::activity::elapsed_text(secs)));
+    }
+    label.push_str(&format!(" · {steps} {}", messages().text(ui, if steps == 1 { "work-step" } else { "work-steps" })));
+    let (u, shown) = (ui.clone(), newest.clone());
+    let head = show(ui, move || !shown(), move || {
+        let (text, name) = (label.clone(), label.clone());
+        w::text(&u, "")
+            .text(move || format!("{} {text}", if open.get() { "▾" } else { "▸" }))
+            .style(tokens::typo(tokens::META).foreground(u.theme().colors.muted))
+            .on_click(move || open.update(|v| *v = !*v))
+            .semantics(move || {
+                Semantics::new(Role::Button).label(name.clone()).expanded(open.get()).action(Action::Click)
+            })
+    })
+    .el();
+    let u = ui.clone();
+    let body = show(ui, move || newest() || open.get(), move || {
+        let mut col = w::column(&u).gap(crate::tokens::space() * 2.0).layout(|l| {
+            l.width = Length::Percent(1.0);
+            l.min_width = Length::Px(0.0);
+        });
+        for (text, at) in &notes {
+            col = col.child(with_time(&u, sealed_card(&u, studio.clone(), text), *at));
+        }
+        col
+    })
+    .el();
+    w::column(ui)
+        .gap(crate::tokens::space() * 2.0)
+        .layout(|l| {
+            l.width = Length::Percent(1.0);
+            l.min_width = Length::Px(0.0);
+        })
+        .child(head)
+        .child(body)
+}
+
 fn saved_turn(ui: &Ui, studio: Studio, msg: &ChatMessage, name: &str) -> El {
     let user = msg.role == "user";
     let system = msg.role == "system";
@@ -971,14 +1038,25 @@ fn saved_turn(ui: &Ui, studio: Studio, msg: &ChatMessage, name: &str) -> El {
     });
     if assistant && !msg.thinking.trim().is_empty() {
         let thinking = msg.thinking.clone();
-        cards = cards.child(thinking_row(ui, move || thinking.clone(), false));
+        cards = cards.child(thinking_row(ui, move || thinking.clone()));
     }
     // What she said before a run of steps carries the time of the first of them (hover).
     // The steps themselves are in Coding / Actions: the chat is her thoughts and words.
-    for (said, steps) in work::flow(&msg.steps) {
-        if let Some(text) = said {
-            let card = sealed_card(ui, studio.clone(), &text);
-            cards = cards.child(with_time(ui, card, steps.first().and_then(|s| s.at)));
+    let notes: Vec<(String, Option<i64>)> = work::flow(&msg.steps)
+        .into_iter()
+        .filter_map(|(said, steps)| Some((said?, steps.first().and_then(|s| s.at))))
+        .collect();
+    let closing = msg
+        .steps
+        .last()
+        .and_then(|s| s.done_at.or(s.at))
+        .or_else(|| msg.created_at.as_deref().and_then(time::parse_rfc3339));
+    if assistant && show_body && notes.len() >= FOLD_NOTES_FROM {
+        let took = msg.steps.iter().find_map(|s| s.at).zip(closing).map(|(from, to)| to - from);
+        cards = cards.child(folded_notes(ui, studio.clone(), msg.id.clone(), notes, msg.steps.len(), took));
+    } else {
+        for (text, at) in notes {
+            cards = cards.child(with_time(ui, sealed_card(ui, studio.clone(), &text), at));
         }
     }
     if show_body {
@@ -986,11 +1064,6 @@ fn saved_turn(ui: &Ui, studio: Studio, msg: &ChatMessage, name: &str) -> El {
             let st = studio.clone();
             move |src, image| st.depth.show_image(src, image)
         });
-        let closing = msg
-            .steps
-            .last()
-            .and_then(|s| s.done_at.or(s.at))
-            .or_else(|| msg.created_at.as_deref().and_then(time::parse_rfc3339));
         cards = cards.child(with_time(ui, bubble_card(ui, body, user, system), closing));
     }
     let streaming = studio.streaming.get();
@@ -1088,8 +1161,7 @@ fn live_turn(ui: &Ui, studio: Studio) -> El {
             with_time(&u_beat, sealed_card(&u_beat, st_beat.clone(), beat), at)
         },
     );
-    let st_think = studio.clone();
-    let thought = thinking_row(ui, move || st_think.live_thinking.get(), true);
+    let doing = crate::activity::studio_line(ui, studio.clone());
     let live_id = studio.live_message_id;
     let reaction_ui = ui.clone();
     let reaction_studio = studio.clone();
@@ -1110,9 +1182,9 @@ fn live_turn(ui: &Ui, studio: Studio) -> El {
     let cards = w::column(ui)
         .gap(crate::tokens::space() * 2.0)
         .layout(|l| l.width = Length::Percent(1.0))
-        .child(thought)
         .child(sealed)
         .child(live)
+        .child(doing)
         .child(reactions);
 
     speaker_cluster(
@@ -1129,11 +1201,8 @@ fn live_turn(ui: &Ui, studio: Studio) -> El {
 }
 
 fn live_shows_bubble(studio: &Studio) -> bool {
-    // The live turn stays mounted for the whole stream, including tool steps
-    // before any tokens arrive. Hiding the bubble then left a "Remedy" header
-    // with an empty body while Coding showed "Working".
-    let _ = studio;
-    true
+    // Nothing said yet: the activity line below is her body until there is.
+    studio.partial.with(|text| studio.live_breaks.with(|b| !work::reply_after(text, b).trim().is_empty()))
 }
 
 /// "Worked · N steps · N errors" for a turn. Hidden for a plain chat.
@@ -1311,17 +1380,7 @@ fn live_body(ui: &Ui, studio: Studio) -> El {
     ui.el("bubble-body")
         .text(move || {
             studio.partial.with(|text| {
-                let reply = studio.live_breaks.with(|breaks| work::reply_after(text, breaks));
-                let reply = if reply.is_empty()
-                    && text.trim().is_empty()
-                    && studio.live_thinking.with(|thought| thought.trim().is_empty())
-                    && studio.live_steps.with(|steps| steps.is_empty())
-                {
-                    "…"
-                } else {
-                    reply
-                };
-                depth::inline_rich(reply, chip)
+                depth::inline_rich(studio.live_breaks.with(|breaks| work::reply_after(text, breaks)), chip)
             })
         })
         .selectable(true)
@@ -1843,7 +1902,10 @@ pub(crate) fn latest_overlay(
         }, go.clone())
         .variant("quiet")
         .style(tokens::overlay_surface(&colors))
-    }).el();
+    })
+    .enter(tokens::appear(ui))
+    .exit(remedy_ui::view::Transition::fade(ui.motion(remedy_ui::view::motion::Pace::Quick)))
+    .el();
     w::row(ui)
         .justify(Justify::Center)
         .layout(|l| {
@@ -1929,6 +1991,37 @@ mod tests {
         app.frames(36);
         assert_eq!(app.find_all(Role::ListItem).len(), 60);
         assert!(app.find(Role::ListItem, &expected_tail).is_some());
+    }
+
+    #[test]
+    fn notes_on_the_way_fold_once_the_chat_moves_on() {
+        let studio = Studio::preview();
+        let mut reply = ChatMessage::plain("r1", "assistant", "All done.");
+        reply.steps = (0..3)
+            .map(|n| {
+                let mut step = crate::work::WorkStep::done(&format!("c{n}"), "bash");
+                step.narration = Some(format!("Note number {n}"));
+                (step.at, step.done_at) = (Some(1000 + n * 60), Some(1060 + n * 60));
+                step
+            })
+            .collect();
+        studio.messages.set(vec![ChatMessage::plain("q1", "user", "Do it"), reply]);
+        let preview = studio.clone();
+        let mut app = remedy_ui::testing::TestApp::window(move |ui, _| {
+            ui.root().child(feed(ui, preview).height(600.0));
+        });
+        app.frames(3);
+        let says = |app: &remedy_ui::testing::TestApp, text: &str| {
+            app.reader_view().iter().any(|n| n.name.as_deref().is_some_and(|name| name.contains(text)))
+        };
+        let line = "Worked · 3m 00s · 3 steps";
+        assert!(says(&app, "Note number 1") && !says(&app, line), "open while it is the newest");
+        studio.messages.update(|m| m.push(ChatMessage::plain("q2", "user", "Thanks")));
+        app.frames(3);
+        assert!(!says(&app, "Note number 1") && says(&app, "All done."), "folded, the answer stays");
+        assert!(app.press(Role::Button, line));
+        app.frames(3);
+        assert!(says(&app, "Note number 1"), "a press opens them");
     }
 
     #[test]
@@ -2392,17 +2485,15 @@ mod tests {
     }
 
     #[test]
-    fn live_bubble_stays_up_while_a_tool_step_is_running() {
+    fn an_empty_live_bubble_gives_way_to_the_activity_line() {
         let studio = Studio::preview_chat_live();
+        assert!(live_shows_bubble(&studio), "what she is writing shows");
         studio.partial.set(String::new());
         studio.live_breaks.set(Vec::new());
         assert!(
             !studio.live_steps.get().is_empty(),
             "preview live turn has a running step"
         );
-        assert!(
-            live_shows_bubble(&studio),
-            "the chat bubble must stay visible during a tool turn"
-        );
+        assert!(!live_shows_bubble(&studio), "no empty bubble while a step runs");
     }
 }

@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -182,6 +185,10 @@ type Config struct {
 	SilentNudgeMinGap time.Duration
 	ModelRetries      int
 	RetryBackoff      time.Duration
+	// Reconnects is how many times in a row a turn under way waits and goes on
+	// when its provider is busy or the connection drops, also in the middle of
+	// a reply. 0 ends the turn at once.
+	Reconnects int
 	// ContextTrimAt and ContextCompactAt are the shares of the model's window
 	// (0–1) at which the transcript's old tool output is trimmed and at which
 	// its middle is replaced by a working-set summary. Zero means the default
@@ -391,7 +398,9 @@ type Engine struct {
 	// SteerBeforeFinish reports explicit steering that arrived in the last
 	// model round. The live turn can then consume it at the next boundary.
 	SteerBeforeFinish func(canContinue bool) bool
-	Now               func() time.Time
+	// Reconnecting is told before each wait for a provider that is away.
+	Reconnecting func(wait time.Duration, err error)
+	Now          func() time.Time
 }
 
 // Run drives a turn from a plain goal string (one user message).
@@ -506,6 +515,7 @@ func (e *Engine) RunTurn(ctx context.Context, seed Turn) Outcome {
 	repeated := 0
 	repeatNudges := 0
 	lengthContinues := 0
+	reconnects := 0
 	rearmCount := 0
 	silentRounds, silentNudges := 0, 0
 	lastSpoke := now()
@@ -564,6 +574,13 @@ func (e *Engine) RunTurn(ctx context.Context, seed Turn) Outcome {
 		trace(StateModel, iteration, "stream model")
 		events, err := e.streamWithRetry(ctx, turn, config)
 		out.Context.ModelCalls++
+		// The first request fails at once: the caller may have another provider.
+		if err != nil && iteration > 1 && reconnects < config.Reconnects && providerAway(err) && e.waitToReconnect(ctx, reconnects, err) {
+			reconnects++
+			out.Context.ModelErrors++
+			trace(StateUpdate, iteration, "reconnect: "+err.Error())
+			continue
+		}
 		if err != nil {
 			out.Context.ModelErrors++
 			if low := strings.ToLower(err.Error()); strings.Contains(low, "429") || strings.Contains(low, "rate limit") {
@@ -608,6 +625,9 @@ func (e *Engine) RunTurn(ctx context.Context, seed Turn) Outcome {
 			trace(StateFailed, iteration, err.Error())
 			return out
 		}
+		if completed || len(calls) > 0 {
+			reconnects = 0
+		}
 		roundText := text.String()
 		saidSomething := strings.TrimSpace(roundText) != ""
 		if saidSomething {
@@ -624,6 +644,17 @@ func (e *Engine) RunTurn(ctx context.Context, seed Turn) Outcome {
 
 		if len(calls) == 0 {
 			if !completed {
+				if reconnects < config.Reconnects && e.waitToReconnect(ctx, reconnects, ErrIncompleteModelStream) {
+					reconnects++
+					if saidSomething {
+						transcript = appendAssistant(transcript, "", roundText, nil)
+						transcript = append(transcript, contextNote(
+							"[Continue] The connection dropped while you were writing. What you wrote so far was shown. "+
+								"Go on exactly where it stopped, or with the tool call you were about to make. Repeat nothing."))
+					}
+					trace(StateUpdate, iteration, "reconnect mid-reply")
+					continue
+				}
 				out.Err = ErrIncompleteModelStream
 				if ctx.Err() != nil {
 					out.Err = ctx.Err()
@@ -1180,6 +1211,46 @@ func (e *Engine) streamWithRetry(ctx context.Context, turn Turn, config Config) 
 	return nil, err
 }
 
+// reconnectWaits last about four minutes: a router restart, or a provider's
+// busy spell. Tests shorten them.
+var reconnectWaits = []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second, time.Minute}
+
+func (e *Engine) waitToReconnect(ctx context.Context, attempt int, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	d := reconnectWaits[min(attempt, len(reconnectWaits)-1)]
+	if e.Reconnecting != nil {
+		e.Reconnecting(d, err)
+	}
+	return wait(ctx, d)
+}
+
+var httpStatusRE = regexp.MustCompile(`HTTP (\d{3})`)
+
+// providerAway reports a failure that passes by itself: a busy provider or a
+// lost connection. An empty account, a refused key and a local model that is
+// not running do not.
+func providerAway(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	msg := err.Error()
+	low := strings.ToLower(msg)
+	if m := httpStatusRE.FindStringSubmatch(msg); m != nil {
+		return (m[1] == "408" || m[1] == "429" || m[1][0] == '5') &&
+			!strings.Contains(low, "quota") && !strings.Contains(low, "credit") && !strings.Contains(low, "billing")
+	}
+	for _, local := range []string{"127.0.0.1", "localhost", "[::1]"} {
+		if strings.Contains(low, local) {
+			return false
+		}
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) ||
+		strings.Contains(low, "overloaded") || strings.Contains(low, "stream closed")
+}
+
 func wait(ctx context.Context, d time.Duration) bool {
 	if d <= 0 {
 		return true
@@ -1226,10 +1297,31 @@ func watchOnly(calls []ToolCall) bool {
 func noveltyKey(calls []ToolCall) string {
 	parts := make([]string, len(calls))
 	for i, c := range calls {
-		parts[i] = c.Name + "\x00" + canonicalInput(c.Input)
+		parts[i] = c.Name + "\x00" + canonicalInput(WithoutNote(c.Name, c.Input))
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, "\x01")
+}
+
+// WithoutNote is a bash call's input without its description: words for the
+// person watching, which must not change what the call is compared as.
+func WithoutNote(name string, raw []byte) []byte {
+	if name != "bash" {
+		return raw
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return raw
+	}
+	if _, has := fields["description"]; !has {
+		return raw
+	}
+	delete(fields, "description")
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // canonicalInput re-encodes a JSON tool input with sorted object keys; input

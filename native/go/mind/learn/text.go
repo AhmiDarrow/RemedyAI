@@ -95,6 +95,43 @@ func safeLearnDescription(message string) string {
 	return rcut(text, 400)
 }
 
+// generalWords say to work, or how, but not on what: "proceed with next phase",
+// "ship it once done", "make sure we are properly fixing any issues".
+var generalWords = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(`a about across add after again all along also am an and any are as at back be been before best
+		better both but by can check checking come could did do does doing done each else even every everything find
+		finish finished first fix fixed fixing for from get go going gain good great had handoff has have help here high
+		how i if in into is issue issues it its just keep later less let lets like little look looking make making me
+		more most much must my need needed needs new next no not now of off ok okay on once one only open operational
+		or other our out over part pass phase pick please possible proceed proper properly ready remaining repo report
+		rest review right run save see session ship should so some something start still stop stuff sure task tasks
+		test tests than thanks that the their them then there these they thing things this those through time to too
+		try under until up update us use very wait want was way we well were what when where which while who why will
+		with work working would yes yet you your yourself continue`) {
+		m[w] = true
+	}
+	return m
+}()
+
+var reTitleWord = regexp.MustCompile(`[\p{L}][\p{L}\p{N}_-]+`)
+
+// GeneralWord reports a word that says to work, or how, but not on what.
+func GeneralWord(w string) bool { return generalWords[w] }
+
+// NamesATask reports whether a request says what it is about. A skill learned
+// from one that does not would come back for any other "go on", with whatever
+// was done that day as its steps.
+func NamesATask(title string) bool {
+	seen := map[string]bool{}
+	for _, w := range reTitleWord.FindAllString(strings.ToLower(title), -1) {
+		if !generalWords[w] {
+			seen[w] = true
+		}
+	}
+	return len(seen) >= 2
+}
+
 var toolVerb = map[string]string{
 	"file_write": "write", "file_edit": "edit", "file_edit_batch": "edit", "apply_patch": "edit",
 	"bash_exec": "shell", "host_run": "host", "job_run": "verify", "repo_search": "search",

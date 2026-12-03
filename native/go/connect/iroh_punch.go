@@ -168,6 +168,7 @@ type punchResponder struct {
 // handle decrypts one offer and returns the sealed answer and its topic.
 // ok=false means stay silent (junk, replay, or not for us).
 func (r *punchResponder) handle(ctx context.Context, blob []byte, now time.Time) (topic string, answer []byte, ok bool) {
+	defer contained("a hole punch offer", nil)
 	var o PunchOffer
 	if OpenPunch(r.hostPub, blob, &o) != nil {
 		return "", nil, false

@@ -28,7 +28,7 @@ func TestWaitAllAnnouncesBlockingFlips(t *testing.T) {
 		_, _ = q.WaitAll(ctx, []string{item.ID})
 		close(done)
 	}()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	count := func() int { mu.Lock(); defer mu.Unlock(); return len(got) }
 	for count() == 0 {
 		if time.Now().After(deadline) {

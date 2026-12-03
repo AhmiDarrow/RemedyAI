@@ -93,17 +93,18 @@ pub fn bind_window(ui: &Ui) {
         let sheet = sheet(&theme);
         ui.set_theme(theme, sheet);
         ui.set_text_rendering(main.text_rendering());
+        ui.set_hover_fade(true);
         ui.set_reduced_motion(main.reduced_motion());
     }
 }
 
 /// Text edges: "system" follows Windows (ClearType's colour edges when it is on, the
-/// crispest on a normal screen); "smooth" is one shade per pixel. Letters always fit
-/// the pixel grid.
+/// crispest on a normal screen); "smooth" is one shade per pixel. Either way letters keep
+/// their own shapes and spacing, and light text on dark is not drawn thin.
 fn text_rendering(id: &str) -> remedy_ui::view::TextRendering {
     use remedy_ui::view::{TextAntialias, TextRendering};
     let edges = if id == "smooth" { TextAntialias::Grayscale } else { TextAntialias::System };
-    TextRendering::new(true, edges)
+    TextRendering::smooth(edges)
 }
 
 fn mark_painted(ui: &Ui) {
@@ -268,6 +269,7 @@ pub fn apply(s: Settings) {
     });
     paint(&ui, theme);
     ui.set_text_rendering(text);
+    ui.set_hover_fade(true);
     ui.set_reduced_motion(reduced);
     if let Some(app) = host() {
         app.set_reduce_motion(s.reduce_motion.get());

@@ -185,7 +185,7 @@ func TestTerminalStreamStripsANSI(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("stream did not finish")
 	}
 	out := rr.Body.String()

@@ -37,8 +37,9 @@ func (r *CognitionTurnRunner) updateSoulAfterTurn(req TurnRequest, out cognition
 	}
 	// The soul field is the owner's relationship with Remedy and is shown in
 	// every later prompt. Only the owner's own turns may write to it: a
-	// messenger contact or a peer saying "from now on" pledges nothing.
-	if !OriginIsOwner(req.Origin) {
+	// messenger contact or a peer saying "from now on" pledges nothing, and a
+	// helper's brief is not something the owner said.
+	if !ownerWrote(req) {
 		return
 	}
 	env := mindEnv(home)
@@ -59,7 +60,7 @@ func (r *CognitionTurnRunner) updateSoulAfterTurn(req TurnRequest, out cognition
 	started := time.Now()
 	f, err := soul.UpdateAfterTurn(env, turn)
 	changed := map[string]any{}
-	if err == nil && f != nil && !isHiveSessionID(req.SessionID) {
+	if err == nil && f != nil {
 		changed["episodes"] = len(f.Episodes)
 		// Occasional densification; the cooldown lives in soul/dream.json.
 		if len(f.Episodes) >= 3 || len(f.Pledges) > 0 || len(f.FutureDreams) > 0 {

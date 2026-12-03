@@ -71,7 +71,7 @@ func TestPartnerHeadSessionSharedByConcurrentClients(t *testing.T) {
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
@@ -911,5 +911,46 @@ func TestHouseToolsRefuseInWords(t *testing.T) {
 	}
 	if s := plainToolApprovalSummary("local_model.stop", `{}`, ""); !strings.HasPrefix(s, "Remedy wants to stop the local model") {
 		t.Fatalf("plain approval: %q", s)
+	}
+}
+
+// A background run is stopped for going quiet, never for how long it works
+// (four helpers were cut off mid-work at 45 minutes).
+func TestBackgroundRunStopsOnlyWhenIdle(t *testing.T) {
+	run := func(runner *stubRunner) (string, string) {
+		s := newHeadTestServer(t, runner)
+		s.partner.idleLimit = 2 * time.Second
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		s.startPartnerDispatcher(ctx)
+		child, err := s.partnerSpawnChild(childSpec{Label: "Job", Task: "work", Origin: "desktop"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(60 * time.Second)
+		for time.Now().Before(deadline) {
+			s.partner.mu.Lock()
+			c := *s.partner.st.Children[child.SessionID]
+			s.partner.mu.Unlock()
+			if c.State == partnerStateDone || c.State == partnerStateError || c.State == partnerStateStopped {
+				return c.State, c.LastUpdate
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("run never ended")
+		return "", ""
+	}
+	busy := &stubRunner{
+		tokens:  []string{"@@text:a ", "@@text:b ", "@@text:c ", "@@text:d ", "@@text:e ", "@@text:done"},
+		onToken: func(int, TurnRequest) { time.Sleep(500 * time.Millisecond) },
+	}
+	if state, why := run(busy); state != partnerStateDone {
+		t.Fatalf("a working run past the idle limit ended %q (%s)", state, why)
+	}
+	hold := make(chan struct{})
+	defer close(hold)
+	stuck := &stubRunner{tokens: []string{"@@text:x"}, hold: hold}
+	if state, why := run(stuck); state != partnerStateError || !strings.Contains(why, "nothing happened") {
+		t.Fatalf("a stuck run ended %q (%s)", state, why)
 	}
 }

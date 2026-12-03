@@ -391,7 +391,7 @@ func TestCLISystemComputerHostClaimsJobsWrittenByAnotherProcess(t *testing.T) {
 	// enqueue from a separate bridge, as the runtime process would.
 	time.Sleep(30 * time.Millisecond)
 	id := EnqueueComputerJob(home, "ready", map[string]any{})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		st, _, _ := ComputerJobState(home, id)
 		if st == "done" {

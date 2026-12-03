@@ -633,7 +633,6 @@ func (s *Server) runHFDownload(ctx context.Context, rawURL, dest string, expecte
 	if st, err := os.Stat(partial); err == nil {
 		existing = int(st.Size())
 	}
-	client := &http.Client{}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		fail(err)
@@ -645,7 +644,7 @@ func (s *Server) runHFDownload(ctx context.Context, rawURL, dest string, expecte
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", existing))
 		mode = os.O_CREATE | os.O_WRONLY | os.O_APPEND
 	}
-	resp, err := client.Do(req)
+	resp, err := startDownload(req, downloadStall)
 	if err != nil {
 		fail(err)
 		return

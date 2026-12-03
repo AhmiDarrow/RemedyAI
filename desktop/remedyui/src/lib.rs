@@ -5,6 +5,7 @@
 //! to remedy-runtime over HTTP+SSE on 127.0.0.1:7400.
 
 mod browser;
+mod activity;
 mod chat;
 mod clean;
 mod chat_history;
@@ -1123,6 +1124,17 @@ pub fn home_rails_dual(ui: &Ui) -> El {
     shell_with(ui, Studio::preview(), rails::WorkspaceChrome::fixed(layout))
 }
 
+/// The sessions rail along the top and an icon rail along the bottom.
+pub fn home_rails_flat(ui: &Ui) -> El {
+    let layout = layout::WorkspaceLayout {
+        left_at: layout::Edge::Top,
+        right_at: layout::Edge::Bottom,
+        right_rail: layout::RailMode::Icons,
+        ..layout::WorkspaceLayout::default()
+    };
+    shell_with(ui, Studio::preview_chat(), rails::WorkspaceChrome::fixed(layout))
+}
+
 /// Sessions rail filled past its viewport, for scroll tests.
 pub fn home_sessions_long(ui: &Ui) -> El {
     let studio = Studio::preview_chat();
@@ -1209,37 +1221,25 @@ fn shell_around(
         move || toggle.toggle_settings(),
         move || rails::dismiss_settings(&dismiss),
     );
-    let shell = w::column(ui)
-        .layout(|l| {
-            l.width = Length::Percent(1.0);
-            l.height = Length::Percent(1.0);
-            l.grow = 1.0;
-            l.shrink = 1.0;
-            l.basis = Length::Px(0.0);
-            l.min_height = Length::Px(0.0);
-        })
-        .child(
-            w::row(ui)
-                .layout(|l| {
-                    l.width = Length::Percent(1.0);
-                    l.grow = 1.0;
-                    l.basis = Length::Px(0.0);
-                    l.min_height = Length::Px(0.0);
-                })
-                .child(rails::side(
-                    ui,
-                    chrome.clone(),
-                    layout::Side::Left,
-                    content.clone(),
-                ))
-                .child(center(ui))
-                .child(rails::side(
-                    ui,
-                    chrome.clone(),
-                    layout::Side::Right,
-                    content.clone(),
-                )),
-        )
+    let shell = w::column(ui).layout(|l| {
+        l.width = Length::Percent(1.0);
+        l.height = Length::Percent(1.0);
+        l.grow = 1.0;
+        l.shrink = 1.0;
+        l.basis = Length::Px(0.0);
+        l.min_height = Length::Px(0.0);
+    });
+    let middle = w::row(ui).layout(|l| {
+        l.width = Length::Percent(1.0);
+        l.grow = 1.0;
+        l.basis = Length::Px(0.0);
+        l.min_height = Length::Px(0.0);
+    });
+    use layout::Edge;
+    let middle = rails::edge(ui, middle, &chrome, Edge::Left, &content).child(center(ui));
+    let middle = rails::edge(ui, middle, &chrome, Edge::Right, &content);
+    let shell = rails::edge(ui, shell, &chrome, Edge::Top, &content).child(middle);
+    let shell = rails::edge(ui, shell, &chrome, Edge::Bottom, &content)
         .child(if crate::chrome::dock_in_host() {
             ui.el("status-hosted").layout(|l| {
                 l.width = Length::Percent(1.0);

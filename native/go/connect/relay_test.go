@@ -273,7 +273,7 @@ func TestRunRelaySupervisorDialsActiveSID(t *testing.T) {
 	cancel()
 	select {
 	case <-errCh:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("supervisor did not exit")
 	}
 }

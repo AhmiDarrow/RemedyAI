@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/mind/vigil"
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 )
 
 // Remedy's face is drawn by the desktop from one 64-bit seed in
@@ -55,7 +56,7 @@ func (s *Server) faceSalt() (string, error) {
 		return "", err
 	}
 	salt := hex.EncodeToString(b[:])
-	return salt, os.WriteFile(path, []byte(salt), 0o600)
+	return salt, secret.WriteFileAtomic(path, []byte(salt), 0o600)
 }
 
 func (s *Server) faceGen() uint64 {
@@ -75,14 +76,14 @@ func (s *Server) drawFace(gen uint64) error {
 	seed := faceSeedFor(cfgString(cfg, "user_name", ""), cfgString(cfg, "name", ""), salt, gen)
 	cur := s.facePath("face.seed")
 	if old, err := os.ReadFile(cur); err == nil {
-		if err := os.WriteFile(s.facePath("face.seed.prev"), old, 0o600); err != nil {
+		if err := secret.WriteFileAtomic(s.facePath("face.seed.prev"), old, 0o600); err != nil {
 			return fmt.Errorf("could not keep the old face: %w", err)
 		}
 	}
-	if err := os.WriteFile(s.facePath("face.gen"), []byte(strconv.FormatUint(gen, 10)), 0o600); err != nil {
+	if err := secret.WriteFileAtomic(s.facePath("face.gen"), []byte(strconv.FormatUint(gen, 10)), 0o600); err != nil {
 		return fmt.Errorf("could not save the face count: %w", err)
 	}
-	if err := os.WriteFile(cur, []byte(strconv.FormatUint(seed, 10)), 0o600); err != nil {
+	if err := secret.WriteFileAtomic(cur, []byte(strconv.FormatUint(seed, 10)), 0o600); err != nil {
 		return fmt.Errorf("could not save the new face: %w", err)
 	}
 	s.publishFaceChanged()
@@ -125,9 +126,9 @@ func toolFaceRestore(s *Server, _ partnerToolInput) (any, error) {
 	}
 	// Swap, so a second restore returns to the newer face.
 	if now, err := os.ReadFile(cur); err == nil {
-		_ = os.WriteFile(prev, now, 0o600)
+		_ = secret.WriteFileAtomic(prev, now, 0o600)
 	}
-	if err := os.WriteFile(cur, old, 0o600); err != nil {
+	if err := secret.WriteFileAtomic(cur, old, 0o600); err != nil {
 		return nil, fmt.Errorf("could not bring back the old face: %w", err)
 	}
 	s.publishFaceChanged()

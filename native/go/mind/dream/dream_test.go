@@ -85,8 +85,19 @@ func TestCooldownSurvivesRestart(t *testing.T) {
 	if due, _ := ShouldDream(again); due {
 		t.Fatal("the cooldown must be read from disk after a restart")
 	}
+	clk.t = clk.t.Add(8 * time.Hour)
+	if due, _ := ShouldDream(again); due {
+		t.Fatal("nothing happened since: there is nothing to dream of")
+	}
+	if res, err := Cycle(again, false); err != nil || res.Reason != "nothing_new" {
+		t.Fatalf("an idle night: %+v %v", res, err)
+	}
+	clk.t = clk.t.Add(time.Minute)
+	if _, err := soul.UpdateAfterTurn(again, soul.Turn{UserText: tomato, AssistantText: "ok"}); err != nil {
+		t.Fatal(err)
+	}
 	clk.t = clk.t.Add(121 * time.Second)
 	if due, _ := ShouldDream(again); !due {
-		t.Fatal("the cooldown must end")
+		t.Fatal("something new and the cooldown over: she dreams")
 	}
 }

@@ -34,6 +34,7 @@ const (
 	maxSelfLessons       = 24
 	maxVoiceMarkers      = 12
 	maxOpenThreads       = 10
+	threadLifeDays       = 14.0
 	maxFutureDreams      = 8
 	maxPledges           = 12
 	pledgeRecentProtect  = 3
@@ -143,10 +144,12 @@ type Relational struct {
 	HelpMode        string   `json:"help_mode"`
 	OpenThreads     []string `json:"open_threads"`
 	Tensions        []string `json:"tensions"`
-	TurnsTogether   int      `json:"turns_together"`
-	LastUserTS      float64  `json:"last_user_ts"`
-	LastValence     float64  `json:"last_valence"`
-	Extra           sf.Extra `json:"-"`
+	// ThreadSeen is when each open thread (lower case) was last mentioned.
+	ThreadSeen    map[string]float64 `json:"thread_seen,omitempty"`
+	TurnsTogether int                `json:"turns_together"`
+	LastUserTS    float64            `json:"last_user_ts"`
+	LastValence   float64            `json:"last_valence"`
+	Extra         sf.Extra           `json:"-"`
 }
 
 type plainRelational Relational
@@ -497,6 +500,7 @@ func (f *Field) ScrubWorkResidue() int {
 		return out
 	}
 	f.Relational.OpenThreads = filter(f.Relational.OpenThreads, LooksLikeWorkResidue)
+	f.Relational.Tensions = filter(f.Relational.Tensions, LooksLikeWorkResidue)
 	before := f.Pledges
 	f.Pledges = filter(f.Pledges, LooksLikeWorkResidue)
 	for _, p := range before {
@@ -505,9 +509,35 @@ func (f *Field) ScrubWorkResidue() int {
 		}
 	}
 	f.SelfHabits = filter(f.SelfHabits, LooksLikeWorkResidue)
-	f.FutureDreams = filter(f.FutureDreams, DreamIsResidue)
+	f.FutureDreams = filter(f.FutureDreams, func(d string) bool {
+		goal, _, toward := strings.Cut(d, ":")
+		return DreamIsResidue(d) || (toward && laterRE.MatchString(goal) && !saysWhat(strings.TrimPrefix(goal, "Toward ")))
+	})
 	return removed
 }
+
+// dropOldThreads lets go of threads nobody mentioned for two weeks: "tomorrow"
+// has passed. One without a date starts its two weeks now.
+func (r *Relational) dropOldThreads(now float64) {
+	seen := map[string]float64{}
+	kept := []string{}
+	for _, t := range r.OpenThreads {
+		k := strings.ToLower(t)
+		ts := r.ThreadSeen[k]
+		if ts == 0 {
+			ts = now
+		}
+		if _, dup := seen[k]; dup || ThreadIsOld(ts, now) || !saysWhat(t) {
+			continue
+		}
+		seen[k] = ts
+		kept = append(kept, t)
+	}
+	r.OpenThreads, r.ThreadSeen = kept, seen
+}
+
+// ThreadIsOld reports a mention too long ago to still be open.
+func ThreadIsOld(ts, now float64) bool { return now-ts > threadLifeDays*86400 }
 
 // DreamIsResidue: "Toward <goal>: <move>" — the goal half must be clean too.
 func DreamIsResidue(d string) bool {
@@ -519,6 +549,7 @@ func (f *Field) Touch(now time.Time, knobs map[string]any) {
 	f.UpdatedTS = sf.Unix(now)
 	f.Relational.clamp(knobs)
 	f.ScrubWorkResidue()
+	f.Relational.dropOldThreads(f.UpdatedTS)
 	f.Episodes = RetainEpisodes(f.Episodes, f.UpdatedTS, 0, knobs)
 	if f.Episodes == nil {
 		f.Episodes = []Episode{}

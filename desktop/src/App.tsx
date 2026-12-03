@@ -465,14 +465,14 @@ export default function App() {
   const [serverError, setServerError] = useState('')
   const [agentDefs, setAgentDefs] = useState<{ name: string; description: string }[]>([])
   const { notify } = useNotifications()
-  // Owner reaction on a reply: a quiet signal, never a new turn.
+  // Owner reaction on a reply. When Remedy is idle she answers it, within the chat's mode.
   const handleReact = useCallback(
     (messageId: string, emoji: string) => {
-      void reactToMessage(messageId, emoji).then((ok) => {
+      void reactToMessage(messageId, emoji, workMode).then((ok) => {
         if (!ok) notify('Could not save reaction', { body: 'Please try again.', silent: true })
       })
     },
-    [reactToMessage, notify],
+    [reactToMessage, notify, workMode],
   )
   // Toast when a background (detached) turn finishes.
   useEffect(() => {

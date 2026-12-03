@@ -14,7 +14,7 @@ Remedy is **local-first**. Understand what is stored where and what leaves your 
 | `~/.remedy/vision/` | Legacy model files, if present from an older install |
 | `~/.remedy/skills/` | User / learned skill packs |
 | `~/.remedy/skill_stats.json` | Skill success / lifecycle stats |
-| `~/.remedy/backups/` | Optional memory backups |
+| `~/.remedy/backups/` | A copy of `memory.db` for each of the last 7 days (`chat_backup_days` in `config.toml`, 0 turns it off), and the backups you make yourself. If `memory.db` is ever too damaged to open, Remedy keeps it aside and puts the newest good copy back. A chat or memory you delete stays in these copies until they are replaced |
 
 On Windows, `~` is your user profile (`C:\Users\<you>`).  
 The standard profile stores chats and memory in SQLite under your Windows account. Programs running as that user can read files that the account can access.

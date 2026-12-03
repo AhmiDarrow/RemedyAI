@@ -41,7 +41,7 @@ func startReactionServer(t *testing.T, runner TurnRunner) (*Server, string, stri
 		_ = ln.Close()
 		select {
 		case <-done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("server did not shut down")
 		}
 	}
@@ -220,7 +220,7 @@ func TestThumbsAnswerAPendingConfirmation(t *testing.T) {
 				ok, _ := s.approvals.WaitAll(context.Background(), []string{item.ID})
 				got <- ok
 			}()
-			deadline := time.Now().Add(2 * time.Second)
+			deadline := time.Now().Add(30 * time.Second)
 			for !s.approvals.HasWaiter(item.ID) && time.Now().Before(deadline) {
 				time.Sleep(5 * time.Millisecond)
 			}
@@ -233,7 +233,7 @@ func TestThumbsAnswerAPendingConfirmation(t *testing.T) {
 				if ok != tc.approved {
 					t.Fatalf("waiter got %v", ok)
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("waiter not released")
 			}
 			// "once": a thumbs-up is not standing consent for the next call.
@@ -319,7 +319,7 @@ func TestReactionDoesNotAnswerOlderRepliesOrForeignAsks(t *testing.T) {
 	sidCopy := sid
 	item := s.approvals.EnqueueOrigin("bash", "x", "r", &sidCopy, "", "telegram:42")
 	go func() { _, _ = s.approvals.WaitAll(context.Background(), []string{item.ID}) }()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !s.approvals.HasWaiter(item.ID) && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}

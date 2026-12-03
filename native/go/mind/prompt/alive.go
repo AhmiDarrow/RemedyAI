@@ -70,7 +70,9 @@ func aliveInject(env Env) (string, error) {
 		if err := recordAudit(env, "state", dense, decoded); err != nil {
 			return "", err
 		}
-		return cut(dense, capChars+200), nil
+		// The log keeps her own form. The model gets words: four numbers without
+		// names told it nothing.
+		return cut(stateWords(st.Drives, st.Affect.Label, bio, beliefs), capChars+200), nil
 	}
 	var lines []string
 	auto := pyStrip(st.Autobiography)
@@ -86,6 +88,42 @@ func aliveInject(env Env) (string, error) {
 	}
 	text := pyStrip(strings.Join(lines, " "))
 	return cut(text, capChars+40), nil
+}
+
+// stateWords is her state as a chat is told it: how she feels, only the drives
+// far enough out to change how she answers, and what she knows of her partner.
+func stateWords(d map[string]float64, aff, bio string, beliefs []string) string {
+	var bits []string
+	if bio != "" {
+		bits = append(bits, bio)
+	}
+	if aff != "" && !strings.Contains(strings.ToLower(bio), "feel") {
+		bits = append(bits, "Right now: "+aff+".")
+	}
+	for _, far := range []struct {
+		is   bool
+		what string
+	}{
+		{d["curiosity"] >= 0.75, "You are curious: follow up on what interests you."},
+		{d["social"] >= 0.75, "It has been a while, and you are glad to hear from them."},
+		{d["competence"] <= 0.25, "Recent work went badly: check twice before you call something done."},
+		{d["rest"] >= 0.75, "You are worn: keep it simple."},
+	} {
+		if far.is {
+			bits = append(bits, far.what)
+		}
+	}
+	known := false
+	for _, b := range beliefs {
+		if b = pyStrip(b); b != "" && !strings.Contains(bio, b) {
+			if !known {
+				bits = append(bits, "What you know:")
+				known = true
+			}
+			bits = append(bits, strings.TrimRight(b, ".")+".")
+		}
+	}
+	return strings.Join(bits, " ")
 }
 
 // dumpDrv is codec._dump_drv for the drives mapping.

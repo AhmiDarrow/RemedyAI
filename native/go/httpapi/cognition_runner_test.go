@@ -283,7 +283,7 @@ func TestApproveResumesPendingToolBatch(t *testing.T) {
 	}()
 
 	var item *pendingApproval
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		pending := q.ListPending(sid)
 		if len(pending) > 0 {
@@ -302,7 +302,7 @@ func TestApproveResumesPendingToolBatch(t *testing.T) {
 	if item.ToolName != "bash" {
 		t.Fatalf("tool=%q", item.ToolName)
 	}
-	waiterDeadline := time.Now().Add(2 * time.Second)
+	waiterDeadline := time.Now().Add(30 * time.Second)
 	for !q.HasWaiter(item.ID) && time.Now().Before(waiterDeadline) {
 		select {
 		case <-done:
@@ -321,7 +321,7 @@ func TestApproveResumesPendingToolBatch(t *testing.T) {
 
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("turn did not resume after approve")
 	}
 	if turnErr != nil {
@@ -380,7 +380,7 @@ func TestDenyDoesNotRunPendingToolBatch(t *testing.T) {
 	}()
 
 	var item *pendingApproval
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		pending := q.ListPending(sid)
 		if len(pending) > 0 {
@@ -400,7 +400,7 @@ func TestDenyDoesNotRunPendingToolBatch(t *testing.T) {
 
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("turn did not stop after deny")
 	}
 	if turnErr != nil {

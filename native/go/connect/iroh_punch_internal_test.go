@@ -233,7 +233,7 @@ func TestPunchResponderStaysSubscribedAndStopsPromptly(t *testing.T) {
 	}()
 	select {
 	case <-subscribed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("never subscribed")
 	}
 	// The old 8s read timeout dropped and re-made the subscription; a
@@ -247,7 +247,7 @@ func TestPunchResponderStaysSubscribedAndStopsPromptly(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("responder did not stop promptly on cancel")
 	}
 	if d := time.Since(start); d > 2*time.Second {

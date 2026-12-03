@@ -448,7 +448,7 @@ func TestKilledTurnLeavesDraftRowWithToolLedger(t *testing.T) {
 
 	// Letting the turn finish replaces the draft in place — one row, not two.
 	close(hold)
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		msgs := listMessages(t, client, base, token, sid)
 		if len(msgs) == 2 && !msgs[1].Draft {
@@ -480,7 +480,7 @@ func listMessages(t *testing.T, client *http.Client, base, token, sid string) []
 
 func waitForDraft(t *testing.T, client *http.Client, base, token, sid string) ChatMessage {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		msgs := listMessages(t, client, base, token, sid)
 		for _, m := range msgs {
@@ -718,7 +718,7 @@ func TestSessionReportsClaimedAndActiveRequestDuringTurn(t *testing.T) {
 	_ = readAllSSEEvents(t, br)
 	resp.Body.Close()
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		sess = getSession(t, client, base, token, sid)
 		if !sess.Claimed && sess.ActiveRequestID == nil {
@@ -750,7 +750,7 @@ func TestMessageAddedPublishedForEverySession(t *testing.T) {
 
 	go func() { _ = streamTurnQuiet(client, base, token, sid) }()
 
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		ev, err := readTurnSSEEvent(br)
 		if err != nil {

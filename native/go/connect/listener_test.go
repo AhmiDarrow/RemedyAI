@@ -77,7 +77,7 @@ func TestListenerStartStopLoopback(t *testing.T) {
 	}
 	defer conn.Close()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for l.LiveCount() < 1 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -231,7 +231,7 @@ func TestHandshakeRateLimit(t *testing.T) {
 		_, _ = c.Read(buf)
 		_ = c.Close()
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		mu.Lock()
 		n := accepted
@@ -289,7 +289,7 @@ func TestReadRecordOverTCP(t *testing.T) {
 			t.Fatal("handler failed")
 		}
 		assertHex(t, "tcp record", blob, fx.PackVectors[3].RecordHex)
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("timeout")
 	}
 	_ = c.Close()

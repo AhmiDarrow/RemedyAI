@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -748,17 +749,10 @@ func (s *Server) applyRmbSettingsPatch(home string, patch map[string]any) (map[s
 }
 
 func (s *Server) bindChatToRmb(home string, state map[string]any) {
-	path := FindConfigPath(s.homeDir)
-	if path == "" {
-		path = DefaultConfigPath(s.homeDir)
-	}
-	cfg := LoadConfig(s.homeDir)
-	cfg["llm_provider"] = "rmb"
 	base := anyString(state["base_url"])
 	if base == "" {
 		base = fmt.Sprintf("http://%s:%d/v1", rmbDefaultHost, rmbDefaultPort)
 	}
-	cfg["llm_base_url"] = base
 	model := ""
 	if mp := resolveRmbModelPath(state, home); mp != "" {
 		model = strings.TrimSuffix(filepath.Base(mp), filepath.Ext(mp))
@@ -766,13 +760,18 @@ func (s *Server) bindChatToRmb(home string, state map[string]any) {
 	if model == "" {
 		model = anyString(state["model_id"])
 	}
-	if model != "" {
-		cfg["llm_model"] = model
+	if err := editConfig(s.homeDir, func(cfg ConfigMap) {
+		cfg["llm_provider"] = "rmb"
+		cfg["llm_base_url"] = base
+		if model != "" {
+			cfg["llm_model"] = model
+		}
+		cfg["harness_mode"] = "auto"
+		cfg["harness_min_context_pct"] = 0.55
+		cfg["harness_max_context_pct"] = 0.78
+	}); err != nil {
+		log.Printf("local model not set as the chat model: %v", err)
 	}
-	cfg["harness_mode"] = "auto"
-	cfg["harness_min_context_pct"] = 0.55
-	cfg["harness_max_context_pct"] = 0.78
-	_ = WriteConfig(path, cfg)
 }
 
 func (s *Server) handleRmbSettings(w http.ResponseWriter, r *http.Request) {

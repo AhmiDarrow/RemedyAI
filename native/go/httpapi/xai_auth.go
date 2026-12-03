@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -598,19 +599,13 @@ func (s *Server) handleXaiAuthAPIKey(w http.ResponseWriter, r *http.Request) {
 	prev := strings.ToLower(strings.TrimSpace(cfgString(cfg, "llm_provider", "")))
 	if prev == "xai" || prev == "" {
 		provider, model, baseURL := normalizeLLMSettings("xai", cfgString(cfg, "llm_model", ""), cfgString(cfg, "llm_base_url", "https://api.x.ai/v1"))
-		path := FindConfigPath(s.homeDir)
-		if path == "" {
-			path = DefaultConfigPath(s.homeDir)
-		}
-		if path != "" {
-			if cfg == nil {
-				cfg = ConfigMap{}
-			}
+		if err := editConfig(s.homeDir, func(cfg ConfigMap) {
 			cfg["llm_provider"] = provider
 			cfg["llm_model"] = model
 			cfg["llm_base_url"] = baseURL
 			cfg["llm_api_key"] = ""
-			_ = WriteConfig(path, scrubConfigSecrets(cfg))
+		}); err != nil {
+			log.Printf("xAI not set as the chat provider: %v", err)
 		}
 		_ = secret.SetProviderSecret(home, "xai", key)
 	}
@@ -624,10 +619,8 @@ func (s *Server) handleXaiAuthLogout(w http.ResponseWriter, _ *http.Request) {
 	clearXaiCredentials(home)
 	cfg := LoadConfig(s.homeDir)
 	if strings.EqualFold(cfgString(cfg, "llm_provider", ""), "xai") {
-		path := FindConfigPath(s.homeDir)
-		if path != "" {
-			cfg["llm_api_key"] = ""
-			_ = WriteConfig(path, scrubConfigSecrets(cfg))
+		if err := editConfig(s.homeDir, func(cfg ConfigMap) { cfg["llm_api_key"] = "" }); err != nil {
+			log.Printf("xAI sign-out: %v", err)
 		}
 		_ = secret.SetProviderSecret(home, "xai", "")
 	}

@@ -76,10 +76,12 @@ export async function setMessageReaction(
   sessionId: string,
   messageId: string,
   emoji: string,
+  /** What the chat is set to: a 👍 that says yes to an offer works within it. */
+  mode: 'chat' | 'plan' | 'build' = 'chat',
 ): Promise<ReactionResponse> {
   return apiFetch<ReactionResponse>(
     `/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/reaction`,
-    { method: 'PUT', body: JSON.stringify({ emoji }) },
+    { method: 'PUT', body: JSON.stringify({ emoji, mode }) },
   )
 }
 

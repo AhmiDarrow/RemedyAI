@@ -70,7 +70,7 @@ var settableKeys = map[string]struct{}{
 	"connect_iroh_relay_url": {}, "connect_iroh_punch": {}, "advanced": {},
 	"connect_rdv_brokers": {}, "connect_stun_servers": {},
 	"workspace_list_max": {}, "workspace_search_results": {}, "terminal_max": {},
-	"event_log_days": {},
+	"event_log_days": {}, "chat_backup_days": {},
 }
 
 var knownMessengers = map[string]struct{}{
@@ -201,7 +201,6 @@ func (s *Server) applySettingsUpdate(updates map[string]any) (map[string]any, er
 		return nil, settingsValueError{msg: "this build cannot encrypt saved memory or chats"}
 	}
 
-	InvalidateConfigCache()
 	home := ResolveHomeDir(s.homeDir)
 	path := FindConfigPath(s.homeDir)
 	if path == "" {
@@ -213,9 +212,9 @@ func (s *Server) applySettingsUpdate(updates map[string]any) (map[string]any, er
 			return nil, err
 		}
 	}
-	cfg := LoadConfig(s.homeDir)
-	if cfg == nil {
-		cfg = ConfigMap{}
+	cfg, err := readConfig(s.homeDir)
+	if err != nil {
+		return nil, err
 	}
 	prevProvider := strings.ToLower(strings.TrimSpace(cfgString(cfg, "llm_provider", "")))
 	patch := cloneConfig(ConfigMap(clean))

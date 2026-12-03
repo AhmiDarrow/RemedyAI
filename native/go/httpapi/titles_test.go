@@ -1,6 +1,9 @@
 package httpapi
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestLooksLikePathTitle(t *testing.T) {
 	paths := []string{
@@ -80,17 +83,27 @@ func TestTitleFromPrompt(t *testing.T) {
 	}
 }
 
-func TestShouldRefreshLivingTitle(t *testing.T) {
-	if !shouldRefreshLivingTitle("New Session", "update catalog, we have guitarremedy now") {
-		t.Fatal("expected refresh from placeholder")
+func TestAChatIsNamedOnceByWhatItIsAbout(t *testing.T) {
+	const task = "update the guitar catalog with the new strings"
+	for _, c := range []struct {
+		name, cur, text string
+		asked           []string
+		want            string
+	}{
+		{"a new chat takes its first message", "New chat", "hey", nil, "hey"},
+		{"a greeting makes way for the task", "hey", task, []string{"hey"}, task},
+		{"the task stays when she is told to go on", task, "ship it once done", []string{task}, ""},
+		{"and when another one comes up", task, "now plan the dentist visit on friday", []string{task}, ""},
+		{"a name from an old version is repaired", "eta?", "ok", []string{task, "eta?"}, task},
+		{"the owner's own name stays", "Stuff", task, []string{"hey"}, ""},
+		{"a note about a reaction names nothing", "hey", "[The owner reacted with a heart to the guitar catalog]", []string{"hey"}, ""},
+	} {
+		got, ok := maybeAutoTitle(ChatSession{Title: c.cur}, c.text, nil, func() []string { return c.asked })
+		if ok != (c.want != "") || (ok && got != c.want) {
+			t.Errorf("%s: %q %v, want %q", c.name, got, ok, c.want)
+		}
 	}
-	if shouldRefreshLivingTitle("Oracle pack is ready", "ok") {
-		t.Fatal("ack must not retitle")
-	}
-	if shouldRefreshLivingTitle("Oracle pack is ready", "continue") {
-		t.Fatal("continue must not retitle")
-	}
-	if shouldRefreshLivingTitle("Oracle pack is ready", "Hi reme") {
-		t.Fatal("short greeting must not retitle")
+	if got := titleFromPrompt(strings.Repeat("é", 60), 52, nil); got != strings.Repeat("é", 51)+"…" {
+		t.Errorf("cut inside a letter: %q", got)
 	}
 }

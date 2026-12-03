@@ -44,7 +44,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f3da8f27636015191b2264ee1df681503170a632cafd832fdc1edfdd4e3a2fd3"
 dependencies = [
  "accesskit",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
 ]
 
 [[package]]
@@ -55,7 +55,7 @@ checksum = "a5280724673bbfa8b30a838c013500b719392989be3b97c5a9964062c252c232"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "objc2 0.5.3",
  "objc2-foundation 0.2.2",
  "objc2-ui-kit",
@@ -69,7 +69,7 @@ checksum = "123828ceeec755b05255e3976cb0852993202de98a0626c97dd8d34246991f84"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "objc2 0.5.3",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
@@ -101,7 +101,7 @@ checksum = "498668b90da9995302a0055aaecad4756932333da2ddef6baee1c00844c430fc"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "static_assertions",
  "windows",
  "windows-core",
@@ -714,6 +714,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 dependencies = [
  "bytemuck",
+ "libm",
 ]
 
 [[package]]
@@ -1224,6 +1225,9 @@ name = "fearless_simd"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "629c9d6b6f30b5604089e0980f4d924a013aacb1654a6cdf5d3d852224f68651"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "fearless_simd_macros"
@@ -1349,7 +1353,7 @@ version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eb17c03da08e75b2a84346a7548f34c038fa24d9d5cb12b1ed18c1ea8dbe86d8"
 dependencies = [
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "linebender_resource_handle",
  "memmap2",
  "objc2 0.6.5",
@@ -1538,8 +1542,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9ae2e3b09ea1cc45c994a405e4d4154901d4caa867d3e1be3a02be641f62fefa"
 dependencies = [
  "bytemuck",
+ "core_maths",
  "foldhash 0.2.0",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "log",
  "peniko",
  "skrifa",
@@ -1611,8 +1616,10 @@ checksum = "865dcc4105d51c323d8fedbb2d75b5e9c8ecddf5613f74c82f851d0afbc97114"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
+ "core_maths",
  "read-fonts",
  "smallvec",
+ "spin",
  "yoke",
 ]
 
@@ -1638,9 +1645,9 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
-version = "0.17.2"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
  "foldhash 0.2.0",
 ]
@@ -2022,7 +2029,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
 ]
 
 [[package]]
@@ -2188,6 +2195,7 @@ checksum = "4b60dfc32f652b926df6192e55525b16d186c69d47876c3ead4da5cc9f8450e2"
 dependencies = [
  "arrayvec",
  "euclid",
+ "libm",
  "polycool",
  "smallvec",
 ]
@@ -2497,7 +2505,7 @@ dependencies = [
  "cfg_aliases 0.2.2",
  "codespan-reporting",
  "half",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "indexmap",
  "libm",
  "log",
@@ -2516,7 +2524,7 @@ version = "30.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "14474170feb673cfb18b3565111a9869797cc1d290fb9ec969c53f5e1e231c6d"
 dependencies = [
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "indexmap",
  "rustc-hash 1.1.0",
  "thiserror 2.0.21",
@@ -3163,8 +3171,9 @@ version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f00d9e3b12cd601fbd38535b7a8dbc1f761bcc842c4be4803f7ac2d89bb78e01"
 dependencies = [
+ "core_maths",
  "fontique",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "linebender_resource_handle",
  "parlance",
  "parley_engine",
@@ -3195,7 +3204,7 @@ checksum = "dd9c37658a7f75addef6fb3183cde6ed16fdf7757436dc64f073144f2b99879f"
 dependencies = [
  "fontique",
  "harfrust",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "icu_locale_core",
  "icu_normalizer",
  "icu_properties",
@@ -3383,6 +3392,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50596ddc09eb5ad5f75cacd40209568e66df71baf86e1499a0e99c4cff12a5a6"
 dependencies = [
  "arrayvec",
+ "libm",
 ]
 
 [[package]]
@@ -3568,6 +3578,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bdaa4fffe9ff3ca2c353fa9729792805b9b3e324695ff5a081f860612e81b330"
 dependencies = [
  "bytemuck",
+ "core_maths",
  "foldhash 0.2.0",
  "font-types",
  "once_cell",
@@ -3633,7 +3644,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "remedy-desktop"
-version = "2.3.1"
+version = "2.4.0"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -3654,8 +3665,8 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "remedy-ui-core",
  "remedy-ui-engine",
@@ -3672,8 +3683,8 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui-bridge-web"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "js-sys",
  "remedy-ui-core",
@@ -3684,8 +3695,8 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui-core"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "accesskit",
  "cpu-time",
@@ -3702,8 +3713,8 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui-engine"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "ash",
  "fluent-bundle",
@@ -3728,21 +3739,21 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui-fonts"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 
 [[package]]
 name = "remedy-ui-fonts-cjk"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "remedy-ui-fonts",
 ]
 
 [[package]]
 name = "remedy-ui-macros"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -3752,8 +3763,8 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui-media"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "image",
  "js-sys",
@@ -3768,8 +3779,8 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui-media-playback"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "js-sys",
  "libloading",
@@ -3783,6 +3794,7 @@ dependencies = [
  "remedy-ui-core",
  "remedy-ui-engine",
  "remedy-ui-media",
+ "remedy-ui-text",
  "remedy-ui-widgets",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -3792,8 +3804,8 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui-platform"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "accesskit_android",
  "accesskit_winit",
@@ -3847,10 +3859,12 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui-text"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
+ "core_maths",
  "fontique",
+ "hashbrown 0.17.1",
  "icu_normalizer",
  "icu_properties",
  "icu_segmenter",
@@ -3868,11 +3882,12 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui-widgets"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",
+ "libm",
  "minisign-verify 0.3.0",
  "png",
  "pulldown-cmark",
@@ -3896,8 +3911,8 @@ dependencies = [
 
 [[package]]
 name = "remedy-ui-widgets-term"
-version = "1.3.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+version = "1.5.1"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "base64 0.23.1",
  "remedy-ui-core",
@@ -3910,14 +3925,14 @@ dependencies = [
 [[package]]
 name = "remedy-vello-cpu"
 version = "0.4.1"
-source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=91a63ef825cf326bcdc768739f54efbb655ac869#91a63ef825cf326bcdc768739f54efbb655ac869"
+source = "git+https://github.com/AhmiDarrow/RemedyUI?rev=ca6be75e5934c706168bbc4f5a4e3c98dcb044c8#ca6be75e5934c706168bbc4f5a4e3c98dcb044c8"
 dependencies = [
  "bytemuck",
  "crossbeam-channel",
  "fearless_simd",
  "fearless_simd_macros",
  "glifo",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "ordered-channel",
  "thread_local",
  "vello_common",
@@ -4349,6 +4364,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7459fb60888ad9a5f367dd293fa2fb9df142cb451aa6bfd6cd66a7d6a9b739d"
 dependencies = [
  "bytemuck",
+ "core_maths",
  "once_cell",
  "read-fonts",
  "smallvec",
@@ -4457,6 +4473,12 @@ dependencies = [
  "windows-sys 0.61.2",
  "x11rb",
 ]
+
+[[package]]
+name = "spin"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0134f9043ed38b087ac4f7d4af44c79e2c9e5094421fe3164f435ce585953b10"
 
 [[package]]
 name = "spirv"
@@ -5047,6 +5069,7 @@ dependencies = [
  "fearless_simd",
  "fearless_simd_macros",
  "guillotiere",
+ "libm",
  "log",
  "peniko",
  "smallvec",
@@ -5061,7 +5084,7 @@ checksum = "6a1f838f79b2ef62a4acc61057eca19ffadf496c36317093e2d6961836d6c92f"
 dependencies = [
  "bytemuck",
  "glifo",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "log",
  "thiserror 2.0.21",
  "vello_common",
@@ -5406,7 +5429,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases 0.2.2",
  "document-features",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "js-sys",
  "log",
  "naga",
@@ -5437,7 +5460,7 @@ dependencies = [
  "bytemuck",
  "cfg_aliases 0.2.2",
  "document-features",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "indexmap",
  "log",
  "naga",
@@ -5513,7 +5536,7 @@ dependencies = [
  "glow",
  "glutin_wgl_sys",
  "gpu-allocator",
- "hashbrown 0.17.2",
+ "hashbrown 0.17.1",
  "js-sys",
  "khronos-egl",
  "libc",

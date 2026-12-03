@@ -35,7 +35,10 @@ pub const ACTIONS_WIDTH_DEFAULT: f32 = 380.0;
 pub const ACTIONS_WIDTH_MIN: f32 = 240.0;
 pub const ACTIONS_WIDTH_MAX: f32 = 720.0;
 pub const CHAT_PANE_MIN: f32 = 280.0;
-pub const HANDLE_W: f32 = 8.0;
+/// The divider, wide enough for the button that folds Coding/Actions away.
+pub const HANDLE_W: f32 = 14.0;
+/// Dragging the divider this far past the narrowest pane folds it.
+const FOLD_PAST: f32 = 90.0;
 /// Stack into tabs when the well is narrower than this, same as the current app.
 pub const STACK_BELOW: f32 = 720.0;
 /// Slack for the rails that sit outside the well, so the 720px threshold
@@ -176,6 +179,7 @@ pub fn palette_action(id: &str) -> bool {
         "pane-pop-actions" => ctl.open_pop(MobilePane::Actions),
         "pane-fullscreen" => ctl.enter_fullscreen(MobilePane::Chat),
         "pane-dock" => ctl.dock(),
+        "pane-fold" => set_folded(ctl.prefs, !ctl.prefs.get().folded),
         "pane-swap" => {
             let mut next = ctl.prefs.get();
             next.actions_side = match next.actions_side {
@@ -188,6 +192,12 @@ pub fn palette_action(id: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+fn set_folded(prefs: Signal<ChatSplit>, folded: bool) {
+    let next = ChatSplit { folded, ..prefs.get() };
+    prefs.set(next);
+    save(next);
 }
 
 fn studio_app() -> Option<App> {
@@ -391,6 +401,9 @@ pub struct ChatSplit {
     pub actions_side: ActionsSide,
     #[serde(default = "default_width")]
     pub actions_width: f32,
+    /// Coding/Actions is folded to a strip: the chat has the well to itself.
+    #[serde(default)]
+    pub folded: bool,
 }
 
 fn default_side() -> ActionsSide {
@@ -406,6 +419,7 @@ impl Default for ChatSplit {
         Self {
             actions_side: default_side(),
             actions_width: default_width(),
+            folded: false,
         }
     }
 }
@@ -658,11 +672,18 @@ fn panes_row(
     // One mounted row. Remounting the same pane elements through `show()`
     // left both panes with empty bounds after a swap. Row-reverse keeps them
     // alive and keeps their sizes; the handle stays between them.
+    let glides = chat.clone();
     let row = pane_pair(&ui, actions, handle, chat);
     let row_b = row.clone();
     let p = prefs;
+    let was = Cell::new(p.get_untracked().ok().map(|p| p.folded));
     row.bind(move || {
-        let reverse = p.get().actions_side == ActionsSide::Right;
+        let now = p.get();
+        if was.replace(Some(now.folded)) != Some(now.folded) {
+            // The chat moves over as Coding/Actions folds or opens, instead of jumping.
+            glides.flip(ui.motion(remedy_ui::view::motion::Pace::Standard));
+        }
+        let reverse = now.actions_side == ActionsSide::Right;
         let _ = row_b.clone().layout(|l| {
             l.width = Length::Percent(1.0);
             l.min_width = Length::Px(0.0);
@@ -709,12 +730,14 @@ fn pane_shell(
         let n = narrow.clone();
         let m = mobile;
         let f = float.clone();
+        let p = prefs.clone();
         move || {
             if !pane_stays_in_dock(f.get(), is_actions) {
                 return false;
             }
             if !n.get() {
-                return true;
+                // Folded only beside the chat: with the chat popped out it is the pane left.
+                return !(is_actions && f.get().is_none() && p.get().folded);
             }
             match m.get() {
                 MobilePane::Actions => is_actions,
@@ -727,6 +750,7 @@ fn pane_shell(
     let pr = prefs;
     let n = narrow.clone();
     let fl = float.clone();
+    let from = if is_actions { -14.0 } else { 0.0 };
     let shell = show(ui, visible, move || {
         let pane = if is_actions {
             actions_column(&u, st.clone(), pr.clone(), fl.clone(), n.get(), false)
@@ -745,6 +769,7 @@ fn pane_shell(
         })
         .clip()
     })
+    .enter(tokens::slide_in(ui, Vec2::new(from, 0.0)))
     .el();
     let shell_b = shell.clone();
     let n_layout = narrow;
@@ -785,11 +810,15 @@ fn actions_column(
     stacked: bool,
     overlay: bool,
 ) -> El {
-    let width = {
-        let p = prefs.clone();
-        move || p.get().actions_width
-    };
-    w::column(ui)
+    let pane = w::column(ui);
+    let sized = pane.clone();
+    // Follows the divider while it is dragged.
+    pane.bind(move || {
+            let width = prefs.get().actions_width;
+            if !stacked {
+                let _ = sized.clone().layout(move |l| l.width = Length::Px(width));
+            }
+        })
         .layout(move |l| {
             if stacked {
                 l.width = Length::Percent(1.0);
@@ -798,7 +827,6 @@ fn actions_column(
                 l.shrink = 1.0;
                 l.basis = Length::Px(0.0);
             } else {
-                l.width = Length::Px(width());
                 l.min_width = Length::Px(ACTIONS_WIDTH_MIN);
                 l.max_width = Length::Px(ACTIONS_WIDTH_MAX);
                 l.shrink = 0.0;
@@ -920,8 +948,8 @@ fn pane_head_row(
         .layout(|l| {
             l.grow = 1.0;
             l.shrink = 1.0;
-            // Truncate down to 120 px before the pane tools wrap to a second line.
-            l.basis = Length::Px(120.0);
+            // Truncate down to 96 px before the pane tools wrap to a second line.
+            l.basis = Length::Px(96.0);
             l.min_width = Length::Px(0.0);
         })
         .child(
@@ -985,11 +1013,12 @@ fn pane_head_row(
         );
     }
     let pane = if is_chat { MobilePane::Chat } else { MobilePane::Actions };
-    row = row.child(pane_float_tools(ui, float, pane, overlay));
+    // One group: in a narrow pane they go to the next line together, never one alone.
+    let mut tools = pane_float_tools(ui, float, pane, overlay);
     if !stacked && !overlay {
-        row = row.child(swap_btn(ui, prefs, false));
+        tools = tools.child(swap_btn(ui, prefs, false));
     }
-    row
+    row.child(tools)
 }
 
 fn swap_btn(ui: &Ui, prefs: Signal<ChatSplit>, in_tabs: bool) -> El {
@@ -1148,20 +1177,89 @@ fn resize_handle(
 ) -> El {
     let colors = ui.theme().colors.clone();
     let line = colors.line.unwrap_or(colors.muted).with_alpha(0.7);
-    let u_show = ui.clone();
-    let p_show = prefs;
-    let n = narrow;
-    let f = float;
-    show(
-        ui,
-        move || !n.get() && f.get().is_none(),
-        move || handle_el(&u_show, p_show.clone(), line),
-    )
-    .el()
-    .layout(|l| {
-        l.shrink = 0.0;
-        l.height = Length::Percent(1.0);
-    })
+    let fit = |el: El| {
+        el.layout(|l| {
+            l.shrink = 0.0;
+            l.height = Length::Percent(1.0);
+        })
+    };
+    let beside = move || !narrow.get() && float.get().is_none();
+    let u = ui.clone();
+    let open = show(ui, move || beside() && !prefs.get().folded, move || handle_el(&u, prefs, line));
+    let mut host = fit(w::row(ui)).child(fit(open.el()));
+    for side in [ActionsSide::Left, ActionsSide::Right] {
+        let u = ui.clone();
+        let here = move || beside() && prefs.get().folded && prefs.get().actions_side == side;
+        host = host.child(fit(show(ui, here, move || folded_strip(&u, prefs, side)).el()));
+    }
+    host
+}
+
+/// What is left of Coding/Actions when it is folded: a press brings it back.
+fn folded_strip(ui: &Ui, prefs: Signal<ChatSplit>, side: ActionsSide) -> El {
+    let colors = ui.theme().colors.clone();
+    let hot = Signal::new(false);
+    let (bg, over) = (colors.bg, colors.accent.with_alpha(0.14));
+    let glyph = if side == ActionsSide::Left { w::Icon::ChevronRight } else { w::Icon::ChevronLeft };
+    let name = messages().text(ui, "chat-split-unfold");
+    let strip = ui
+        .el("chat_split_folded")
+        .row()
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .layout(|l| {
+            l.width = Length::Px(HANDLE_W);
+            l.min_width = Length::Px(HANDLE_W);
+            l.height = Length::Percent(1.0);
+            l.shrink = 0.0;
+        })
+        .style(move || {
+            StylePatch::new()
+                .background(if hot.get() { over } else { bg })
+                .foreground(colors.muted)
+                .radius(tokens::corner(tokens::Corner::Small))
+        })
+        .on_hover(move |on| hot.set(on))
+        .child(w::icon(ui, glyph, 10.0))
+        .on_click(move || set_folded(prefs, false))
+        .semantics(Semantics::new(Role::Button).label(name.clone()).expanded(false).action(remedy_ui::a11y::Action::Click));
+    w::tooltip(&strip, name);
+    strip
+}
+
+/// The button in the middle of the divider that folds Coding/Actions away.
+fn fold_button(ui: &Ui, prefs: Signal<ChatSplit>, dragged: impl Fn() -> bool + 'static) -> El {
+    let colors = ui.theme().colors.clone();
+    let name = messages().text(ui, "chat-split-fold");
+    let icon = |glyph, side| {
+        show(ui, move || prefs.get().actions_side == side, {
+            let u = ui.clone();
+            move || w::icon(&u, glyph, 10.0)
+        })
+        .el()
+    };
+    let btn = ui
+        .el("chat_split_fold")
+        .row()
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .layout(|l| {
+            l.width = Length::Px(HANDLE_W);
+            l.height = Length::Px(44.0);
+            l.shrink = 0.0;
+        })
+        .style(StylePatch::new().foreground(colors.muted))
+        .child(icon(w::Icon::ChevronLeft, ActionsSide::Left))
+        .child(icon(w::Icon::ChevronRight, ActionsSide::Right))
+        .on_click(move || {
+            // The divider follows the pointer, so a drag that began here also ends here.
+            if !dragged() {
+                set_folded(prefs, true);
+            }
+        })
+        .semantics(Semantics::new(Role::Button).label(name.clone()).expanded(true).action(remedy_ui::a11y::Action::Click));
+    w::tooltip(&btn, name);
+    btn
 }
 
 fn handle_el(ui: &Ui, prefs: Signal<ChatSplit>, line: remedy_ui::core::Color) -> El {
@@ -1175,30 +1273,35 @@ fn handle_el(ui: &Ui, prefs: Signal<ChatSplit>, line: remedy_ui::core::Color) ->
     let prefs_key = prefs.clone();
     let hot = Signal::new(false);
     let grip = ui.theme().colors.accent;
+    let seen = end_drag.clone();
+    let fold = fold_button(ui, prefs, move || seen.get().is_some_and(|(_, _, started)| started));
+    let bar = || {
+        ui.el("chat_split_hairline")
+            .layout(|l| {
+                l.width = Length::Px(2.0);
+                l.grow = 1.0;
+                l.basis = Length::Px(0.0);
+            })
+            // Lights up under the pointer: the pane edge can be dragged.
+            .style(move || {
+                StylePatch::new()
+                    .background(if hot.get() { grip } else { line })
+                    .radius(crate::tokens::corner(crate::tokens::Corner::Small))
+            })
+    };
     let handle = ui
         .el("chat_split_handle")
-        .row()
-        .align(Align::Stretch)
-        .justify(Justify::Center)
+        .column()
+        .align(Align::Center)
         .layout(|l| {
             l.width = Length::Px(HANDLE_W);
             l.min_width = Length::Px(HANDLE_W);
             l.height = Length::Percent(1.0);
             l.shrink = 0.0;
         })
-        .child(
-            ui.el("chat_split_hairline")
-                .layout(|l| {
-                    l.width = Length::Px(2.0);
-                    l.height = Length::Percent(1.0);
-                })
-                // Lights up under the pointer: the pane edge can be dragged.
-                .style(move || {
-                    StylePatch::new()
-                        .background(if hot.get() { grip } else { line })
-                        .radius(crate::tokens::corner(crate::tokens::Corner::Small))
-                }),
-        )
+        .child(bar())
+        .child(fold)
+        .child(bar())
         .cursor(remedy_ui::input::Cursor::ColResize)
         .on_hover(move |on| hot.set(on))
         .focusable(true)
@@ -1236,6 +1339,14 @@ fn handle_el(ui: &Ui, prefs: Signal<ChatSplit>, line: remedy_ui::core::Color) ->
                     };
                     if started || dx.abs() >= crate::rails::RESIZE_DRAG_THRESHOLD {
                         move_drag.set(Some((x0, w0, true)));
+                        if w0 + dx < ACTIONS_WIDTH_MIN - FOLD_PAST {
+                            // It comes back at the width it had.
+                            let mut next = prefs_move.get();
+                            next.actions_width = w0;
+                            prefs_move.set(next);
+                            set_folded(prefs_move, true);
+                            return true;
+                        }
                         let well = (ui_ptr.window_size().width - RAIL_SLACK).max(0.0);
                         let mut next = prefs_move.get();
                         next.actions_width = clamp_actions_width(w0 + dx, w0, Some(well));

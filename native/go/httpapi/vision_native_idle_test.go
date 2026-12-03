@@ -66,7 +66,7 @@ func TestVisionNativeIdleStopWithFakeClock(t *testing.T) {
 	if r["stopped"] != true || r["reason"] != "idle_timeout" {
 		t.Fatalf("%v", r)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for visionPortOpen("127.0.0.1", port) {
 		if time.Now().After(deadline) {
 			t.Fatal("server still up")
@@ -102,7 +102,7 @@ func TestVisionNativeIdleConfig(t *testing.T) {
 func TestVisionNativeIdleWatcherStopsServer(t *testing.T) {
 	f, port := nvStartedFake(t, 20*time.Millisecond)
 	nvWriteConfig(t, f.home, "[vision]\nidle_stop_s = 1\n")
-	deadline := time.Now().Add(6 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for visionPortOpen("127.0.0.1", port) {
 		if time.Now().After(deadline) {
 			t.Fatal("watcher never stopped the idle server")

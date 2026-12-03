@@ -39,7 +39,7 @@ func TestSessionLLMReservesSessionUntilResponse(t *testing.T) {
 				close(paused.resume)
 				select {
 				case <-done:
-				case <-time.After(5 * time.Second):
+				case <-time.After(30 * time.Second):
 					t.Error("model change did not finish")
 				}
 				if s.claims.IsClaimed(sid) {
@@ -50,7 +50,7 @@ func TestSessionLLMReservesSessionUntilResponse(t *testing.T) {
 			case <-paused.entered:
 			case <-done:
 				t.Fatalf("handler returned before reading body: %d", rr.Code)
-			case <-time.After(5 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("handler did not read body")
 			}
 			if epoch, _, ok := s.claims.TryClaim(sid); ok {

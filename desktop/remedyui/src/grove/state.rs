@@ -1911,6 +1911,11 @@ impl Grove {
         });
     }
 
+    /// Her calls in this turn, said plainly, in order.
+    pub fn doing_now(&self) -> Vec<String> {
+        self.live_tools.with(|calls| calls.iter().map(|c| crate::work::doing(&c.name, &c.args)).collect())
+    }
+
     fn on_frame(&self, kind: &str, data: &str) {
         match kind {
             "token" | "text" => {

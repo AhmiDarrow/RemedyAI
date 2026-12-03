@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -162,30 +163,24 @@ func (s *Server) visionProgressSnapshot() map[string]any {
 }
 
 func patchVisionConfigEnabled(homeDir string, enabled bool, modelID, runtimeID string) {
-	path := FindConfigPath(homeDir)
-	if path == "" {
-		path = DefaultConfigPath(homeDir)
-		if path == "" {
-			return
+	if err := editConfig(homeDir, func(cfg ConfigMap) {
+		visionTbl, _ := asStringMap(cfg["vision"])
+		if visionTbl == nil {
+			visionTbl = map[string]any{}
 		}
+		visionTbl["enabled"] = enabled
+		if mid := strings.TrimSpace(modelID); mid != "" {
+			visionTbl["model_id"] = mid
+		} else {
+			visionTbl["model_id"] = visionDefaultModelID
+		}
+		if rid := strings.TrimSpace(runtimeID); rid != "" {
+			visionTbl["runtime_id"] = rid
+		}
+		cfg["vision"] = visionTbl
+	}); err != nil {
+		log.Printf("vision setting not saved: %v", err)
 	}
-	cfg := LoadConfig(homeDir)
-	visionTbl, _ := asStringMap(cfg["vision"])
-	if visionTbl == nil {
-		visionTbl = map[string]any{}
-	}
-	visionTbl["enabled"] = enabled
-	if mid := strings.TrimSpace(modelID); mid != "" {
-		visionTbl["model_id"] = mid
-	} else {
-		visionTbl["model_id"] = visionDefaultModelID
-	}
-	if rid := strings.TrimSpace(runtimeID); rid != "" {
-		visionTbl["runtime_id"] = rid
-	}
-	cfg["vision"] = visionTbl
-	_ = WriteConfig(path, cfg)
-	InvalidateConfigCache()
 }
 
 func (s *Server) visionStatusPayload(full bool) map[string]any {

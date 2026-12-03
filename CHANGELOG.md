@@ -4,6 +4,65 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-03
+
+### Added
+
+- Desktop: one live line under Remedy's reply, in Studio and Grove, says what she is doing in plain words and for how long. Pressing it lists the latest steps and her thinking. It replaces the "Thinking" row and the "…" placeholder while she works.
+- Remedy answers a reaction made while she is idle: a 👍 to something she asked or offered is a yes and she starts, a 👎 or 💔 gets a short reply, and any other 👍 or ❤️ gets a reaction back without a model call. It waits two seconds, so a misclick can be taken back. Approvals still ask.
+- Desktop: Coding/Actions folds to a thin strip in every mode, Clean included: press the arrow on the divider, drag the divider in, or use the palette.
+- Desktop: either rail can be dragged to the left, right, top or bottom of the window, or moved from the menu on its grip.
+- Remedy can archive chats and bring them back when you ask (`sessions.archive`), and a chat's right-click menu has Archive. An archived chat stays whole and can still be searched.
+- `bash` takes a `description`: the model's few words for the person watching. It is never part of an approval card, a standing approval or the repeated-call check.
+- Desktop: when a chat starts waiting on an approval and the window is not in front, a system notification says so, and the taskbar button shows how many wait. Both go when answered. The notification names the chat, not the request.
+- Desktop: a chat whose turn waits on an approval shows "Needs you" instead of "Live" in its header, and in the session list from any chat.
+
+### Changed
+
+- Desktop: text keeps the font's own letter shapes and spacing, and light text on dark is no longer drawn thin. Buttons, bubbles, rails and menus have soft shadows and a trace of light from above instead of hard black offsets, and fields look sunken.
+- Desktop: panels, Coding/Actions, approval cards, the activity steps and the "latest" button move or fade into place, and hovers fade. Nothing moves with reduced motion on.
+- Background helpers, routines and goals are stopped after 45 minutes without activity, not after 45 minutes of work.
+- `jobs` can wait up to 270 s in one call (was 120 s); a message from the owner still ends the wait.
+- System prompt: before a step that needs approval, Remedy says in her reply what she is asking for and why, in every `work_updates` mode.
+- Connect: while the router holds no port mapping, the mobile-data helper probes the router again before each retry, and the runtime logs the attempts and failures.
+- Desktop: after a longer task, what Remedy said on the way folds into one line ("Worked · 12m 04s · 26 steps") once you send your next message; a press opens it. The newest reply stays open.
+- A checked copy of the chat and memory database is kept for each of the last 7 days (`chat_backup_days`). If the database is too damaged to open, Remedy keeps it aside, puts the newest good copy back and says so, instead of not starting. Deleted chats stay in the copies until those are replaced.
+- What a model is told about Remedy's state is in words. It got four unnamed numbers for her drives and a rapport figure that changed every turn; now it gets how she feels, a drive only when it should change how she answers, and "good rapport, good trust".
+- A memory Remedy worked out herself is put into a chat only when the message is about it. What you told her, and what is pinned, always is.
+- What lies untouched for a week in a chat's scratch folder is removed daily, unless it holds a git repository.
+- Skills are learned only from a request that names a task, never from "proceed" or from text the runtime wrote. Skills already learned that way are retired at the next skill check; their files stay.
+
+### Fixed
+
+- Desktop: the history strip asks again when its request fails. One lost request left it without the older turns until the next message.
+- Desktop: quitting or updating asks the runtime to finish instead of killing it, so a running chat is saved as stopped and files are closed. It is ended only if it has not left after five seconds.
+- A provider's error is said in a sentence with what to do about it (key, credit, limits, the local model not running) instead of the raw answer, without account links.
+- A provider that refuses the first request hands over to the owner's usual model again. Naming the model had counted as having replied, so it never did.
+- Switching to Full releases ordinary commands already waiting on a card. A command that asked while the mode button passed through Ask used to keep waiting. Payment, credential, outside and delegate cards still wait.
+- Desktop: settings changes are sent one after the other, so quick presses of the approval-mode button end on the mode shown.
+- Replies cut off when the runtime ended are closed with a note at the next start instead of staying drafts, which search and other chats skip.
+- Remedy's picture of you is built only from what you wrote. Briefs for her helpers had ended up in it as your words, and plain requests ("make the fixes") as beliefs about you. Both are cleaned out, and open threads nobody mentioned for two weeks are let go.
+- Connect: saving a setting no longer restarts the mobile-data link unless it is one of the link's own. Changing the model or the approval mode used to cut off a phone on mobile data, even when the phone made the change.
+- Settings: two changes made at the same moment both stay. Choosing a model wrote back the settings as they were before the provider answered, which undid an approval mode changed meanwhile.
+- A `config.toml` with a mistake in it, or one that cannot be read for a moment, is no longer replaced by the next saved setting. The last good settings stay in use and the save says why it did not happen.
+- A chat is named after the first message that says what it is about, and keeps that name. Every longer message used to rename it, also when you had named it yourself, so a day's work ended up as "ship it once done".
+- Replies keep every line. Lines that mentioned `tool_calls` were hidden, and in the web app the rest of a paragraph after "tool calls" was, to keep leaked tool markup out of sight. Only the tags themselves are cut now, and never in code.
+- A damaged state file (goals, routines, notifications, skill packs) is copied aside before a new one takes its place, and one that another program holds for a moment is read again instead of being treated as empty.
+- Connectors: the token goes only to the connector's own server, never along a redirect to another one, and an unencrypted address must really be this computer (`http://127.0.0.1.example.com` passed).
+- Connect: a packet that trips a bug ends that connection, not the runtime. The same goes for a round of her background learning.
+- A crash while answering ends that one reply, with a note, instead of the whole runtime and every chat in it.
+- A task under way goes on by itself when the provider is busy or the connection drops, also in the middle of a reply. Remedy says that she is waiting and tries again for about four minutes. Before, the turn ended after four seconds, or at once mid-reply, and waited for "continue".
+- Desktop: dragging the line between Coding/Actions and the chat resizes them as you drag. The width was saved but only showed after a restart.
+- Desktop: a window whose runtime went away always gets one back. After quitting and opening Remedy again at once, or after three failed restarts, it stayed offline until it was opened anew.
+- Remedy dreams only when something new happened. Left idle she went over the same few moments every few minutes, which wore her out, emptied her curiosity and pushed the bond to its limit.
+- Remedy no longer keeps a reminder that does not say of what ("save a handoff, we will pick it up later").
+- Saving the same memory again refreshes it instead of adding a copy.
+- Connect: the phone's mobile-data path closed an hour after the PC started on routers that map ports by PCP. The port mapper forgot after ten minutes which protocol the router speaks and tried to renew by UPnP.
+- A `jobs` wait of the full length came back as "tool timed out" instead of "still running".
+- A time or size limit above a tool's maximum is lowered to the maximum instead of refusing the call.
+- Windows: replacing a state file that other threads keep reading retries every 0.2 to 2 ms for up to ten seconds, instead of backing off to 50 ms and giving up after two, so a busy or slow disk no longer makes a save fail with "Access is denied".
+- A turn stopped while an approval was unanswered is saved with the name of the tool that was waiting and that it never ran, so the next turn does not guess.
+
 ## [2.3.1] - 2026-12-02
 
 ### Fixed

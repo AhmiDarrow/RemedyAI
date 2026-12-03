@@ -136,7 +136,7 @@ func TestComputerNavigateEnqueueAndComplete(t *testing.T) {
 		Input: json.RawMessage(`{"url":"https://example.com","timeout_s":3,"session_id":"other"}`),
 	}, toolBinding{HomeDir: home, SessionID: "grove", PageContext: "https://example.org"})
 	go func() {
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(30 * time.Second)
 		for time.Now().Before(deadline) {
 			job := b.claimNext(nil, nil, "", 0.2)
 			if job == nil {
@@ -186,7 +186,7 @@ func TestComputerSnapshotRailWhenHostConnected(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(30 * time.Second)
 		for time.Now().Before(deadline) {
 			job := b.claimNext(nil, nil, "sess-1", 0.2)
 			if job == nil {

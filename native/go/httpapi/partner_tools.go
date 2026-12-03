@@ -78,6 +78,8 @@ type partnerToolInput struct {
 	Mode             string           `json:"mode"`
 	Schedule         *partnerSchedule `json:"schedule"`
 	Target           string           `json:"target"`
+	Targets          []string         `json:"targets"`
+	Restore          bool             `json:"restore"`
 	Deliver          string           `json:"deliver"`
 	Why              string           `json:"why"`
 	NextAction       string           `json:"next_action"`

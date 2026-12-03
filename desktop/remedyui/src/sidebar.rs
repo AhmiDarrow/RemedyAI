@@ -15,7 +15,7 @@ use remedy_ui::a11y::{Action, Role, Semantics};
 use remedy_ui::core::Insets;
 use remedy_ui::host::{DragData, DropEffect};
 use remedy_ui::input::{Key, PointerPhase};
-use remedy_ui::layout::{Align, Justify, Length};
+use remedy_ui::layout::{Align, Axis, Justify, Length};
 use remedy_ui::reactive::Signal;
 use remedy_ui::style::StylePatch;
 use remedy_ui::view::{Drag, IntoProp};
@@ -26,7 +26,15 @@ use remedy_ui::{El, Ui, show};
 pub fn sidebar(ui: &Ui, studio: Studio) -> El {
     let unit = ui.theme().spacing.unit;
     let colors = ui.theme().colors.clone();
-    w::column(ui)
+    // Along the top or bottom the rail is wide and low: the chats stand beside the controls.
+    let wide = Signal::new(false);
+    let root = w::column(ui);
+    let turns = root.clone();
+    root.on_resize(move |size| wide.set_if_changed(size.width >= WIDE_FROM))
+        .bind(move || {
+            let axis = if wide.get() { Axis::Row } else { Axis::Column };
+            let _ = turns.clone().layout(move |l| l.axis = axis);
+        })
         .style(StylePatch::new().background(colors.panel))
         .layout(|l| {
             l.width = Length::Percent(1.0);
@@ -44,17 +52,23 @@ pub fn sidebar(ui: &Ui, studio: Studio) -> El {
             start: unit * 2.0,
         })
         .gap(unit * 2.0)
-        .child(chrome(ui, studio.clone()))
+        .child(chrome(ui, studio.clone(), wide))
         .child(tree(ui, studio))
 }
 
-fn chrome(ui: &Ui, studio: Studio) -> El {
+/// A sessions rail this wide is along the top or bottom, or as good as.
+const WIDE_FROM: f32 = 720.0;
+
+fn chrome(ui: &Ui, studio: Studio, wide: Signal<bool>) -> El {
     let unit = ui.theme().spacing.unit;
-    w::column(ui)
+    let column = w::column(ui);
+    let fits = column.clone();
+    column
         .gap(unit * 2.0)
-        .layout(|l| {
-            l.width = Length::Percent(1.0);
-            l.shrink = 0.0;
+        .layout(|l| l.shrink = 0.0)
+        .bind(move || {
+            let width = if wide.get() { Length::Px(320.0) } else { Length::Percent(1.0) };
+            let _ = fits.clone().layout(move |l| l.width = width);
         })
         .child(new_session_button(ui, studio.clone()))
         .child({
@@ -1308,6 +1322,8 @@ fn session_sub(ui: &Ui, studio: &Studio, id: &str, count: u32, age: Option<Strin
     };
     let st = studio.clone();
     let sid = id.to_string();
+    let st_badge = studio.clone();
+    let sid_badge = id.to_string();
     let u = ui.clone();
     w::row(ui)
         .align(Align::Center)
@@ -1330,11 +1346,18 @@ fn session_sub(ui: &Ui, studio: &Studio, id: &str, count: u32, age: Option<Strin
             show(
                 ui,
                 move || {
-                    should_show_busy_badge(st.depth.running_count())
-                        && st.depth.session_running(&sid)
+                    st.depth.session_waiting(&sid)
+                        || (should_show_busy_badge(st.depth.running_count()) && st.depth.session_running(&sid))
                 },
                 move || {
-                    w::text(&u, messages().text(&u, "busy-badge"))
+                    let st = st_badge.clone();
+                    let sid = sid_badge.clone();
+                    let u2 = u.clone();
+                    w::text(&u, move || {
+                        // A chat waiting on an approval says so from anywhere in the list.
+                        let key = if st.depth.session_waiting(&sid) { "badge-needs-you" } else { "busy-badge" };
+                        messages().text(&u2, key)
+                    })
                         .variant("small")
                         .nowrap()
                 },
@@ -1531,6 +1554,12 @@ fn session_menu(ui: &Ui, studio: &Studio, id: &str, project: Option<String>) -> 
             st_tag.depth.tag_draft.set(String::new());
             st_tag.depth.tag_id.set(Some(id_tag.clone()));
         },
+    ));
+    let archived = studio.sessions.with(|all| all.iter().any(|s| s.id == id && s.archived));
+    let (st_arch, id_arch) = (studio.clone(), id.to_string());
+    items.push(w::MenuItem::new(
+        messages().text(ui, if archived { "unarchive" } else { "archive" }),
+        move || st_arch.toggle_archive(&id_arch),
     ));
     items.push(w::MenuItem::separator());
     let st_del = studio.clone();

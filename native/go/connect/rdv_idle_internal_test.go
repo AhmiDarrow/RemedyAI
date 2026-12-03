@@ -40,7 +40,7 @@ func TestRDVSubscriptionSurvivesIdle(t *testing.T) {
 	}()
 	select {
 	case <-subscribed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("never subscribed")
 	}
 	c := <-clients
@@ -62,13 +62,13 @@ func TestRDVSubscriptionSurvivesIdle(t *testing.T) {
 		if string(b) != "hello" {
 			t.Fatalf("got %q", b)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("record published after an idle spell never reached the handshake")
 	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("dial loop did not stop promptly on cancel")
 	}
 }

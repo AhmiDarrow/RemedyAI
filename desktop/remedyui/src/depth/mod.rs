@@ -109,6 +109,11 @@ pub const RECENT_MESSAGES: usize = 40;
 pub const EARLIER_STEP: usize = 80;
 
 impl StreamJob {
+    /// A turn under way since `started_secs`, for the design shots.
+    pub(crate) fn preview(session_id: String, started_secs: i64) -> Self {
+        Self { started_secs, ..Self::running(session_id) }
+    }
+
     fn running(session_id: String) -> Self {
         Self {
             session_id,
@@ -397,6 +402,11 @@ impl Depth {
 
     pub fn running_count(&self) -> usize {
         self.jobs.with(|jobs| jobs.iter().filter(|j| j.status == "running").count())
+    }
+
+    /// A turn in `sid` is blocked on an approval card the owner has not answered.
+    pub fn session_waiting(&self, sid: &str) -> bool {
+        self.approvals.with(|a| a.iter().any(|x| x.blocking && x.session_id == sid))
     }
 
     pub fn session_running(&self, sid: &str) -> bool {

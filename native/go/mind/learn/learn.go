@@ -89,8 +89,8 @@ func learnFromSteps(home string, t Turn, steps []nstep, now time.Time) (Outcome,
 	if d := pregate(steps, title); d.action == "reject" || d.action == "skip" {
 		return Outcome{Reason: d.reason}, nil
 	}
-	if title == "" {
-		title = "multi-tool-task"
+	if !NamesATask(sanitizeTitleLine(t.Message)) {
+		return Outcome{Reason: "the request does not name a task"}, nil
 	}
 	session := strings.TrimSpace(t.SessionID)
 	name, merged, reason, err := learnFromToolSteps(skillsDir, now, title, steps, session, safeLearnDescription(t.Message))

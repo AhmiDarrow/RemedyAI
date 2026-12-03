@@ -11,6 +11,11 @@ User-facing replies stay in ordinary language. Only inner state
 affect, dream outputs, reflection notes) and the parent↔child-worker
 protocol use this channel.
 
+A chat's prompt carries her state in plain words (how she feels, and a drive
+only when it is far enough out to matter). The dense form below stays in the
+log and between her and her workers: to a model without the key it is four
+numbers with no names.
+
 Every message is decodable. The audit log always stores the dense form
 beside a plain-language expansion. The owner can browse the lexicon, its
 lineage, and the log on `GET /api/partner/status` (`inner_language`).

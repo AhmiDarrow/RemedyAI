@@ -8,7 +8,7 @@ mod chat;
 mod child;
 mod decision;
 mod head;
-mod logic;
+pub(crate) mod logic;
 mod marks;
 mod stage;
 mod state;

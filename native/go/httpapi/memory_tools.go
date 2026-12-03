@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/AhmiDarrow/RemedyAI/native/go/mind/learn"
 	"github.com/AhmiDarrow/RemedyAI/native/go/mind/vigil"
 	"github.com/AhmiDarrow/RemedyAI/native/go/tools"
 )
@@ -546,6 +547,46 @@ func projectKey(p string) string {
 	return strings.TrimRight(strings.ToLower(strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")), "/")
 }
 
+// aboutNobody are words of nearly every remembered line about the owner.
+var aboutNobody = map[string]bool{"owner": true, "user": true, "likes": true, "prefers": true, "prefer": true,
+	"preference": true, "remedy": true, "wants": true, "uses": true}
+
+// sharesTopic reports whether a message and a remembered line are about the
+// same thing: one telling word in common. A line with no such word (another
+// script) counts as shared, since nothing can be said about it.
+func sharesTopic(message, line string) bool {
+	topic := func(text string) []string {
+		var out []string
+		for w := range tok3Set(text) {
+			if !learn.GeneralWord(w) && !aboutNobody[w] {
+				out = append(out, w)
+			}
+		}
+		return out
+	}
+	said, kept := topic(message), topic(line)
+	if len(kept) == 0 {
+		return true
+	}
+	for _, a := range said {
+		for _, b := range kept {
+			if a == b || (len(a) >= 4 && len(b) >= 4 && (strings.HasPrefix(a, b) || strings.HasPrefix(b, a))) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// guessOffTopic reports a fact Remedy worked out herself, not pinned, that has
+// nothing to do with this message.
+func guessOffTopic(f map[string]any, message string) bool {
+	if f["pinned"] == true || !factInferred(f) || strings.TrimSpace(asString(f["project_path"])) != "" {
+		return false
+	}
+	return categoryBoost(asString(f["category"]), turnKind(message)) == 0 && !sharesTopic(message, asString(f["fact"]))
+}
+
 // rankInjectableFacts is rank_injectable_facts.
 func rankInjectableFacts(facts []any, query string, minConfidence float64, limit int, projectPath string, now time.Time) []map[string]any {
 	qTokens := tok3Set(query)
@@ -892,6 +933,18 @@ func (s *sessionStore) insertMemoryNote(title, content, sessionID string, import
 		sid = sessionID
 	}
 	now := pyISO(time.Now())
+	// The same note again refreshes the one there: a second copy only crowds out
+	// something else when she looks things up.
+	res, err := s.db.Exec(`UPDATE memory_entries
+		SET updated_at = ?, metadata = CASE WHEN ? >= importance THEN ? ELSE metadata END, importance = MAX(importance, ?)
+		WHERE entry_type = 'note' AND lower(title) = lower(?) AND lower(trim(content)) = lower(trim(?))`,
+		now, importance, string(metaRaw), importance, title, content)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n > 0 {
+		return nil
+	}
 	_, err = s.db.Exec(`INSERT INTO memory_entries
 		(id, entry_type, title, content, tags, metadata, created_at, updated_at, session_id, importance)
 		VALUES (?, 'note', ?, ?, '[]', ?, ?, ?, ?, ?)`,

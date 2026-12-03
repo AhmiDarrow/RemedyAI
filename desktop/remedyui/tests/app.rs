@@ -550,6 +550,22 @@ fn live_turn_seals_mid_turn_speech_with_reactions() {
 }
 
 #[test]
+fn the_live_line_says_what_she_is_doing_and_opens_to_the_steps() {
+    no_spawn();
+    let mut app = preview_window(remedy_desktop::home_chat_live);
+    app.frames(3);
+    let thought = "Looking through the loader and the manifest.";
+    let names = accessible_names(&app);
+    assert!(names.iter().any(|n| n == "2m 14s" || n.replace(['\u{2068}', '\u{2069}'], "") == "2m 14s"), "how long: {names:?}");
+    assert!(!names.iter().any(|n| n.contains(thought)), "closed, it is one line: {names:?}");
+    assert!(app.press(Role::Button, "Running the addon check"), "the line is a button: {names:?}");
+    app.frames(2);
+    let names = accessible_names(&app);
+    assert!(names.iter().any(|n| n.contains("•  Running the addon check")), "the steps: {names:?}");
+    assert!(names.iter().any(|n| n.contains(thought)), "and the thinking: {names:?}");
+}
+
+#[test]
 fn chat_workspace_is_two_panes_with_a_swap() {
     no_spawn();
     let mut app = preview_window(remedy_desktop::home_chat);
@@ -931,6 +947,7 @@ fn previews_match_their_golden_images() {
     assert_goldens("rails-left", rails, remedy_desktop::home_rails_left);
     assert_goldens("rails-right", rails, remedy_desktop::home_rails_right);
     assert_goldens("rails-dual", rails, remedy_desktop::home_rails_dual);
+    assert_goldens("rails-flat", rails, remedy_desktop::home_rails_flat);
 }
 
 /// Clean view has its own test (its switch is per thread, so it cannot leak
@@ -2245,6 +2262,75 @@ fn dual_rails_and_settings_focus_keep_chat_bounds_at_1080p() {
     assert_eq!(composer.bounds().unwrap(), bounds);
     assert_fits_window(&app, 1920.0, "dual rails and settings");
     assert_eq!(app.ui().unwrap().window_size().height, 1080.0);
+}
+
+fn pointer_drag(app: &mut TestApp, from: remedy_ui::core::Point, to: remedy_ui::core::Point) {
+    use remedy_ui::input::{Buttons, PointerEvent, PointerPhase};
+    let window = first_window(app);
+    let send = |app: &mut TestApp, phase, at, down: bool| {
+        let e = PointerEvent::new(phase, at);
+        app.host().send(HostEvent::Pointer(window, if down { e.with_buttons(Buttons::PRIMARY) } else { e }));
+        app.frames(2);
+    };
+    send(app, PointerPhase::Move, from, false);
+    send(app, PointerPhase::Down, from, true);
+    for i in 1..=4 {
+        let t = i as f32 / 4.0;
+        let at = remedy_ui::core::Point::new(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+        send(app, PointerPhase::Move, at, true);
+    }
+    send(app, PointerPhase::Up, to, false);
+}
+
+/// Coding/Actions folds to a strip and comes back, by its button and by dragging the divider in.
+#[test]
+fn coding_and_actions_folds_away_for_a_chat_only_view() {
+    no_spawn();
+    let mut app = preview_window_size(remedy_desktop::home_chat, 1400.0, 800.0);
+    app.frames(3);
+    let chat = |app: &TestApp| app.find(Role::Region, "Chat").and_then(|e| e.bounds()).expect("chat pane").size().width;
+    let before = chat(&app);
+    assert!(app.press(Role::Button, "Hide Coding / Actions"));
+    app.frames(3);
+    assert!(app.find(Role::Region, "Coding / Actions").is_none(), "the pane is gone");
+    assert!(chat(&app) > before + 200.0, "the chat takes its room");
+    assert!(app.press(Role::Button, "Show Coding / Actions"));
+    // The chat glides back; until it has arrived it lies over the divider.
+    app.frames(60);
+    assert!((chat(&app) - before).abs() < 1.5, "back as it was");
+
+    let fold = mid_of(&app.find(Role::Button, "Hide Coding / Actions").expect("fold button"));
+    pointer_drag(&mut app, fold, remedy_ui::core::Point::new(fold.x + 60.0, fold.y));
+    assert!(app.find(Role::Region, "Coding / Actions").is_some(), "a drag from the button only resizes");
+    assert!(chat(&app) < before - 40.0, "and it does resize");
+    let fold = mid_of(&app.find(Role::Button, "Hide Coding / Actions").expect("fold button"));
+    pointer_drag(&mut app, fold, remedy_ui::core::Point::new(fold.x - 420.0, fold.y));
+    assert!(app.find(Role::Button, "Show Coding / Actions").is_some(), "dragged all the way in, it folds");
+}
+
+/// A rail dragged by any part of itself docks at the edge it is dropped on; its icons still work.
+#[test]
+fn a_rail_drags_to_the_top_and_the_grip_menu_moves_it_back() {
+    no_spawn();
+    let mut app = preview_window_size(remedy_desktop::home_rails_dual, 1400.0, 900.0);
+    app.frames(3);
+    let rail = app.find(Role::Toolbar, "Left workspace rail").expect("left rail");
+    let icon = mid_of(&rail);
+    pointer_drag(&mut app, icon, remedy_ui::core::Point::new(700.0, 12.0));
+    app.frames(3);
+    let top = app.find(Role::Toolbar, "Top workspace rail").and_then(|e| e.bounds()).expect("now on top");
+    assert!(top.size().width > 1300.0 && top.size().height < 60.0, "it runs along the edge: {top:?}");
+    assert!(app.find(Role::Toolbar, "Left workspace rail").is_none());
+    assert!(app.find(Role::Toolbar, "Right workspace rail").is_some(), "the other stays");
+    let other = app.find(Role::Toolbar, "Right workspace rail").and_then(|e| e.bounds()).expect("right rail");
+    assert!(other.max.x <= 1401.0 && other.min.y >= top.max.y - 1.0, "the other rail ends below it: {other:?}");
+
+    assert!(app.press(Role::Button, "Move this rail"));
+    app.frames(2);
+    assert!(app.press(Role::MenuItem, "Right"), "the same move without dragging");
+    app.frames(3);
+    assert!(app.find(Role::Toolbar, "Right workspace rail").is_some());
+    assert!(app.find(Role::Toolbar, "Top workspace rail").is_some(), "the one that was there takes the edge left free");
 }
 
 fn pointer_click(app: &mut TestApp, at: remedy_ui::core::Point) {

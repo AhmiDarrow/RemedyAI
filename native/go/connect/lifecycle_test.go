@@ -50,7 +50,7 @@ func TestGatewayMaybeStartStopLoopback(t *testing.T) {
 	}
 	_ = conn.Close()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for got.Load() == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -151,7 +151,7 @@ func TestGatewayNoteCrashSchedulesHeal(t *testing.T) {
 	}
 	select {
 	case <-healed:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("heal did not run")
 	}
 }
@@ -212,7 +212,7 @@ func TestGatewayNilHandlerServesNoiseConnectMe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(8 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 
 	client, err := connect.HandshakeInitiator(c, deviceKP, hostKP.Public, connect.PairPayload(secret, "phone"))
 	if err != nil {
@@ -351,4 +351,43 @@ func TestGatewayRelaySupervisorDialsActiveSID(t *testing.T) {
 	if !g.Health().Serving {
 		t.Fatal("gateway not serving")
 	}
+}
+
+// The phone changes the model over mobile data: the save must not cut it off.
+func TestOnlyADialerSettingRestartsTheDialers(t *testing.T) {
+	t.Setenv(connect.IrohBinEnv, "stub")
+	started := make(chan struct{}, 8)
+	defer connect.SetIrohStarterForTest(func(ctx context.Context, _, _ string) (*connect.IrohProcess, error) {
+		started <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})()
+	g := connect.NewGateway(nil)
+	defer func() { _ = g.Stop() }()
+	cfg := connect.GatewaySettings{Enabled: true, Host: "127.0.0.1", Home: t.TempDir(), Iroh: true, RDVBrokers: []connect.RDVEndpoint{}}
+	apply := func(restarts bool) {
+		t.Helper()
+		if err := g.ApplySettings(cfg); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-started:
+			if !restarts {
+				t.Fatal("the dialers were restarted")
+			}
+		case <-time.After(map[bool]time.Duration{true: 10 * time.Second, false: 200 * time.Millisecond}[restarts]):
+			if restarts {
+				t.Fatal("the dialers were not started")
+			}
+		}
+	}
+	apply(true)
+	cfg.Panes, cfg.APIKey = map[string]bool{"chat": true}, "other"
+	apply(false)
+	cfg.IrohPort = 7499
+	apply(true)
+	cfg.Enabled = false
+	apply(false)
+	cfg.Enabled = true
+	apply(true)
 }

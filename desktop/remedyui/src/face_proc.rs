@@ -352,7 +352,7 @@ fn body_sd(t: &Traits, x: f32, y: f32) -> f32 {
         Shape::Wide => sd_round_box(x, y, 0.5, 0.51, 0.43, 0.37, r),
         Shape::Circle => (dx * dx + dy * dy).sqrt() - 0.43,
         Shape::Hexagon => ady.max(dx * 0.866 + ady * 0.5) - 0.385,
-        Shape::Octagon => (dx.max(ady) - 0.40).max((dx + ady) * 0.7071 - 0.44),
+        Shape::Octagon => (dx.max(ady) - 0.40).max((dx + ady) * std::f32::consts::FRAC_1_SQRT_2 - 0.44),
         Shape::Shield => {
             let top = sd_round_box(x, y, 0.5, 0.5, 0.40, 0.42, r);
             top.max(dx * 0.8 + dy * 0.6 - 0.40)

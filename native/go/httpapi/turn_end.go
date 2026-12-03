@@ -22,12 +22,21 @@ func ownerTurn(req TurnRequest) bool {
 	return OriginIsOwner(req.Origin) && !isHiveSessionID(req.SessionID)
 }
 
+// reactionNotePrefix starts the runtime's note to her about a reaction.
+const reactionNotePrefix = "[The owner reacted"
+
+// ownerWrote reports a turn whose message is the owner's own words, not a
+// helper's brief, a routine, or the runtime's note about a reaction.
+func ownerWrote(req TurnRequest) bool {
+	return ownerTurn(req) && !isPartnerOrigin(req.Origin) && !strings.HasPrefix(req.Prompt, reactionNotePrefix)
+}
+
 // noteOutcomeAfterTurn is alive.note_turn_outcome: what the owner's message
 // says about the last suggestion (accepted, unhappy, fix held) goes into
 // alive.json "outcomes", which shape her affect when she dreams.
 func (r *CognitionTurnRunner) noteOutcomeAfterTurn(req TurnRequest, out cognition.Outcome) {
 	home := strings.TrimSpace(r.HomeDir)
-	if home == "" || !ownerTurn(req) {
+	if home == "" || !ownerWrote(req) {
 		return
 	}
 	steps := toolStepsFromOutcome(out)

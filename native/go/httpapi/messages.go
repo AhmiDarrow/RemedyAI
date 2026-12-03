@@ -410,7 +410,7 @@ func (s *sessionStore) GetMessage(msgID string) (msg ChatMessage, sessionID stri
 	defer s.mu.Unlock()
 	row := s.db.QueryRow(
 		`SELECT id, session_id, role, content, thinking, tool_calls, tool_results,
-		        model, agent, tokens, created_at, reverted, draft
+		        model, agent, tokens, created_at, reverted, draft, COALESCE(reactions, '{}')
 		 FROM chat_messages WHERE id = ?`,
 		msgID,
 	)
@@ -420,10 +420,11 @@ func (s *sessionStore) GetMessage(msgID string) (msg ChatMessage, sessionID stri
 		toolCallsJSON, toolResultsJSON  string
 		tokens                          sql.NullInt64
 		reverted, draft                 int
+		reactionsJSON                   string
 	)
 	err = row.Scan(
 		&id, &sid, &role, &content, &thinking, &toolCallsJSON, &toolResultsJSON,
-		&model, &agent, &tokens, &created, &reverted, &draft,
+		&model, &agent, &tokens, &created, &reverted, &draft, &reactionsJSON,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ChatMessage{}, "", false, nil
@@ -448,6 +449,7 @@ func (s *sessionStore) GetMessage(msgID string) (msg ChatMessage, sessionID stri
 		CreatedAt:   created,
 		Reverted:    reverted != 0,
 		Draft:       draft != 0,
+		Reactions:   parseReactions(reactionsJSON),
 	}
 	if thinking.Valid {
 		msg.Thinking = thinking.String
@@ -817,6 +819,24 @@ func (s *sessionStore) upsertDraftMessage(
 	return msg, nil
 }
 
+// cutOffNote ends a reply whose turn died with the runtime.
+const cutOffNote = "(Remedy closed before this was finished. Say **continue** to pick it up.)"
+
+// settleDrafts closes replies left half written when the runtime was ended. No
+// turn can be running yet when it is called. A draft is missing from search and
+// from the history another chat reads.
+func (s *sessionStore) settleDrafts() (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`UPDATE chat_messages
+		SET draft = 0, content = CASE WHEN trim(content) = '' THEN ? ELSE content || char(10) || char(10) || ? END
+		WHERE draft = 1`, cutOffNote, cutOffNote)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // FinalizeMessage replaces the draft row for a turn with its final content
 // (draft = 0), or inserts the row when no draft was ever written. It is the
 // single assistant-write path for a streamed turn, so an interrupted, errored
@@ -1073,7 +1093,7 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	var collectedToolCalls []map[string]any
 	var collectedToolResults []map[string]any
 	var answeredModel *string
-	turnErr := s.runner.RunTurn(ctx, TurnRequest{
+	turnErr := runContained(s.runner, ctx, TurnRequest{
 		SessionID:   sid,
 		Prompt:      prompt,
 		Model:       sessModel,

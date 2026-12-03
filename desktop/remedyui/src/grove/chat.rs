@@ -129,14 +129,15 @@ fn feed(ui: &Ui, grove: Grove, kind: &RoomKind) -> El {
             let g = body;
             move || {
                 let who = g.partner();
-                let (g_think, g_text) = (g.clone(), g.clone());
+                let (g_think, g_text, g_calls, g_ask) = (g.clone(), g.clone(), g.clone(), g.clone());
                 her_column(&ui, &who)
-                    .child(crate::chat::thinking_row(&ui, move || g_think.thinking.get(), true))
-                    .child(w::text(&ui, "").selectable(true).text(move || {
-                        let t = g_text.partial.get();
-                        let quiet = g_text.thinking.get().trim().is_empty() && g_text.process.get().is_empty();
-                        plain_rich(if t.is_empty() && quiet { "…" } else { &t })
-                    }))
+                    .child(w::text(&ui, "").selectable(true).text(move || plain_rich(&g_text.partial.get())))
+                    .child(crate::activity::plain_line(
+                        &ui,
+                        move || !g_ask.approvals.get().is_empty(),
+                        move || g_calls.doing_now(),
+                        move || g_think.thinking.get(),
+                    ))
             }
         })
         .el()

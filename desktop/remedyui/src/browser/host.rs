@@ -1560,7 +1560,7 @@ mod tests {
                     l.grow = 1.0;
                     l.basis = Length::Px(0.0);
                 }))
-                .child(crate::rails::side(ui, chrome, Side::Right, content)));
+                .child(crate::rails::side(ui, chrome, Side::Right, crate::layout::Edge::Right, content)));
             });
         });
         assert!(app.find(Role::Group, "Browser").is_some(), "initial Browser rail");

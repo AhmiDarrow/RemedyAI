@@ -191,3 +191,32 @@ func TestWorkResidue(t *testing.T) {
 		t.Fatal("a relational thread is not residue")
 	}
 }
+
+func TestOpenThreadsAreLetGoAfterTwoWeeks(t *testing.T) {
+	day := 86400.0
+	r := Relational{
+		OpenThreads: []string{"call the dentist tomorrow", "Call the dentist tomorrow", "book the ferry later", "undated garden plans, next time", "save a handoff we will pick back up later"},
+		ThreadSeen:  map[string]float64{"call the dentist tomorrow": 100 * day, "book the ferry later": 80 * day},
+	}
+	r.dropOldThreads(101 * day)
+	if len(r.OpenThreads) != 2 || r.OpenThreads[0] != "call the dentist tomorrow" || r.OpenThreads[1] != "undated garden plans, next time" {
+		t.Fatalf("kept %q", r.OpenThreads)
+	}
+	if r.ThreadSeen["undated garden plans, next time"] != 101*day || len(r.ThreadSeen) != 2 {
+		t.Fatalf("seen %v", r.ThreadSeen)
+	}
+}
+
+func TestAHelpersBriefIsCleanedOut(t *testing.T) {
+	brief := "🌱 You are one of Remedy's children: a focused helper she started for one job."
+	f := Field{
+		SelfHabits:   []string{"a focused helper she started for one job. Remedy is th: stay in the build", "When corrected, fix fast."},
+		FutureDreams: []string{"Toward " + brief + ": think with them", "Toward the garden: think with them"},
+	}
+	f.Relational.OpenThreads = []string{brief}
+	f.Relational.Tensions = []string{"revision: " + brief, "revision: actually, make it blue"}
+	f.ScrubWorkResidue()
+	if len(f.SelfHabits) != 1 || len(f.FutureDreams) != 1 || len(f.Relational.OpenThreads) != 0 || len(f.Relational.Tensions) != 1 {
+		t.Fatalf("left %+v", f)
+	}
+}

@@ -182,7 +182,7 @@ func buildSystemPromptWithUpdates(id agentIdentity, compact bool, updates string
 		body = frontierSystemCore
 	}
 	base := identityPreamble(id.Name, id.Gender) + "\n" + languageSystemLine(id.UILanguage) + "\n\n" + body +
-		"\n\n" + updates + "\n\n" + showingLine
+		"\n\n" + updates + " " + askingLine + "\n\n" + showingLine
 	if add := personaAddendum(id.Persona); add != "" {
 		base += "\n\n" + add
 	}
@@ -233,6 +233,14 @@ func workUpdatesLine(mode string) string {
 		"When results come back, say in a sentence what you found and what comes next. " +
 		"Keep each update short, and never run a batch of tool calls without one. " + private
 }
+
+// askingLine holds in every work_updates mode: an approval card alone is easy to
+// miss, and the turn waits on it (2026-12-02: a delegate request sat unseen for hours).
+const askingLine = "Before a step that needs the person's approval (handing work to another agent, " +
+	"spending, sending, deleting), say in your reply text what you are asking for and why, " +
+	"so the question is in the chat and not only on the approval card." +
+	" End a reply when it is done. Offer a next step only when there is a real choice for them to make, " +
+	"and in words that fit this conversation: not every reply closes with a question or with “Want me to”."
 
 // showingLine tells her what the chat can draw, so an answer can show and not only tell.
 const showingLine = "Showing things: the chat draws Markdown, including tables, lists and headings. " +

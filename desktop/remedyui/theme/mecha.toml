@@ -65,8 +65,8 @@ pane = 2
 [tokens.chrome]
 hairline_px = 1
 select_mark = 4
-elevation_blur = 0
-elevation_offset = 2
+elevation_blur = 5
+elevation_offset = 1
 
 [layout]
 sidebar_side = "left"

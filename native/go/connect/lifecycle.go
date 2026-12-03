@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -91,6 +92,7 @@ type Gateway struct {
 
 	supMu     sync.Mutex // serializes refreshSupervisors / stopSupervisors
 	supCancel context.CancelFunc
+	supFor    GatewaySettings // the dialer settings the running supervisors were started with
 	supWG     sync.WaitGroup
 	rdvNotice sync.Once
 
@@ -190,7 +192,17 @@ func (g *Gateway) stopSupervisorsLocked() {
 	g.supWG.Wait()
 }
 
-// refreshSupervisors restarts relay/rdv dialers from live settings.
+// dialerSettings is the part of s that the supervisors are started with. The
+// rest is read live by every session.
+func (s GatewaySettings) dialerSettings() GatewaySettings {
+	return GatewaySettings{Home: s.Home, RelayURL: s.RelayURL, RDV: s.RDV, RDVBrokers: s.RDVBrokers,
+		Iroh: s.Iroh, IrohRelayURL: s.IrohRelayURL, IrohRelayMode: s.IrohRelayMode, IrohPort: s.IrohPort,
+		IrohPunch: s.IrohPunch, STUNServers: s.STUNServers}
+}
+
+// refreshSupervisors restarts relay/rdv dialers when a setting of theirs
+// changed. Every saved setting comes through here, and a restart cuts off the
+// phone on mobile data, which may be what saved it.
 // No-op when not serving. Safe to call on same-bind ApplySettings.
 func (g *Gateway) refreshSupervisors() {
 	g.supMu.Lock()
@@ -203,7 +215,12 @@ func (g *Gateway) refreshSupervisors() {
 	if !serving {
 		return
 	}
+	want := live.dialerSettings()
+	if g.supCancel != nil && reflect.DeepEqual(g.supFor, want) {
+		return
+	}
 	g.stopSupervisorsLocked()
+	g.supFor = want
 
 	ctx, cancel := context.WithCancel(context.Background())
 	g.supCancel = cancel

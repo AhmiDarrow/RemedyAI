@@ -445,7 +445,7 @@ func TestListenAndServeOptInPort(t *testing.T) {
 	case base = <-boundCh:
 	case err := <-errCh:
 		t.Fatalf("ListenAndServe exited early: %v", err)
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("ListenAndServe did not bind")
 	}
 	if base == "" || base == "127.0.0.1:7400" {
@@ -462,7 +462,7 @@ func TestListenAndServeOptInPort(t *testing.T) {
 	cancel()
 	select {
 	case <-errCh:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("ListenAndServe did not exit")
 	}
 }

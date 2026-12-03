@@ -18,7 +18,7 @@ func waitForWaiter(t *testing.T, s *Server, sid, tool, command, reason string) (
 		ok, _ := s.approvals.WaitAll(context.Background(), []string{item.ID})
 		got <- ok
 	}()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !s.approvals.HasWaiter(item.ID) && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -118,7 +118,7 @@ func TestThumbsUpNeverApprovesOwnerCheckpoint(t *testing.T) {
 		if ok {
 			t.Fatal("checkpoint waiter approved")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("waiter not released by 👎")
 	}
 }

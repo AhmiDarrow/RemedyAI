@@ -295,12 +295,16 @@ impl Studio {
         step.status = crate::work::StepStatus::Running;
         step.narration = Some("I'll reach the folder through the shell.".into());
         step.detail = Some("Get-ChildItem".into());
+        step.doing = "Running the addon check".into();
         s.live_steps.set(vec![step]);
         s.live_thinking
             .set("Looking through the loader and the manifest.".into());
         s.live_message_id.set(Some("draft-1".into()));
         s.live_user_reaction.set("👍".into());
         s.streaming.set(true);
+        if let Some(sid) = s.active.get() {
+            s.depth.jobs.set(vec![crate::depth::StreamJob::preview(sid, s.now() - 134)]);
+        }
         s.depth.todos.set(vec![
             crate::depth::TodoItem {
                 id: "t1".into(),

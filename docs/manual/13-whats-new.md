@@ -2,13 +2,14 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-This build is **v2.3.1**.
+This build is **v2.4.0**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.4.0 — She carries on, and keeps you posted](#240---she-carries-on-and-keeps-you-posted)
 - [2.3.1 — Approval cards always show](#231---approval-cards-always-show)
 - [2.3.0 — Clean view and fewer questions](#230---clean-view-and-fewer-questions)
 - [2.2.0 — Tool scripts](#220---tool-scripts)
@@ -57,6 +58,27 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.4.0 - She carries on, and keeps you posted
+
+- **See what she is doing.** While Remedy works, one line under her reply says what she is doing in plain words, like *Running the tests*, and for how long. Press it to see the latest steps and her thinking. It works in Studio and in Grove.
+- **Easier on the eyes.** Text is spaced evenly and is no longer thin on dark themes. Buttons, messages and menus have soft depth, and panels, cards and hovers move smoothly. *Reduce motion* in Settings turns the movement off.
+- **She answers reactions.** 👍 on something she offered means yes, and she gets going. 👎 or 💔 gets a short reply. ❤️, or 👍 on anything else, gets a reaction back. You have two seconds to take it back.
+- **A chat-only view.** Press the arrow on the line between Coding/Actions and the chat, or drag that line all the way in, and Coding/Actions folds away. Press the strip to bring it back. It works in Clean too.
+- **Move the rails.** Drag a side rail to the top, bottom or other side of the window. The edge it will land on lights up. The dots at its end open the same choice as a menu.
+- **Long jobs finish.** Background helpers, routines and goals used to be cut off after 45 minutes even while they were working. Now they stop only if nothing has happened for 45 minutes.
+- **She carries on by herself.** If the model's provider is busy or the connection drops during a task, also in the middle of a reply, Remedy says she is waiting and keeps trying for about four minutes. You no longer have to say *continue*.
+- **Your chats are backed up.** A checked copy of your chats and memories is kept for each of the last 7 days. If the file is ever damaged, Remedy puts the newest good copy back and tells you. A chat you delete stays in those copies until they are replaced; see [Security & data](04-security-and-data.md).
+- **Chats keep their names.** A chat is named after what it is about and stays that way. A name you gave it is never changed.
+- **Archive chats.** Ask Remedy to archive the chats you are done with, or right-click a chat and choose *Archive*. Nothing is deleted: they are under *Archive* in the list, and come back the same way.
+- **Tidier long chats.** Once you send your next message, what she said on the way to an answer folds into one line, like *Worked · 12m 04s · 26 steps*. Press it to read it again.
+- **A truer picture of you.** What Remedy believes about you comes only from what you wrote. Instructions for her helpers and plain commands had ended up in it, and are cleaned out.
+- **Harder to knock over.** A crash while answering ends that one reply, not everything that is running. A window that lost Remedy always gets her back. A mistake in `config.toml` no longer costs you your settings.
+- **Fewer failed steps.** Waiting for a long command no longer comes back as an error, and saving Remedy's files no longer fails when the disk is slow or busy.
+- **Needs you.** A chat that is waiting for your approval now says *Needs you* instead of *Live*, at the top of the chat and in the session list, so you see it from any chat. If you are in another program, Windows tells you, and the taskbar button shows how many chats wait.
+- **She says what she is asking.** Before a step that needs your approval, Remedy is told to write in the chat what she wants to do and why, not only show the card.
+- **Stopped while waiting.** If you stop a chat while an approval is open, the chat records which tool was waiting and that it never ran.
+- **Phone on mobile data.** The path your phone uses from outside no longer closes an hour after the PC starts, and saving a setting no longer cuts the phone off.
 
 ## 2.3.1 - Approval cards always show
 

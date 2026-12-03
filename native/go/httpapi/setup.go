@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -483,26 +484,16 @@ func (s *Server) mergeForwardAdvanced(extra map[string]any) {
 	if s == nil || len(extra) == 0 {
 		return
 	}
-	InvalidateConfigCache()
-	path := FindConfigPath(s.homeDir)
-	if path == "" {
-		path = DefaultConfigPath(s.homeDir)
+	if err := editConfig(s.homeDir, func(cfg ConfigMap) {
+		adv, _ := cfg["advanced"].(map[string]any)
+		if adv == nil {
+			adv = map[string]any{}
+		}
+		for k, v := range extra {
+			adv[k] = v
+		}
+		cfg["advanced"] = adv
+	}); err != nil {
+		log.Printf("setup choices not saved: %v", err)
 	}
-	if path == "" {
-		return
-	}
-	cfg := LoadConfig(s.homeDir)
-	if cfg == nil {
-		cfg = ConfigMap{}
-	}
-	adv, _ := cfg["advanced"].(map[string]any)
-	if adv == nil {
-		adv = map[string]any{}
-	}
-	for k, v := range extra {
-		adv[k] = v
-	}
-	cfg["advanced"] = adv
-	_ = WriteConfig(path, cfg)
-	InvalidateConfigCache()
 }

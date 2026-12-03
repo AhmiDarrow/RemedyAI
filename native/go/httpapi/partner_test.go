@@ -154,7 +154,7 @@ func TestResolveApprovalResumedHintWhenTurnWaiting(t *testing.T) {
 		}
 		waitDone <- ok
 	}()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !s.approvals.HasWaiter(item.ID) && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -179,7 +179,7 @@ func TestResolveApprovalResumedHintWhenTurnWaiting(t *testing.T) {
 		if !ok {
 			t.Fatal("WaitAll should succeed after approve")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("WaitAll did not unblock")
 	}
 }

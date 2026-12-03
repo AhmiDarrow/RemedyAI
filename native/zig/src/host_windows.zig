@@ -2038,7 +2038,24 @@ test "monitors and the virtual screen are consistent" {
     try std.testing.expect(screen.width > 0 and screen.height > 0);
 }
 
+/// False for a service or an SSH session: windows there are drawn nowhere, so
+/// there is no screen to capture.
+fn hasVisibleDesktop() bool {
+    const User32 = struct {
+        const Flags = extern struct { inherit: BOOL, reserved: BOOL, flags: DWORD };
+        extern "user32" fn GetProcessWindowStation() callconv(.winapi) ?HANDLE;
+        extern "user32" fn GetUserObjectInformationW(object: HANDLE, index: c_int, info: *Flags, size: DWORD, needed: ?*DWORD) callconv(.winapi) BOOL;
+    };
+    const uoi_flags = 1;
+    const wsf_visible = 1;
+    const station = User32.GetProcessWindowStation() orelse return true;
+    var info: User32.Flags = undefined;
+    if (User32.GetUserObjectInformationW(station, uoi_flags, &info, @sizeOf(User32.Flags), null) == 0) return true;
+    return info.flags & wsf_visible != 0;
+}
+
 test "virtual screen capture has the reported geometry in both layouts" {
+    if (!hasVisibleDesktop()) return error.SkipZigTest;
     const bgr = try captureVirtualScreen(3);
     defer allocator.free(bgr.bytes);
     try std.testing.expectEqual(strideFor(bgr.width, 3), bgr.stride);

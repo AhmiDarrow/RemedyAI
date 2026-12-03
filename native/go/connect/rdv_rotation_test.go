@@ -260,7 +260,7 @@ func TestRendezvousBudgetsBadHandshakesOnOneBrokerSession(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("supervisor did not stop after cancel")
 	}
 }

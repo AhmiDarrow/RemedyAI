@@ -1757,10 +1757,10 @@ export function useMessages(sessionId: string | null) {
 
   /**
    * The owner's reaction on one of Remedy's messages: optimistic, then the
-   * server's answer. A quiet signal — it never starts a turn.
+   * server's answer. When Remedy is idle she answers it by herself.
    */
   const react = useCallback(
-    async (messageId: string, emoji: string): Promise<boolean> => {
+    async (messageId: string, emoji: string, mode: 'chat' | 'plan' | 'build'): Promise<boolean> => {
       const sid = sessionIdRef.current
       if (!sid) return false
       let before = ''
@@ -1769,7 +1769,7 @@ export function useMessages(sessionId: string | null) {
         return withReaction(prev, messageId, 'user', emoji)
       })
       try {
-        const res = await setMessageReaction(sid, messageId, emoji)
+        const res = await setMessageReaction(sid, messageId, emoji, mode)
         if (sessionIdRef.current === sid) {
           setMessages((prev) => setReactions(prev, messageId, res.reactions))
         }

@@ -189,6 +189,8 @@ type irohEvent struct {
 	ID         string         `json:"id"`
 	PunchErr   string         `json:"error"`
 	Port       int            `json:"port"`
+	Attempts   int64          `json:"attempts"`
+	Failures   int64          `json:"failures"`
 }
 
 // Live punch hook: set while a sidecar runs, nil otherwise.
@@ -406,6 +408,7 @@ func runIrohSidecar(ctx context.Context, bin string, sk, token []byte, forward s
 		rawAddr []string
 		mapped  string
 		testGen int
+		retries int
 	)
 	if mode == "custom" {
 		adv.RelayURL = strings.TrimSpace(opts.RelayURL)
@@ -534,6 +537,10 @@ func runIrohSidecar(ctx context.Context, bin string, sk, token []byte, forward s
 			if ev.External != nil {
 				mapped = *ev.External
 			}
+			if mapped != "" && retries > 0 {
+				log.Printf("connect: router port mapping back after %d retries: %s", retries, mapped)
+				retries = 0
+			}
 			publish()
 			scheduleTest()
 		case "portmap_probe":
@@ -544,6 +551,12 @@ func runIrohSidecar(ctx context.Context, bin string, sk, token []byte, forward s
 				}
 			}
 			updateIrohStatus(func(s *IrohStatus) { s.MapProtos = protos })
+		case "portmap_retry":
+			// Every 30 s while the router holds no mapping: log the first and every 10th.
+			retries++
+			if retries%10 == 1 {
+				log.Printf("connect: router port mapping lost, asking again (attempts=%d failures=%d)", ev.Attempts, ev.Failures)
+			}
 		case "conn", "path":
 			log.Printf("connect: iroh %s %s path=%s rtt=%dms", ev.Event, ev.Remote, ev.Path, ev.RTTMs)
 		case "error":

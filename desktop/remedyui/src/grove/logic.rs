@@ -281,7 +281,7 @@ fn arg_str(args: &Value, key: &str) -> String {
         .to_string()
 }
 
-fn host_of(url: &str) -> String {
+pub fn host_of(url: &str) -> String {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))

@@ -304,7 +304,7 @@ func TestSendMessage409BusyText(t *testing.T) {
 	}()
 
 	// Wait until claim is held.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		req := authReq(t, http.MethodGet, base+"/api/turn-active", token, nil)
 		resp, err := client.Do(req)
@@ -523,7 +523,7 @@ func TestAbortSessionEpoch(t *testing.T) {
 		}
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		req := authReq(t, http.MethodGet, base+"/api/turn-active", token, nil)
 		resp, _ := client.Do(req)

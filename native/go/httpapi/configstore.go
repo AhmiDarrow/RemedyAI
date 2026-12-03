@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -84,33 +85,73 @@ func FindConfigPath(homeDir string) string {
 	return ""
 }
 
-// LoadConfig loads config.toml for home (mtime-cached). Returns a shallow copy.
+// LoadConfig loads config.toml for home (mtime-cached). Returns a copy. While the
+// file cannot be read or parsed it returns what was last read from it.
 func LoadConfig(homeDir string) ConfigMap {
-	path := FindConfigPath(homeDir)
+	cfg, err := readConfig(homeDir)
+	if err == nil {
+		return cfg
+	}
+	configMu.Lock()
+	defer configMu.Unlock()
+	if configCache.data != nil && configCache.path == DefaultConfigPath(homeDir) {
+		return cloneConfig(configCache.data)
+	}
+	return ConfigMap{}
+}
+
+// editConfig changes the settings file. Every change that is not a whole new
+// file goes through here: two that overlap would undo each other, and one made
+// to a file that could not be read would replace all settings with its own.
+func editConfig(homeDir string, change func(ConfigMap)) error {
+	settingsApplyMu.Lock()
+	defer settingsApplyMu.Unlock()
+	path := DefaultConfigPath(homeDir)
 	if path == "" {
-		return ConfigMap{}
+		return errors.New("cannot resolve config path")
+	}
+	cfg, err := readConfig(homeDir)
+	if err != nil {
+		return err
+	}
+	change(cfg)
+	return WriteConfig(path, cfg)
+}
+
+// readConfig is LoadConfig that says when the file is there but unusable.
+func readConfig(homeDir string) (ConfigMap, error) {
+	path := DefaultConfigPath(homeDir)
+	if path == "" {
+		return ConfigMap{}, nil
 	}
 	st, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && st.IsDir()) {
+		return ConfigMap{}, nil
+	}
 	if err != nil {
-		return ConfigMap{}
+		return nil, unusableConfig(path, err)
 	}
 	mtime := st.ModTime().UnixNano()
 	size := st.Size()
 	configMu.Lock()
 	defer configMu.Unlock()
 	if configCache.path == path && configCache.mtime == mtime && configCache.size == size && configCache.data != nil {
-		return cloneConfig(configCache.data)
+		return cloneConfig(configCache.data), nil
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return ConfigMap{}
+		return nil, unusableConfig(path, err)
 	}
 	data, err := parseTOML(raw)
 	if err != nil {
-		return ConfigMap{}
+		return nil, unusableConfig(path, err)
 	}
 	configCache = configCacheEntry{path: path, mtime: mtime, size: size, data: data}
-	return cloneConfig(data)
+	return cloneConfig(data), nil
+}
+
+func unusableConfig(path string, err error) error {
+	return fmt.Errorf("the settings file %s could not be read, so nothing was changed: %w", path, err)
 }
 
 // InvalidateConfigCache drops the process-local mtime cache.

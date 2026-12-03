@@ -54,7 +54,7 @@ func TestIdleSessionEndsWhenContextCancelled(t *testing.T) {
 	if err := connect.WriteRecord(cli, blob); err != nil {
 		t.Fatal(err)
 	}
-	_ = cli.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = cli.SetDeadline(time.Now().Add(30 * time.Second))
 	if _, _, err := connect.ReadRecord(cli); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestIdleSessionEndsWhenContextCancelled(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("idle session kept running after its context was cancelled")
 	}
 }

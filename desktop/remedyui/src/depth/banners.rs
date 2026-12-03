@@ -109,6 +109,8 @@ fn approval(ui: &Ui, studio: Studio) -> El {
             )
         },
     )
+    // She is waiting on this one: it should be seen to arrive.
+    .enter(crate::tokens::appear(ui))
     .el();
     let _ = host.clone().bind(move || {
         let sid = st.active.get().unwrap_or_default();

@@ -270,6 +270,7 @@ pub const TRAY_ABOUT: u32 = 5;
 
 pub const FONT_ZOOM: [f32; 4] = [0.9, 1.0, 1.15, 1.3];
 const TURN_NOTE: u64 = 7;
+const APPROVAL_NOTE: u64 = TURN_NOTE + 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overlay {
@@ -1409,7 +1410,43 @@ fn build_hosted(ui: &Ui, studio: Studio, chrome: Chrome, body: El) -> El {
             }
         }
     });
-    frame
+    if studio.local_only { frame } else { call_when_needed(frame, ui, studio.clone(), chrome) }
+}
+
+/// Tells someone who is elsewhere that a chat waits on their approval, and shows how many
+/// do on the taskbar button. Both go when they are answered. A chat once waited three hours
+/// on a card nobody was looking at.
+fn call_when_needed(frame: El, ui: &Ui, studio: Studio, chrome: Chrome) -> El {
+    let u = ui.clone();
+    let seen = std::cell::RefCell::new(Vec::<String>::new());
+    frame.bind(move || {
+        let waiting: Vec<(String, String)> = studio.depth.approvals.with(|all| {
+            all.iter().filter(|a| a.blocking).map(|a| (a.id.clone(), a.session_id.clone())).collect()
+        });
+        let (u, studio, seen) = (&u, &studio, &seen);
+        remedy_ui::reactive::untrack(|| {
+            let ids: Vec<String> = waiting.iter().map(|(id, _)| id.clone()).collect();
+            let before = seen.replace(ids);
+            if before == *seen.borrow() {
+                return;
+            }
+            let Some(app) = chrome.app() else { return };
+            app.set_badge(remedy_ui::host::Badge::count(waiting.len() as u32));
+            if waiting.is_empty() {
+                app.withdraw_notification(APPROVAL_NOTE);
+                return;
+            }
+            let looking = chrome.window.get().is_some_and(|w| w.is_focused());
+            let Some((_, sid)) = waiting.iter().rev().find(|(id, _)| !before.contains(id)) else { return };
+            if looking {
+                return;
+            }
+            // The chat's name, not what she asks: a notification can show on a locked screen.
+            let title = studio.sessions.with(|all| all.iter().find(|s| s.id == *sid).map(|s| s.title.clone()));
+            let title = title.filter(|t| !t.is_empty()).unwrap_or_else(|| "Remedy".into());
+            app.notify(Notification::new(APPROVAL_NOTE, messages().text(u, "live-approval"), title), |_| {});
+        });
+    })
 }
 
 fn session_title(studio: &Studio) -> String {

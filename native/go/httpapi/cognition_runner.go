@@ -284,7 +284,7 @@ func (r *CognitionTurnRunner) RunTurn(ctx context.Context, req TurnRequest, emit
 		if emitDone || emitErr != nil || emit == nil {
 			return
 		}
-		emitted = true
+		emitted = emitted || isReplyToken(tok)
 		if err := emit(tok); err != nil {
 			emitErr = err
 		}
@@ -319,11 +319,11 @@ func (r *CognitionTurnRunner) RunTurn(ctx context.Context, req TurnRequest, emit
 	// the goal on top of a partial reply.
 	if out.Err != nil && isProviderUnusableError(out.Err) {
 		if hasEmitted() {
-			safeEmit("@@status:The provider rejected the request mid-turn — send continue to retry.\n")
-			return out.Err
+			return out.Err // partway through a reply: the error itself says what to do
 		}
 		if alt := r.fallbackModel(req, live); alt != nil {
 			safeEmit("@@status:That provider isn't available right now — switching to your usual model…\n")
+			emitAnsweringModel(safeEmit, alt, false)
 			out = r.runEngine(ctx, req, alt, seed, safeEmit)
 		}
 	}
@@ -424,6 +424,12 @@ func (r *CognitionTurnRunner) learnFromTurn(req TurnRequest, out cognition.Outco
 	if !OriginIsOwner(req.Origin) || !cfgBool(LoadConfig(home), "allow_skill_creation", true) {
 		return
 	}
+	// What the runtime wrote (a helper's brief, a note about a reaction) is not
+	// how the owner will ask: such a turn is graded, and names no skill.
+	message := req.Prompt
+	if !ownerWrote(req) {
+		message = ""
+	}
 	raw := toolStepsFromOutcome(out)
 	if len(raw) == 0 {
 		return
@@ -441,7 +447,7 @@ func (r *CognitionTurnRunner) learnFromTurn(req TurnRequest, out cognition.Outco
 	started := time.Now()
 	res, err := learn.FromTurn(learn.Turn{
 		Home: ResolveHomeDir(home), SessionID: req.SessionID,
-		Message: req.Prompt, AssistantText: strings.TrimSpace(out.Text),
+		Message: message, AssistantText: strings.TrimSpace(out.Text),
 		Steps:   steps,
 		Aborted: errors.Is(out.Err, context.Canceled) || errors.Is(out.Err, context.DeadlineExceeded),
 		Now:     time.Now,
@@ -571,6 +577,17 @@ func toolStepsFromOutcome(out cognition.Outcome) []map[string]any {
 		}
 	}
 	return steps
+}
+
+// isReplyToken reports whether a token is part of the answer, not a line about
+// which model gives it.
+func isReplyToken(tok string) bool {
+	for _, p := range []string{"@@status:", "@@model:", "@@usage:"} {
+		if strings.HasPrefix(tok, p) {
+			return false
+		}
+	}
+	return true
 }
 
 // fallbackModel resolves another configured provider after live proved
@@ -972,6 +989,9 @@ func (r *CognitionTurnRunner) runEngine(
 	policy := r.turnPolicy(req)
 	approve := r.approvalGate(req, safeEmit)
 	turnCfg := r.turnConfig(req)
+	if isCompat && providers.IsLocalBaseURL(oc.BaseURL) {
+		turnCfg.Reconnects = min(turnCfg.Reconnects, 1) // a model on this computer is not away, it has stopped
+	}
 	if r.HomeDir != "" {
 		r.scriptStates.mu.Lock()
 		r.scriptStates.home = ResolveHomeDir(r.HomeDir)
@@ -1008,6 +1028,14 @@ func (r *CognitionTurnRunner) runEngine(
 		Config:            turnCfg,
 		ApprovalGate:      approve,
 		SteerBeforeFinish: req.SteerBeforeFinish,
+		Reconnecting: func(wait time.Duration, err error) {
+			why := "The model's provider is busy or out of reach"
+			if errors.Is(err, cognition.ErrIncompleteModelStream) {
+				why = "The connection to the model dropped"
+			}
+			log.Printf("chat %s: %s, going on in %s: %v", req.SessionID, why, wait, err)
+			safeEmit(fmt.Sprintf("@@status:%s. Going on in %d seconds…\n", why, int(wait.Seconds())))
+		},
 		DrainGuidance: func() []cognition.Guidance {
 			if req.DrainNudges == nil {
 				return nil

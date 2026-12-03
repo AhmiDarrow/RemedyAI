@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/mind/learn"
 )
 
 var (
@@ -14,13 +16,6 @@ var (
 	screenshotPref  = regexp.MustCompile(`(?i)^Screenshot\b`)
 	screenshotTail  = regexp.MustCompile(`\s+\d{4}.*$`)
 )
-
-var livingTitleSkip = map[string]struct{}{
-	"ok": {}, "k": {}, "yes": {}, "y": {}, "no": {}, "n": {},
-	"continue": {}, "thanks": {}, "thank you": {}, "hi": {}, "hey": {},
-	"hello": {}, "yo": {}, "sup": {}, "stop": {}, "wait": {},
-	"got it": {}, "cool": {}, "nice": {},
-}
 
 func looksLikePathTitle(text string) bool {
 	t := strings.TrimSpace(text)
@@ -37,6 +32,14 @@ func looksLikePathTitle(text string) bool {
 		return true
 	}
 	return screenshotPref.MatchString(t) && screenshotExtRe.MatchString(t)
+}
+
+// cutTitle shortens to n letters, never inside one.
+func cutTitle(t string, n int) string {
+	if r := []rune(t); len(r) > n {
+		return strings.TrimRightFunc(string(r[:n-1]), unicode.IsSpace) + "…"
+	}
+	return t
 }
 
 func titleFromAttachmentName(name string, maxLen int) string {
@@ -64,9 +67,7 @@ func titleFromAttachmentName(name string, maxLen int) string {
 			pretty = "Screenshot"
 		}
 	}
-	if len(pretty) > maxLen {
-		pretty = strings.TrimRightFunc(pretty[:maxLen-1], unicode.IsSpace) + "…"
-	}
+	pretty = cutTitle(pretty, maxLen)
 	return pretty
 }
 
@@ -96,9 +97,7 @@ func titleFromPrompt(text string, maxLen int, attDicts []map[string]any) string 
 	} else if looksLikePathTitle(t) {
 		t = titleFromAttachmentName(t, maxLen)
 	}
-	if len(t) > maxLen {
-		t = strings.TrimRightFunc(t[:maxLen-1], unicode.IsSpace) + "…"
-	}
+	t = cutTitle(t, maxLen)
 	if t == "" {
 		return "New Session"
 	}
@@ -117,52 +116,63 @@ func isPlaceholderTitle(cur string) bool {
 	return looksLikePathTitle(t)
 }
 
-func shouldRefreshLivingTitle(current, prompt string) bool {
-	t := strings.Join(strings.Fields(strings.TrimSpace(prompt)), " ")
-	if t == "" || looksLikePathTitle(t) {
-		return false
-	}
-	low := strings.TrimRight(strings.ToLower(t), "!.?")
-	if _, skip := livingTitleSkip[low]; skip {
-		return false
-	}
-	if len(t) < 16 && !strings.Contains(t, "?") {
-		return false
-	}
-	cur := strings.TrimSpace(current)
-	if cur == "" || isPlaceholderTitle(cur) {
-		return true
-	}
-	newTitle := titleFromPrompt(t, 52, nil)
-	return newTitle != "" && !strings.EqualFold(newTitle, cur)
-}
-
-func maybeAutoTitle(sess ChatSession, userText string, attDicts []map[string]any) (string, bool) {
+// maybeAutoTitle names a chat after the first message that says what it is
+// about. Until there is one it carries its first message; after that the name
+// stays. A name that is not from a message (the owner's, a helper's) is never
+// changed. asked returns the owner's earlier messages, oldest first.
+func maybeAutoTitle(sess ChatSession, userText string, attDicts []map[string]any, asked func() []string) (string, bool) {
 	cur := strings.TrimSpace(sess.Title)
-	placeholder := isPlaceholderTitle(cur)
-	if placeholder && (strings.TrimSpace(userText) != "" || len(attDicts) > 0) {
+	if isPlaceholderTitle(cur) {
 		seed := userText
 		if strings.TrimSpace(seed) == "" {
+			if len(attDicts) == 0 {
+				return "", false
+			}
 			seed = "Attachments"
-			if len(attDicts) > 0 {
-				if n, ok := attDicts[0]["name"].(string); ok && strings.TrimSpace(n) != "" {
-					seed = n
-				}
+			if n, ok := attDicts[0]["name"].(string); ok && strings.TrimSpace(n) != "" {
+				seed = n
 			}
 		}
-		newTitle := titleFromPrompt(seed, 52, attDicts)
-		if strings.TrimSpace(userText) != "" && !looksLikePathTitle(newTitle) {
-			return newTitle, true
-		}
-		if looksLikePathTitle(cur) || cur == "" {
-			return newTitle, true
-		}
+		title := titleFromPrompt(seed, 52, attDicts)
+		named := strings.TrimSpace(userText) != "" && !looksLikePathTitle(title)
+		return title, named || looksLikePathTitle(cur) || cur == ""
 	}
-	if strings.TrimSpace(userText) != "" && shouldRefreshLivingTitle(cur, userText) {
-		newTitle := titleFromPrompt(userText, 52, attDicts)
-		if newTitle != "" && !looksLikePathTitle(newTitle) {
-			return newTitle, true
+	if learn.NamesATask(cur) {
+		return "", false
+	}
+	earlier, ours := asked(), false
+	start := strings.TrimSuffix(cur, "…")
+	for _, m := range earlier {
+		ours = ours || strings.HasPrefix(strings.Join(strings.Fields(m), " "), start)
+	}
+	if !ours {
+		return "", false
+	}
+	for _, m := range append(earlier, userText) {
+		title := titleFromPrompt(m, 52, nil)
+		if learn.NamesATask(title) && !looksLikePathTitle(title) && !strings.HasPrefix(title, reactionNotePrefix) {
+			return title, title != cur
 		}
 	}
 	return "", false
+}
+
+// ownerMessages is what the owner wrote in a chat, oldest first.
+func (s *sessionStore) ownerMessages(sessionID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT content FROM chat_messages
+		WHERE session_id = ? AND role = 'user' AND reverted = 0 ORDER BY created_at, rowid LIMIT 500`, sessionID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var m string
+		if rows.Scan(&m) == nil {
+			out = append(out, m)
+		}
+	}
+	return out
 }

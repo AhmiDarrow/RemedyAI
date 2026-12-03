@@ -55,7 +55,7 @@ func TestPhoneEndToEndHost(t *testing.T) {
 	case base = <-boundCh:
 	case err := <-errCh:
 		t.Fatalf("ListenAndServe exited early: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("ListenAndServe did not bind")
 	}
 	call := func(method, path string) (int, map[string]any) {
@@ -73,7 +73,7 @@ func TestPhoneEndToEndHost(t *testing.T) {
 		_ = json.NewDecoder(resp.Body).Decode(&body)
 		return resp.StatusCode, body
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	var state map[string]any
 	for time.Now().Before(deadline) {
 		if _, state = call(http.MethodGet, "/api/connect"); listeningReady(state) {

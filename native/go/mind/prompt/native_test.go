@@ -89,12 +89,12 @@ func TestNativeSystemIsTheSameForEveryMessageOfASession(t *testing.T) {
 		t.Fatal("the context note should differ: only the first message is small talk")
 	}
 	// What changes turn to turn must not sit in the system prompt.
-	for _, volatile := range []string{"Bond: rapport", "Top-level:", "My dog is called Biscuit", "[Turn context"} {
+	for _, volatile := range []string{"Bond: good rapport", "Top-level:", "My dog is called Biscuit", "[Turn context"} {
 		if strings.Contains(first.System, volatile) {
 			t.Errorf("system prompt holds per-turn text %q", volatile)
 		}
 	}
-	for _, want := range []string{"[Turn context", "Bond: rapport", "My dog is called Biscuit", "Default working directory"} {
+	for _, want := range []string{"[Turn context", "Bond: good rapport", "My dog is called Biscuit", "Default working directory"} {
 		if !strings.Contains(first.Context, want) {
 			t.Errorf("context note lacks %q:\n%s", want, first.Context)
 		}
@@ -219,7 +219,7 @@ func TestNativeOutsideTurnGetsNoOwnerMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, private := range []string{"My dog is called Biscuit", "Bond: rapport"} {
+	for _, private := range []string{"My dog is called Biscuit", "Bond: good rapport"} {
 		if strings.Contains(got.Context, private) || strings.Contains(got.System, private) {
 			t.Errorf("an outside turn was shown %q", private)
 		}

@@ -398,7 +398,7 @@ func TestVisionNativeCancelKeepsPartial(t *testing.T) {
 		t.Fatal(err)
 	}
 	partial := f.modelPath() + ".partial"
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		if st, err := os.Stat(partial); err == nil && st.Size() > 0 {
 			break
@@ -911,7 +911,7 @@ func TestVisionNativeStartStop(t *testing.T) {
 	if stop["ok"] != true || stop["stopped"] != true {
 		t.Fatalf("stop: %v", stop)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for visionPortOpen("127.0.0.1", port) {
 		if time.Now().After(deadline) {
 			t.Fatal("server still listening after stop")

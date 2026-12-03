@@ -223,6 +223,23 @@ func TestReplayPython(t *testing.T) {
 	}
 }
 
+func TestOnlyARequestThatNamesATaskTeachesASkill(t *testing.T) {
+	for _, vague := range []string{
+		"", "ok", "proceed", "proceed with next phase", "keep going", "ship it once done", "session-task", "review", "repo pass",
+		"just checking connections", "finish any remaining work, along with", "add 6.2-6.4 in as well",
+		"make sure we are properly fixing any issues we come across", "save a handoff we will pick back up later",
+	} {
+		if NamesATask(vague) {
+			t.Errorf("%q names no task", vague)
+		}
+	}
+	for _, real := range []string{"Fix the build in the parser module", "Tune the cache layer", "deploy the app to staging", "résumé layout im Lebenslauf ändern"} {
+		if !NamesATask(real) {
+			t.Errorf("%q names a task", real)
+		}
+	}
+}
+
 func TestSecretsAndTitles(t *testing.T) {
 	for _, s := range []string{
 		"password is hunter2", "use sk-ant-api03-abcdefghijklmnop", "Authorization: Bearer abc",

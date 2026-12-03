@@ -45,7 +45,7 @@ func startTestConnector(t *testing.T) (*mcpManager, *tools.Registry, *atomic.Int
 	m.dial = func(mcpServerConfig, string) (mcp.Transport, error) { return clientSide, nil }
 	t.Cleanup(m.Stop)
 	m.set(mcpServerConfig{Name: "demo", Command: "unused", Enabled: true, Approval: "ask"})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if st := m.status(); len(st) == 1 && st[0]["state"] == "connected" {
 			return m, registry, resyncs

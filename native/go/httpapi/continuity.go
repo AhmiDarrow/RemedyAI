@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AhmiDarrow/RemedyAI/native/go/cognition"
+	"github.com/AhmiDarrow/RemedyAI/native/go/secret"
 	"github.com/AhmiDarrow/RemedyAI/native/go/tokens"
 )
 
@@ -136,8 +137,8 @@ func saveHarnessLocked(sid string, h *sessionHarness) {
 	if err != nil || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
 		return
 	}
-	_ = os.WriteFile(path, b, 0o600)
-	_ = os.WriteFile(filepath.Join(harness.home, "sessions", "harness.latest"), []byte(sid), 0o600)
+	_ = secret.WriteFileAtomic(path, b, 0o600)
+	_ = secret.WriteFileAtomic(filepath.Join(harness.home, "sessions", "harness.latest"), []byte(sid), 0o600)
 }
 
 // recordHarness adds one finished turn to its session's figures.

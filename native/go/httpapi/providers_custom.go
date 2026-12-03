@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -238,9 +239,21 @@ func (s *Server) handleSaveCustomProvider(w http.ResponseWriter, r *http.Request
 		auth = "api_key"
 	}
 
-	cfg, pid, err = upsertCustomSpec(cfg, name, base, flavour, auth, pid)
+	var badSpec error
+	err = editConfig(s.homeDir, func(now ConfigMap) {
+		var next ConfigMap
+		next, pid, badSpec = upsertCustomSpec(now, name, base, flavour, auth, pid)
+		if badSpec == nil {
+			maps.Copy(now, next)
+			cfg = next
+		}
+	})
+	if badSpec != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": badSpec.Error()})
+		return
+	}
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
 		return
 	}
 	if key != "" {
@@ -248,14 +261,6 @@ func (s *Server) handleSaveCustomProvider(w http.ResponseWriter, r *http.Request
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
 			return
 		}
-	}
-	path := FindConfigPath(s.homeDir)
-	if path == "" {
-		path = DefaultConfigPath(s.homeDir)
-	}
-	if err := WriteConfig(path, cfg); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
-		return
 	}
 
 	var entry any
@@ -296,17 +301,11 @@ func (s *Server) handleDeleteCustomProvider(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "no such saved endpoint"})
 		return
 	}
-	cfg = removeCustomSpec(cfg, pid)
-	home := ResolveHomeDir(s.homeDir)
-	_ = secret.SetProviderSecret(home, pid, "")
-	path := FindConfigPath(s.homeDir)
-	if path == "" {
-		path = DefaultConfigPath(s.homeDir)
-	}
-	if err := WriteConfig(path, cfg); err != nil {
+	if err := editConfig(s.homeDir, func(cfg ConfigMap) { maps.Copy(cfg, removeCustomSpec(cfg, pid)) }); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
 		return
 	}
+	_ = secret.SetProviderSecret(ResolveHomeDir(s.homeDir), pid, "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": pid})
 }
 

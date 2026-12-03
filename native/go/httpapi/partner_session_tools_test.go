@@ -159,3 +159,44 @@ func TestStartedSessionInheritsTheChatsModel(t *testing.T) {
 		t.Fatalf("child model: %v / %v", child.LLMProvider, child.Model)
 	}
 }
+
+func TestRemedyArchivesSessionsAndBringsThemBack(t *testing.T) {
+	s := newHeadTestServer(t, NewFixtureTurnRunner())
+	var ids []string
+	for _, title := range []string{"Done", "Working", "This one"} {
+		sess, err := s.sessions.Create(createSessionRequest{Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, sess.ID)
+	}
+	epoch, _, _ := s.claims.TryClaim(ids[1])
+	s.claims.SetActiveRequest(ids[1], epoch, "r1")
+	defer s.claims.Release(ids[1], &epoch)
+	run := func(in partnerToolInput) (changed, left int) {
+		t.Helper()
+		in.SessionID, in.CallerOrigin = ids[2], "desktop"
+		out, err := toolSessionsArchive(s, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := out.(map[string]any)
+		return len(m["changed"].([]map[string]any)), len(m["left"].([]map[string]any))
+	}
+	archived := func() bool {
+		m, err := s.sessions.Meta(ids[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.Archived
+	}
+	if changed, left := run(partnerToolInput{Targets: append(ids, "nope")}); changed != 1 || left != 3 || !archived() {
+		t.Fatalf("changed %d, left %d, archived %v", changed, left, archived())
+	}
+	if changed, _ := run(partnerToolInput{Targets: ids[:1], Restore: true}); changed != 1 || archived() {
+		t.Fatal("not brought back")
+	}
+	if _, err := toolSessionsArchive(s, partnerToolInput{CallerOrigin: "partner:child:x", Targets: ids[:1]}); err == nil {
+		t.Fatal("a helper must not file the owner's sessions")
+	}
+}

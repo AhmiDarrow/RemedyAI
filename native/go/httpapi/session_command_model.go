@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 )
@@ -179,24 +180,18 @@ func (s *Server) offeredModelIDs(provider string) []string {
 
 // rememberLastModel records the model last used with a provider, as the picker does.
 func (s *Server) rememberLastModel(provider, model string) {
-	path := FindConfigPath(s.homeDir)
-	if path == "" {
-		path = DefaultConfigPath(s.homeDir)
+	if err := editConfig(s.homeDir, func(cfg ConfigMap) { setLastModel(cfg, provider, model) }); err != nil {
+		log.Printf("model choice not remembered: %v", err)
 	}
-	if path == "" {
-		return
-	}
-	cfg := LoadConfig(s.homeDir)
-	if cfg == nil {
-		cfg = ConfigMap{}
-	}
+}
+
+func setLastModel(cfg ConfigMap, provider, model string) {
 	lastBy, _ := asStringMap(cfg["last_model_by_provider"])
 	if lastBy == nil {
 		lastBy = map[string]any{}
 	}
 	lastBy[provider] = model
 	cfg["last_model_by_provider"] = lastBy
-	_ = WriteConfig(path, cfg)
 }
 
 // exampleModelWord is a short word from a model other than the current one, for the hint.

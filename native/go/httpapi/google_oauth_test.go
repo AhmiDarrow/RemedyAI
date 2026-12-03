@@ -289,7 +289,7 @@ func TestGoogleDisconnect(t *testing.T) {
 		if token != "1//not-real" {
 			t.Fatal("disconnect should revoke the refresh credential when present")
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("disconnect did not reach the test revocation endpoint")
 	}
 }

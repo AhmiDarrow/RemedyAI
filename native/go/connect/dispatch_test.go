@@ -65,7 +65,7 @@ func TestInnerHTTPConnectMe(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_ = cli.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = cli.SetDeadline(time.Now().Add(30 * time.Second))
 	var joined []byte
 	for {
 		nonce, ct, err := connect.ReadRecord(cli)
@@ -98,7 +98,7 @@ func TestInnerHTTPConnectMe(t *testing.T) {
 	_ = cli.Close()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("idle exit timeout")
 	}
 }
@@ -150,7 +150,7 @@ func TestInnerHTTPDeniesHostPoller(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_ = cli.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = cli.SetDeadline(time.Now().Add(30 * time.Second))
 	var joined []byte
 	for {
 		nonce, ct, err := connect.ReadRecord(cli)

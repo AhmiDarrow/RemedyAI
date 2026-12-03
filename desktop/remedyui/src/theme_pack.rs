@@ -139,8 +139,8 @@ pub const MECHA: ThemePack = ThemePack {
         hair: 2.0,
     },
     chrome: ChromeTokens {
-        elevation_blur: 0.0,
-        elevation_offset: 2.0,
+        elevation_blur: 5.0,
+        elevation_offset: 1.0,
     },
     layout: LayoutSpec {
         connected_mark: 6.0,
@@ -184,8 +184,8 @@ mod tests {
         assert!(pack.layout.presence_enabled_default);
         assert_eq!(pack.depth.raised, "#0b1a17");
         assert_eq!(pack.depth.earth, "#C4A36A");
-        assert_eq!(pack.chrome.elevation_blur, 0.0);
-        assert_eq!(pack.chrome.elevation_offset, 2.0);
+        assert_eq!(pack.chrome.elevation_blur, 5.0);
+        assert_eq!(pack.chrome.elevation_offset, 1.0);
     }
 
     #[test]

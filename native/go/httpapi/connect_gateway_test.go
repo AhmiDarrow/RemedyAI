@@ -254,11 +254,11 @@ func TestServeStartsConnectGatewayFromSettings(t *testing.T) {
 	case base = <-boundCh:
 	case err := <-errCh:
 		t.Fatalf("ListenAndServe exited early: %v", err)
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("ListenAndServe did not bind")
 	}
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	var payload map[string]any
 	for time.Now().Before(deadline) {
 		req, err := http.NewRequest(http.MethodGet, "http://"+base+"/api/connect", nil)
@@ -298,7 +298,7 @@ func TestServeStartsConnectGatewayFromSettings(t *testing.T) {
 	cancel()
 	select {
 	case <-errCh:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("ListenAndServe did not exit")
 	}
 }

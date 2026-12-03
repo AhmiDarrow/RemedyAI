@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -207,13 +208,18 @@ func newMCPManager(home string, registry *tools.Registry, resync func()) *mcpMan
 	return &mcpManager{home: home, registry: registry, resync: resync, dial: mcpDial, conns: map[string]*mcpConn{}}
 }
 
-// bearerTransport adds the owner's token to every request to a URL server.
+// bearerTransport adds the owner's token to every request to a URL server, and
+// to no other place the server redirects to.
 type bearerTransport struct {
 	token string
+	host  string
 	base  http.RoundTripper
 }
 
 func (t bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != t.host {
+		return t.base.RoundTrip(r)
+	}
 	clone := r.Clone(r.Context())
 	clone.Header.Set("Authorization", "Bearer "+t.token)
 	return t.base.RoundTrip(clone)
@@ -223,12 +229,13 @@ func (t bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // Streamable HTTP to the URL.
 func mcpDial(c mcpServerConfig, token string) (mcp.Transport, error) {
 	if c.URL != "" {
-		if !strings.HasPrefix(c.URL, "https://") && !strings.HasPrefix(c.URL, "http://127.0.0.1") && !strings.HasPrefix(c.URL, "http://localhost") {
+		u, err := url.Parse(c.URL)
+		if err != nil || u.Host == "" || (u.Scheme != "https" && !nvLoopbackURL(c.URL)) {
 			return nil, errors.New("a connector URL must be https (http is allowed only for this computer)")
 		}
 		client := &http.Client{}
 		if token != "" {
-			client.Transport = bearerTransport{token: token, base: http.DefaultTransport}
+			client.Transport = bearerTransport{token: token, host: u.Host, base: http.DefaultTransport}
 		}
 		return &mcp.StreamableClientTransport{Endpoint: c.URL, HTTPClient: client}, nil
 	}

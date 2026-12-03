@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -32,7 +33,7 @@ import (
 
 // Version is the shipped product version the Web UI and update check report.
 // It follows the desktop (desktop/remedyui/Cargo.toml), not the Python package.
-const Version = "2.3.1"
+const Version = "2.4.0"
 
 // Config controls the minimal local API server.
 type Config struct {
@@ -73,16 +74,20 @@ type Config struct {
 type Server struct {
 	// Protected profile storage cannot be redirected through runtime settings.
 	protectedProfile bool
-	bootLinks        bootstrapLinks // one-time browser bootstrap links (bootstrap.go)
-	started          time.Time
-	version          string
-	token            string
-	homeDir          string
-	webUIDir         string
-	mux              *http.ServeMux
-	sessions         *sessionStore
-	events           *sessionEventHub
-	claims           *streamClaims
+	// dbPath is the file behind sessions.
+	dbPath string
+	// reactionReplies answers a reaction made while she is idle.
+	reactionReplies *reactionReplies
+	bootLinks       bootstrapLinks // one-time browser bootstrap links (bootstrap.go)
+	started         time.Time
+	version         string
+	token           string
+	homeDir         string
+	webUIDir        string
+	mux             *http.ServeMux
+	sessions        *sessionStore
+	events          *sessionEventHub
+	claims          *streamClaims
 	// turns tracks the turns currently writing a turn log so
 	// GET /api/sessions/{id}/stream/attach can tail a live one.
 	turns  *turnHub
@@ -190,36 +195,40 @@ func New(cfg Config) (*Server, error) {
 			token = secret.EnsureLocalAPIToken(ResolveHomeDir(homeDir), "")
 		}
 	}
-	store, err := openSessionStore(resolveDBPath(cfg))
+	home := ResolveHomeDir(homeDir)
+	dbPath := resolveDBPath(cfg)
+	store, err := openOwnerStore(dbPath, home)
 	if err != nil {
 		return nil, fmt.Errorf("open session store: %w", err)
 	}
-	home := ResolveHomeDir(homeDir)
 	s := &Server{
-		started:     time.Now(),
-		version:     version,
-		token:       token,
-		homeDir:     homeDir,
-		webUIDir:    strings.TrimSpace(cfg.WebUIDir),
-		mux:         http.NewServeMux(),
-		sessions:    store,
-		events:      newSessionEventHub(),
-		claims:      newStreamClaims(),
-		turns:       newTurnHub(),
-		runner:      cfg.TurnRunner,
-		voice:       cfg.VoiceWorker,
-		rmb:         cfg.RmbController,
-		vision:      cfg.VisionWorker,
-		claimidx:    claimidxFor(cfg),
-		searchHost:  searchHostFor(cfg),
-		hf:          newHFProgress(),
-		approvals:   newApprovalQueue(),
-		lifeHub:     newLifeTaskHub(),
-		hiveMgr:     hive.New(context.Background(), 64),
-		hiveFS:      openHiveStore(home),
-		appCmd:      newAppControlBus(),
-		partner:     newPartnerHub(home),
-		interopLive: newInteropLiveCtl(),
+		started:    time.Now(),
+		version:    version,
+		token:      token,
+		homeDir:    homeDir,
+		webUIDir:   strings.TrimSpace(cfg.WebUIDir),
+		mux:        http.NewServeMux(),
+		sessions:   store,
+		dbPath:     dbPath,
+		events:     newSessionEventHub(),
+		claims:     newStreamClaims(),
+		turns:      newTurnHub(),
+		runner:     cfg.TurnRunner,
+		voice:      cfg.VoiceWorker,
+		rmb:        cfg.RmbController,
+		vision:     cfg.VisionWorker,
+		claimidx:   claimidxFor(cfg),
+		searchHost: searchHostFor(cfg),
+		hf:         newHFProgress(),
+		approvals:  newApprovalQueue(),
+
+		reactionReplies: newReactionReplies(),
+		lifeHub:         newLifeTaskHub(),
+		hiveMgr:         hive.New(context.Background(), 64),
+		hiveFS:          openHiveStore(home),
+		appCmd:          newAppControlBus(),
+		partner:         newPartnerHub(home),
+		interopLive:     newInteropLiveCtl(),
 	}
 	_ = s.approvals.SyncFromConfig(LoadConfig(homeDir))
 	s.hiveFS.settleInterrupted()
@@ -513,6 +522,7 @@ func (s *Server) Close() error {
 	if s == nil {
 		return nil
 	}
+	s.reactionReplies.close()
 	s.stopHearthLoop()
 	s.stopPartnerDispatcher()
 	s.stopSchedulerLoop()
@@ -545,6 +555,13 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.started = time.Now()
 	s.apiListenPort = listenPort(ln)
+	if s.sessions != nil {
+		if n, err := s.sessions.settleDrafts(); err != nil {
+			log.Printf("chats: closing cut-off replies: %v", err)
+		} else if n > 0 {
+			log.Printf("chats: closed %d replies cut off when the runtime ended", n)
+		}
+	}
 	s.startMessengerGateway()
 	s.startConnectGateway(s.apiListenPort)
 	// Runs when already installed; installed only once the owner turns it on.
@@ -554,9 +571,17 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.searchHost.ApplyIfInstalled()
 	s.startSchedulerLoop(ctx)
 	s.startEventLogCompaction(ctx)
+	s.startAutoBackups(ctx)
 	s.startHearthLoop(ctx)
 	s.startPartnerDispatcher(ctx)
-	httpServer := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 15 * time.Second}
+	// Open windows hold event streams for as long as they live. Ending this
+	// context ends those requests, or a shutdown waits out its whole grace for them.
+	reqCtx, endRequests := context.WithCancel(context.Background())
+	defer endRequests()
+	httpServer := &http.Server{
+		Handler: s.Handler(), ReadHeaderTimeout: 15 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return reqCtx },
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- httpServer.Serve(ln)
@@ -567,7 +592,17 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		// Cancel turns before HTTP Shutdown so SSE handlers can drain.
 		if s.claims != nil {
 			s.claims.AbortAll()
+			saved := make(chan struct{})
+			go func() {
+				s.claims.WaitTurns()
+				close(saved)
+			}()
+			select {
+			case <-saved:
+			case <-time.After(2 * time.Second):
+			}
 		}
+		endRequests()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(shutdownCtx)

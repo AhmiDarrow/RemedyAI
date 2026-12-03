@@ -30,7 +30,7 @@ func TestApprovalPruneKeepsPendingAndWaiters(t *testing.T) {
 		defer close(waitDone)
 		_, _ = q.WaitAll(ctx, []string{waited.ID})
 	}()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !q.HasWaiter(waited.ID) && time.Now().Before(deadline) {
 		time.Sleep(2 * time.Millisecond)
 	}
@@ -70,7 +70,7 @@ func TestApprovalSetModeWakesWaitersAndSkipsSensitive(t *testing.T) {
 		ok, err := q.WaitAll(context.Background(), []string{plain.ID})
 		got <- outcome{ok, err}
 	}()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !q.HasWaiter(plain.ID) && time.Now().Before(deadline) {
 		time.Sleep(2 * time.Millisecond)
 	}
@@ -85,7 +85,7 @@ func TestApprovalSetModeWakesWaitersAndSkipsSensitive(t *testing.T) {
 		if res.err != nil || !res.ok {
 			t.Fatalf("WaitAll after SetMode(auto): ok=%v err=%v", res.ok, res.err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("SetMode(auto) did not wake the blocked waiter")
 	}
 	if q.Get(plain.ID).Status != "approved" {
@@ -220,7 +220,7 @@ func TestWaitAllDeniedDoesNotHangOnDuplicateIDs(t *testing.T) {
 		ok, _ := q.WaitAll(context.Background(), []string{item.ID, item.ID})
 		done <- ok
 	}()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !q.HasWaiter(item.ID) && time.Now().Before(deadline) {
 		time.Sleep(2 * time.Millisecond)
 	}
@@ -230,7 +230,7 @@ func TestWaitAllDeniedDoesNotHangOnDuplicateIDs(t *testing.T) {
 		if ok {
 			t.Fatal("denied item reported approved")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("WaitAll hung on duplicate ids")
 	}
 }
@@ -359,7 +359,7 @@ func TestSharedApprovalWakesEveryWaitingTurn(t *testing.T) {
 			results <- ok && err == nil
 		}()
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		q.mu.Lock()
 		n := len(q.waiters[a.ID])

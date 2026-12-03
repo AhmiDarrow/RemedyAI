@@ -152,7 +152,10 @@ pub fn ensure_running() -> EnsureOutcome {
             EnsureOutcome::Spawned
         }
         SpawnResult::MissingBinary => EnsureOutcome::MissingBinary,
-        SpawnResult::Failed => EnsureOutcome::SpawnFailed,
+        SpawnResult::Failed => {
+            start_watchdog(); // it tries again
+            EnsureOutcome::SpawnFailed
+        }
     }
 }
 
@@ -249,7 +252,9 @@ fn build_command(cmd: &std::path::Path) -> Command {
     if let Some(dir) = cmd.parent() {
         command.current_dir(dir);
     }
-    command.stdin(Stdio::null()).stdout(Stdio::null());
+    // Closing this line asks the runtime to finish and leave (`stop_child`).
+    command.env("REMEDY_STOP_ON_STDIN_CLOSE", "1");
+    command.stdin(Stdio::piped()).stdout(Stdio::null());
     let log_path = super::remedy_home().join("logs").join("desktop.log");
     if let Some(parent) = log_path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -362,13 +367,32 @@ fn job_object() -> Option<windows::Win32::Foundation::HANDLE> {
     }
 }
 
+/// How long the runtime has to end a running chat and close its files.
+const STOP_WAIT: Duration = Duration::from_secs(5);
+
+/// Asks `child` to leave by closing its input, and ends it if it has not after `wait`.
+/// True when it left by itself.
+fn stop_child(child: &mut Child, wait: Duration) -> bool {
+    drop(child.stdin.take());
+    let start = std::time::Instant::now();
+    while start.elapsed() < wait {
+        match child.try_wait() {
+            Ok(Some(_)) => return true,
+            Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    false
+}
+
 fn kill_managed() {
     let mut st = lock();
     if let Some(mut child) = st.child.take() {
         let pid = child.id();
-        let _ = child.kill();
-        let _ = child.wait();
-        log_desktop(&format!("sidecar killed pid={pid}"));
+        let how = if stop_child(&mut child, STOP_WAIT) { "stopped" } else { "killed" };
+        log_desktop(&format!("sidecar {how} pid={pid}"));
     }
     st.attached_existing = false;
 }
@@ -393,7 +417,16 @@ fn start_watchdog() {
         .spawn(watchdog_loop);
 }
 
+/// How long nothing may answer, with no runtime of ours running, before one is started: longer
+/// each time that did not help. The one we attached to may have been on its way out (the app
+/// quit and opened again at once), or every try after a crash may have failed.
+fn absence_allowed(tries: u32) -> Duration {
+    Duration::from_secs((15u64 << tries.min(5)).min(300))
+}
+
 fn watchdog_loop() {
+    let mut gone_since: Option<std::time::Instant> = None;
+    let mut tries = 0;
     loop {
         std::thread::sleep(WATCHDOG_TICK);
         if exiting().load(Ordering::SeqCst) {
@@ -417,6 +450,15 @@ fn watchdog_loop() {
             }
         };
         let Some(status) = exited else {
+            let ours = lock().child.is_some();
+            if ours || spawn_disabled() || ping_blocking(&origin(), load_token().as_deref()) {
+                (gone_since, tries) = (None, 0);
+            } else if gone_since.get_or_insert_with(std::time::Instant::now).elapsed() >= absence_allowed(tries) {
+                log_desktop("nothing answers and no runtime is ours; starting one");
+                lock().attached_existing = false;
+                recover();
+                (gone_since, tries) = (None, tries + 1);
+            }
             continue;
         };
         let attached = lock().attached_existing;
@@ -489,6 +531,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_missing_runtime_is_looked_for_less_and_less_often_but_always() {
+        let secs: Vec<u64> = (0..7).map(|n| absence_allowed(n).as_secs()).collect();
+        assert_eq!(secs, [15, 30, 60, 120, 240, 300, 300]);
+        assert_eq!(absence_allowed(u32::MAX).as_secs(), 300);
+    }
+
+    #[test]
     fn recovery_delays_match_the_tauri_shell() {
         assert_eq!(RECOVERY_DELAYS_SECS, [0, 2, 5]);
     }
@@ -527,6 +576,27 @@ mod tests {
         kill_child_wait(&mut child);
         // A second wait should not hang: the process is already reaped.
         assert!(child.try_wait().ok().flatten().is_some() || child.try_wait().is_ok());
+    }
+
+    #[test]
+    fn a_child_that_listens_leaves_by_itself_and_one_that_does_not_is_ended() {
+        // `sort` reads its input to the end on every system, then leaves.
+        let quiet = |mut c: Command| {
+            c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("spawn")
+        };
+        let mut listens = quiet(Command::new("sort"));
+        assert!(stop_child(&mut listens, Duration::from_secs(20)));
+        #[cfg(windows)]
+        let mut deaf = Command::new("ping");
+        #[cfg(windows)]
+        deaf.args(["-n", "30", "127.0.0.1"]);
+        #[cfg(not(windows))]
+        let mut deaf = Command::new("sleep");
+        #[cfg(not(windows))]
+        deaf.arg("30");
+        let mut deaf = quiet(deaf);
+        assert!(!stop_child(&mut deaf, Duration::from_millis(200)));
+        assert!(matches!(deaf.try_wait(), Ok(Some(_))), "it is gone");
     }
 
     #[cfg(target_os = "linux")]

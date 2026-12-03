@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	sf "github.com/AhmiDarrow/RemedyAI/native/go/mind/internal/statefile"
+	"github.com/AhmiDarrow/RemedyAI/native/go/mind/learn"
 )
 
 // Heuristic soul-field updates after a turn (update.py). No model call.
@@ -151,9 +152,15 @@ func compressArc(user, assistant string) string {
 	return sf.Cut(arc, 240)
 }
 
+// saysWhat reports whether a thread says what it is about. "Save a handoff, we
+// will pick it up later" is a reminder of nothing once that chat is gone.
+func saysWhat(thread string) bool {
+	return learn.NamesATask(laterRE.ReplaceAllString(thread, " "))
+}
+
 func openThread(user string) string {
 	u := strings.TrimSpace(user)
-	if laterRE.MatchString(u) {
+	if laterRE.MatchString(u) && saysWhat(u) {
 		return sf.Cut(u, 160)
 	}
 	return ""
@@ -285,6 +292,12 @@ func applyTurn(f *Field, t Turn, ut, at string, now float64) {
 		}
 	}
 	openT := openThread(ut)
+	if openT != "" {
+		if rel.ThreadSeen == nil {
+			rel.ThreadSeen = map[string]float64{}
+		}
+		rel.ThreadSeen[strings.ToLower(openT)] = now
+	}
 	if openT != "" && !LooksLikeWorkResidue(openT) && !sf.Contains(rel.OpenThreads, openT) {
 		rel.OpenThreads = append(rel.OpenThreads, openT)
 		if len(rel.OpenThreads) > 10 {

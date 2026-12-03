@@ -23,20 +23,11 @@ func (s *Server) handleMCPList(w http.ResponseWriter, _ *http.Request) {
 
 // saveMCPServers rewrites mcp_servers in config.toml.
 func (s *Server) saveMCPServers(list []mcpServerConfig) error {
-	cfg := LoadConfig(s.homeDir)
-	if cfg == nil {
-		cfg = ConfigMap{}
-	}
 	rows := make([]any, 0, len(list))
 	for _, c := range list {
 		rows = append(rows, c.table())
 	}
-	cfg["mcp_servers"] = rows
-	path := FindConfigPath(s.homeDir)
-	if path == "" {
-		path = DefaultConfigPath(s.homeDir)
-	}
-	return WriteConfig(path, cfg)
+	return editConfig(s.homeDir, func(cfg ConfigMap) { cfg["mcp_servers"] = rows })
 }
 
 func (s *Server) handleMCPUpsert(w http.ResponseWriter, r *http.Request) {

@@ -418,6 +418,7 @@ func (s *Server) stopHearthLoop() {
 // A disabled vigil is a no-op. A wake or a failure goes in the learn log.
 // This never calls a provider.
 func (s *Server) hearthPulseNight(_ context.Context) {
+	defer containLearning("night work")
 	if s == nil {
 		return
 	}
@@ -443,6 +444,7 @@ const skillTickEvery = 10 * time.Minute
 // drift) in-process and reports whether anything changed. Code self-inject
 // is not part of it. Never calls a provider.
 func (s *Server) hearthPulseLearn(_ context.Context) bool {
+	defer containLearning("learning")
 	if s == nil {
 		return false
 	}

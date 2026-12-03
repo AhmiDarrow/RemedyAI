@@ -28,6 +28,8 @@ var (
 		`retry or work around|` +
 		`last failing tool|` +
 		`last successful tool|` +
+		`one of Remedy's children|a focused helper she started|` + // briefs older versions took for the owner's words
+		`tools over narration|one short summary after tools|` + // retired advice: she keeps the owner posted
 		`(?:^|:\s*)continue:\s|` +
 		`(?:^|:\s*)(?:resume|continue) (?:the |this )?(?:build|job|task|work)\b` +
 		`)`)

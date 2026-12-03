@@ -1,6 +1,8 @@
 //! Left and right workspace rails around the chat well.
 //!
-//! Each side is a thin strip, an icon rail, or an icon rail plus a panel.
+//! Each rail is a thin strip, an icon rail, or an icon rail plus a panel. It
+//! can be dragged to any edge of the window ([`Edge`]); "left" and "right" name
+//! the two rails, and are where they start.
 //! The icon rail stays on the outer edge. Width, slide, and mode persist
 //! through [`crate::layout`]. A narrow window (≤ 760 px) shows one panel at
 //! a time and leaves the saved layout alone.
@@ -11,7 +13,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use remedy_ui::a11y::{Action, Current, Role, Semantics};
-use remedy_ui::core::{Color, Insets, Size};
+use remedy_ui::core::{Color, Insets, Point, Size, Vec2};
 use remedy_ui::input::{Buttons, Key, KeyEvent, PointerPhase};
 use remedy_ui::layout::{AUTO, Align, Justify, Length, Position};
 use remedy_ui::reactive::{Scope, Signal, untrack};
@@ -20,10 +22,10 @@ use remedy_ui::widgets as w;
 use remedy_ui::{El, Ui};
 
 use crate::layout::{
-    self, LayoutPatch, NARROW_MAX, RAIL_WIDTH_DEFAULT, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RailMode,
+    self, Edge, LayoutPatch, NARROW_MAX, RAIL_WIDTH_DEFAULT, RAIL_WIDTH_MAX, RAIL_WIDTH_MIN, RailMode,
     Side, SlideId, WorkspaceLayout, clamp_rail_width, layout_open_browser,
     layout_open_browser_beside_settings, layout_patch,
-    layout_swap, layout_toggle_settings, normalize,
+    layout_move, layout_swap, layout_toggle_settings, normalize,
 };
 use crate::{messages, sidebar, slides::Workspace, studio::Studio};
 
@@ -112,6 +114,12 @@ impl WorkspaceChrome {
     pub fn swap(&self) {
         let prev = self.layout.get();
         self.commit(layout_swap(&prev));
+    }
+
+    /// Dock a rail at another edge of the window.
+    pub fn move_rail(&self, side: Side, edge: Edge) {
+        let prev = self.layout.get();
+        self.commit(layout_move(&prev, side, edge));
     }
 
     /// Icon click. The open active tab collapses to icons. Otherwise the
@@ -384,11 +392,20 @@ pub(crate) struct RailContent {
     pub workspace: Workspace,
 }
 
-/// One side of the shell. The structure is rebuilt when the mode, the slide,
-/// or popout changes. A width drag only updates the pixel widths.
-pub(crate) fn side(ui: &Ui, chrome: WorkspaceChrome, which: Side, content: RailContent) -> El {
-    let root = ui.el("workspace_side").row().layout(|l| {
-        l.height = Length::Percent(1.0);
+/// Both rails' places at `at`: whichever is docked there shows, the other takes no room.
+pub(crate) fn edge(ui: &Ui, parent: El, chrome: &WorkspaceChrome, at: Edge, content: &RailContent) -> El {
+    parent
+        .child(side(ui, chrome.clone(), Side::Left, at, content.clone()))
+        .child(side(ui, chrome.clone(), Side::Right, at, content.clone()))
+}
+
+/// One rail at one edge of the shell; empty while it is docked elsewhere. The structure is
+/// rebuilt when the mode, the slide, or popout changes. A size drag only updates the pixels.
+pub(crate) fn side(ui: &Ui, chrome: WorkspaceChrome, which: Side, at: Edge, content: RailContent) -> El {
+    let root = ui.el("workspace_side");
+    let root = if at.flat() { root.column() } else { root.row() };
+    let root = root.layout(move |l| {
+        along(l, at, Length::Percent(1.0));
         l.shrink = 0.0;
         l.grow = 0.0;
     });
@@ -404,7 +421,8 @@ pub(crate) fn side(ui: &Ui, chrome: WorkspaceChrome, which: Side, content: RailC
     let chrome_b = chrome.clone();
     let root_b = root.clone();
     root.clone().bind(move || {
-        let window_w = ui_b.window_size().width;
+        let window = ui_b.window_size();
+        let window_w = window.width;
         let layout = chrome_b.layout.get();
         let narrow_side = chrome_b.narrow_side.get();
         let popped = chrome_b.popout.get();
@@ -414,8 +432,8 @@ pub(crate) fn side(ui: &Ui, chrome: WorkspaceChrome, which: Side, content: RailC
             mode = RailMode::Icons;
         }
         let hide_body = popped.is_some_and(|p| p.slide == slide);
-        let compact = which == Side::Left && crate::chrome::compact_now();
-        let key = (mode, slide, hide_body, compact);
+        let gone = layout.at(which) != at || (which == Side::Left && crate::chrome::compact_now());
+        let key = (mode, slide, hide_body, gone);
         let same = built.borrow().as_ref().is_some_and(|b| b.key == key);
         if !same {
             let built = built.clone();
@@ -424,49 +442,247 @@ pub(crate) fn side(ui: &Ui, chrome: WorkspaceChrome, which: Side, content: RailC
             let chrome = chrome_b.clone();
             let content = content.clone();
             untrack(move || {
-                let old = built.borrow_mut().take().and_then(|b| b.scope);
+                let before = built.borrow_mut().take();
+                let opens = mode == RailMode::Open && !gone
+                    && before.as_ref().is_some_and(|b| b.key.0 != RailMode::Open || b.key.3);
+                let old = before.and_then(|b| b.scope);
                 let (body, scope) = Scope::detached(|| {
-                    if compact {
+                    if gone {
                         root.clear();
                         None
                     } else {
-                        mount(&ui, &root, &chrome, which, mode, slide, hide_body, &content)
+                        mount(&ui, &root, &chrome, which, at, mode, slide, hide_body, &content)
                     }
                 });
+                // Not when the window opens, nor when only the slide changed.
+                if opens && let Some(body) = &body {
+                    let from = match at {
+                        Edge::Left => Vec2::new(-14.0, 0.0),
+                        Edge::Right => Vec2::new(14.0, 0.0),
+                        Edge::Top => Vec2::new(0.0, -14.0),
+                        Edge::Bottom => Vec2::new(0.0, 14.0),
+                    };
+                    remedy_ui::view::play_enter(body, &crate::tokens::slide_in(&ui, from));
+                }
                 *built.borrow_mut() = Some(Built { key, body, scope: Some(scope) });
                 if let Some(old) = old {
                     old.dispose();
                 }
             });
         }
-        let total = if compact {
-            0.0
-        } else {
-            side_width(mode, layout.width(which))
-        };
+        let size = body_size(at, layout.width(which), window.height);
+        let total = if gone { 0.0 } else { side_width(mode, size) };
         root_b.clone().layout(|l| {
-            l.width = Length::Px(total);
-            l.min_width = Length::Px(total);
-            l.max_width = Length::Px(total);
-            l.height = Length::Percent(1.0);
-            l.min_height = Length::Px(0.0);
+            along(l, at, Length::Percent(1.0));
+            across(l, at, total);
             l.shrink = 0.0;
         });
         if mode == RailMode::Open
             && let Some(body) = built.borrow().as_ref().and_then(|b| b.body.clone())
         {
-            let w = layout.width(which) as f32;
             body.layout(|l| {
-                l.width = Length::Px(w);
-                l.min_width = Length::Px(w);
-                l.max_width = Length::Px(w);
-                l.height = Length::Percent(1.0);
-                l.min_height = Length::Px(0.0);
+                along(l, at, Length::Percent(1.0));
+                across(l, at, size as f32);
+                l.grow = 0.0;
+                l.basis = Length::Auto;
                 l.shrink = 1.0;
             });
         }
     });
     root
+}
+
+/// A rail's length, along its edge.
+fn along(l: &mut remedy_ui::layout::LayoutStyle, at: Edge, v: Length) {
+    if at.flat() {
+        l.width = v;
+        l.min_width = Length::Px(0.0);
+    } else {
+        l.height = v;
+        l.min_height = Length::Px(0.0);
+    }
+}
+
+/// A rail's thickness, from its edge toward the chat.
+fn across(l: &mut remedy_ui::layout::LayoutStyle, at: Edge, px: f32) {
+    let v = Length::Px(px);
+    if at.flat() {
+        (l.height, l.min_height, l.max_height) = (v, v, v);
+    } else {
+        (l.width, l.min_width, l.max_width) = (v, v, v);
+    }
+}
+
+/// The panel's size as shown. Along the top or bottom the chat keeps nearly half the window.
+fn body_size(at: Edge, stored: u32, window_h: f32) -> u32 {
+    if at.flat() && window_h > 0.0 { stored.min((window_h * 0.55).max(160.0) as u32) } else { stored }
+}
+
+/// The side of a rail that faces the chat.
+fn inner(at: Edge) -> BorderEdge {
+    match at {
+        Edge::Left => BorderEdge::End,
+        Edge::Right => BorderEdge::Start,
+        Edge::Top => BorderEdge::Bottom,
+        Edge::Bottom => BorderEdge::Top,
+    }
+}
+
+/// The arrow toward the chat (`true`) or toward the window's edge.
+fn arrow(at: Edge, toward_chat: bool) -> w::Icon {
+    match (at, toward_chat) {
+        (Edge::Left, true) | (Edge::Right, false) => w::Icon::ChevronRight,
+        (Edge::Left, false) | (Edge::Right, true) => w::Icon::ChevronLeft,
+        (Edge::Top, true) | (Edge::Bottom, false) => w::Icon::ChevronDown,
+        (Edge::Top, false) | (Edge::Bottom, true) => w::Icon::ChevronUp,
+    }
+}
+
+/// How far a press moves before it is a rail being dragged, not a click.
+const RAIL_DRAG_THRESHOLD: f32 = 10.0;
+
+/// Lets `el` (a rail) be dragged to another edge of the window. A press that does not move
+/// still reaches the button under it. The edge it would land on lights up.
+fn draggable(ui: &Ui, el: El, chrome: &WorkspaceChrome, side: Side) -> El {
+    let from: Rc<Cell<Option<(Point, bool)>>> = Rc::new(Cell::new(None));
+    let hint: Rc<RefCell<Option<El>>> = Rc::new(RefCell::new(None));
+    let target = Signal::new(Edge::Left);
+    let (u, chrome, gone) = (ui.clone(), chrome.clone(), hint.clone());
+    let clear = move || {
+        if let Some(h) = hint.borrow_mut().take() {
+            h.remove();
+        }
+        hint.clone()
+    };
+    el.on_removed(move || {
+        if let Some(h) = gone.borrow_mut().take() {
+            h.remove();
+        }
+    })
+    .on_pointer(move |e| match e.phase {
+        PointerPhase::Down if e.buttons.contains(Buttons::PRIMARY) => {
+            from.set(Some((e.position, false)));
+            true
+        }
+        PointerPhase::Move if !e.buttons.contains(Buttons::PRIMARY) => {
+            let was = from.take().is_some();
+            if was {
+                clear();
+            }
+            was
+        }
+        PointerPhase::Move => {
+            let Some((at, started)) = from.get() else { return false };
+            let (dx, dy) = (e.position.x - at.x, e.position.y - at.y);
+            if started || dx.hypot(dy) >= RAIL_DRAG_THRESHOLD {
+                let size = u.window_size();
+                target.set_if_changed(Edge::nearest(e.position.x, e.position.y, size.width, size.height));
+                if !started {
+                    from.set(Some((at, true)));
+                    let slot = clear();
+                    let shown = drop_hint(&u, target);
+                    u.overlay(shown.clone());
+                    remedy_ui::view::play_enter(
+                        &shown,
+                        &remedy_ui::view::Transition::fade(u.motion(remedy_ui::view::motion::Pace::Quick)),
+                    );
+                    *slot.borrow_mut() = Some(shown);
+                }
+            }
+            true
+        }
+        PointerPhase::Up | PointerPhase::Cancel => {
+            let Some((_, started)) = from.take() else { return false };
+            clear();
+            if started && e.phase == PointerPhase::Up {
+                chrome.move_rail(side, target.get());
+            }
+            true
+        }
+        _ => false,
+    })
+}
+
+/// The edge a dragged rail would land on.
+fn drop_hint(ui: &Ui, target: Signal<Edge>) -> El {
+    let accent = ui.theme().colors.accent;
+    let u = ui.clone();
+    let el = ui
+        .el("rail_drop_hint")
+        .style(StylePatch::new().background(accent.with_alpha(0.22)).border(accent).border_width(1.0))
+        .semantics(Semantics::new(Role::Group).hidden(true));
+    let shown = el.clone();
+    el.bind(move || {
+        let size = u.window_size();
+        let at = target.get();
+        let (w, h) = if at.flat() { (size.width, RAIL_W) } else { (RAIL_W, size.height) };
+        let x = if at == Edge::Right { size.width - w } else { 0.0 };
+        let y = if at == Edge::Bottom { size.height - h } else { 0.0 };
+        let _ = shown.clone().layout(|l| {
+            l.position = Position::Absolute;
+            l.inset = Insets { top: y, end: AUTO, bottom: AUTO, start: x };
+            l.width = Length::Px(w);
+            l.height = Length::Px(h);
+        });
+    })
+}
+
+/// The dots at the head of a rail: drag them (or the rail anywhere) to move it, press them
+/// for the same choice as a menu.
+fn grip(ui: &Ui, chrome: &WorkspaceChrome, side: Side, at: Edge) -> El {
+    let colors = ui.theme().colors.clone();
+    let dot = crate::tokens::icon_fg(&colors).with_alpha(0.6);
+    let line = || {
+        let l = if at.flat() { w::column(ui) } else { w::row(ui) };
+        (0..3).fold(l.gap(3.0), |l, _| {
+            l.child(
+                ui.el("rail_grip_dot")
+                    .layout(|l| {
+                        l.width = Length::Px(2.0);
+                        l.height = Length::Px(2.0);
+                    })
+                    .style(StylePatch::new().background(dot)),
+            )
+        })
+    };
+    let dots = if at.flat() { w::row(ui) } else { w::column(ui) };
+    let name = msg(ui, "rail-move");
+    let anchor: Rc<RefCell<Option<El>>> = Rc::new(RefCell::new(None));
+    let (u, c, a) = (ui.clone(), chrome.clone(), anchor.clone());
+    let btn = ui
+        .el("rail_grip")
+        .row()
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .layout(|l| {
+            let (long, short) = (Length::Px(ICON_BTN), Length::Px(24.0));
+            (l.width, l.height) = if at.flat() { (short, long) } else { (long, short) };
+            l.shrink = 0.0;
+        })
+        .style(quiet_style(&colors))
+        .cursor(remedy_ui::input::Cursor::Grab)
+        .child(dots.gap(3.0).child(line()).child(line()))
+        .on_click(move || {
+            let Some(anchor) = a.borrow().clone() else { return };
+            let items = Edge::ALL
+                .into_iter()
+                .map(|to| {
+                    let c = c.clone();
+                    let label = match to {
+                        Edge::Left => "rail-at-left",
+                        Edge::Right => "rail-at-right",
+                        Edge::Top => "rail-at-top",
+                        Edge::Bottom => "rail-at-bottom",
+                    };
+                    w::MenuItem::new(msg(&u, label), move || c.move_rail(side, to)).disabled(to == at)
+                })
+                .collect();
+            w::menu(&u, &anchor, items);
+        })
+        .semantics(Semantics::new(Role::Button).label(name.clone()).action(Action::Click));
+    *anchor.borrow_mut() = Some(btn.clone());
+    w::tooltip(&btn, msg(ui, "rail-move-hint"));
+    btn
 }
 
 /// Narrow-viewport sync and the popout layer. Zero size, out of the flow.
@@ -574,6 +790,7 @@ fn mount(
     root: &El,
     chrome: &WorkspaceChrome,
     side: Side,
+    at: Edge,
     mode: RailMode,
     slide: SlideId,
     hide_body: bool,
@@ -582,18 +799,18 @@ fn mount(
     root.clear();
     match mode {
         RailMode::Thin => {
-            let _ = root.clone().child(thin_strip(ui, chrome, side));
+            let _ = root.clone().child(thin_strip(ui, chrome, side, at));
             None
         }
         RailMode::Icons => {
-            let _ = root.clone().child(icon_rail(ui, chrome, side, false));
+            let _ = root.clone().child(icon_rail(ui, chrome, side, at, false));
             None
         }
         RailMode::Open => {
             let body = panel(ui, chrome, side, slide, hide_body, content);
-            let handle = resize_handle(ui, chrome, side);
-            let rail = icon_rail(ui, chrome, side, true);
-            if side == Side::Left {
+            let handle = resize_handle(ui, chrome, side, at);
+            let rail = icon_rail(ui, chrome, side, at, true);
+            if matches!(at, Edge::Left | Edge::Top) {
                 let _ = root.clone().child(rail).child(body.clone()).child(handle);
             } else {
                 let _ = root.clone().child(handle).child(body.clone()).child(rail);
@@ -603,24 +820,18 @@ fn mount(
     }
 }
 
-fn thin_strip(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
+fn thin_strip(ui: &Ui, chrome: &WorkspaceChrome, side: Side, at: Edge) -> El {
     let colors = ui.theme().colors.clone();
     let line = hairline(&colors);
-    let label_id = if side == Side::Left {
-        "rail-expand-left"
-    } else {
-        "rail-expand-right"
+    let label_id = match at {
+        Edge::Left => "rail-expand-left",
+        Edge::Right => "rail-expand-right",
+        Edge::Top => "rail-expand-top",
+        Edge::Bottom => "rail-expand-bottom",
     };
-    let edge = if side == Side::Left {
-        BorderEdge::End
-    } else {
-        BorderEdge::Start
-    };
-    let glyph = if side == Side::Left {
-        w::Icon::ChevronRight
-    } else {
-        w::Icon::ChevronLeft
-    };
+    let edge = inner(at);
+    let glyph = arrow(at, true);
+    let drag_chrome = chrome.clone();
     let chrome = chrome.clone();
     let u = ui.clone();
     let btn = ui
@@ -629,9 +840,8 @@ fn thin_strip(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
         .align(Align::Center)
         .justify(Justify::Center)
         .layout(|l| {
-            l.width = Length::Px(THIN_W);
-            l.min_width = Length::Px(THIN_W);
-            l.height = Length::Percent(1.0);
+            along(l, at, Length::Percent(1.0));
+            across(l, at, THIN_W);
             l.shrink = 0.0;
         })
         .style(
@@ -654,68 +864,63 @@ fn thin_strip(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
         let u = ui.clone();
         move || messages().text(&u, label_id)
     });
-    btn
+    draggable(ui, btn, &drag_chrome, side)
 }
 
-fn icon_rail(ui: &Ui, chrome: &WorkspaceChrome, side: Side, open: bool) -> El {
+fn icon_rail(ui: &Ui, chrome: &WorkspaceChrome, side: Side, at: Edge, open: bool) -> El {
     let colors = ui.theme().colors.clone();
     let line = hairline(&colors);
-    let edge = if side == Side::Left {
-        BorderEdge::End
-    } else {
-        BorderEdge::Start
-    };
-    let label_id = if side == Side::Left {
-        "rail-left"
-    } else {
-        "rail-right"
+    let edge = inner(at);
+    let label_id = match at {
+        Edge::Left => "rail-left",
+        Edge::Right => "rail-right",
+        Edge::Top => "rail-top",
+        Edge::Bottom => "rail-bottom",
     };
     let rail_bg = colors.card.mix_oklab(colors.bg, 0.08);
-    let mut rail = ui
-        .el("slide_rail")
-        .column()
+    let rail = ui.el("slide_rail");
+    let (rail, pad) = if at.flat() { (rail.row(), (0.0, 8.0)) } else { (rail.column(), (8.0, 0.0)) };
+    let mut rail = rail
         .align(Align::Center)
         .gap(crate::tokens::space() * 1.0)
         .padding(Insets {
-            top: 8.0,
-            end: 0.0,
-            bottom: 8.0,
-            start: 0.0,
+            top: pad.0,
+            end: pad.1,
+            bottom: pad.0,
+            start: pad.1,
         })
         .layout(|l| {
-            l.width = Length::Px(RAIL_W);
-            l.min_width = Length::Px(RAIL_W);
-            l.height = Length::Percent(1.0);
+            along(l, at, Length::Percent(1.0));
+            across(l, at, RAIL_W);
             l.shrink = 0.0;
         })
         .style(
             StylePatch::new()
                 .background(rail_bg)
+                .background_layers([crate::tokens::sheen(&colors)])
                 .border_side(edge, BorderSide::new(1.0, line.with_alpha(0.85))),
         )
         .semantics({
             let u = ui.clone();
             move || Semantics::new(Role::Toolbar).label(messages().text(&u, label_id))
         })
-        .child(chevron_button(ui, chrome, side, open));
+        .child(grip(ui, chrome, side, at))
+        .child(chevron_button(ui, chrome, side, at, open));
 
     let active = chrome.layout.get().slide(side);
     for id in layout::ALL_SLIDES {
         rail = rail.child(slide_button(ui, chrome, side, id, id == active, open));
         if id == SlideId::Settings {
-            rail = rail.child(rail_divider(ui, &colors));
+            rail = rail.child(rail_divider(ui, &colors, at));
         }
     }
-    rail.child(w::spacer(ui))
-        .child(collapse_button(ui, chrome, side))
+    let rail = rail.child(w::spacer(ui)).child(collapse_button(ui, chrome, side));
+    draggable(ui, rail, chrome, side)
 }
 
-fn chevron_button(ui: &Ui, chrome: &WorkspaceChrome, side: Side, open: bool) -> El {
+fn chevron_button(ui: &Ui, chrome: &WorkspaceChrome, side: Side, at: Edge, open: bool) -> El {
     let colors = ui.theme().colors.clone();
-    let glyph = match (side, open) {
-        (Side::Left, true) | (Side::Right, false) => w::Icon::ChevronLeft,
-        (Side::Left, false) | (Side::Right, true) => w::Icon::ChevronRight,
-    };
+    let glyph = arrow(at, !open);
     let label_id = if open {
         "rail-collapse-panel"
     } else {
@@ -781,17 +986,18 @@ fn collapse_button(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
     )
 }
 
-fn rail_divider(ui: &Ui, colors: &remedy_ui::style::ColorRoles) -> El {
+fn rail_divider(ui: &Ui, colors: &remedy_ui::style::ColorRoles, at: Edge) -> El {
     let line = hairline(colors).with_alpha(0.8);
     ui.el("rail_rule")
         .layout(|l| {
-            l.width = Length::Px(20.0);
-            l.height = Length::Px(1.0);
+            let (long, short, gap) = (Length::Px(20.0), Length::Px(1.0), 4.0);
+            (l.width, l.height) = if at.flat() { (short, long) } else { (long, short) };
+            let (v, h) = if at.flat() { (0.0, gap) } else { (gap, 0.0) };
             l.margin = Insets {
-                top: 4.0,
-                end: 0.0,
-                bottom: 4.0,
-                start: 0.0,
+                top: v,
+                end: h,
+                bottom: v,
+                start: h,
             };
             l.shrink = 0.0;
         })
@@ -1017,7 +1223,7 @@ fn settings_slide(ui: &Ui) -> El {
 
 pub(crate) const RESIZE_DRAG_THRESHOLD: f32 = 4.0;
 
-fn resize_handle(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
+fn resize_handle(ui: &Ui, chrome: &WorkspaceChrome, side: Side, at: Edge) -> El {
     let colors = ui.theme().colors.clone();
     let line = hairline(&colors).with_alpha(0.7);
     let drag: Rc<Cell<Option<(f32, u32, bool)>>> = Rc::new(Cell::new(None));
@@ -1028,29 +1234,35 @@ fn resize_handle(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
     let chrome_down = chrome.clone();
     let chrome_move = chrome.clone();
     let chrome_key = chrome.clone();
-    let label_id = if side == Side::Left {
-        "rail-resize-left"
-    } else {
-        "rail-resize-right"
+    let label_id = match at {
+        Edge::Left => "rail-resize-left",
+        Edge::Right => "rail-resize-right",
+        Edge::Top => "rail-resize-top",
+        Edge::Bottom => "rail-resize-bottom",
+    };
+    // Where the pointer is across the rail, growing as the panel does.
+    let reach = move |p: Point| match at {
+        Edge::Left => p.x,
+        Edge::Right => -p.x,
+        Edge::Top => p.y,
+        Edge::Bottom => -p.y,
     };
     let hot = Signal::new(false);
     let grip = ui.theme().colors.accent;
-    let handle = ui
-        .el("resize_handle")
-        .row()
+    let handle = ui.el("resize_handle");
+    let handle = if at.flat() { handle.column() } else { handle.row() }
         .align(Align::Stretch)
         .justify(Justify::Center)
         .layout(|l| {
-            l.width = Length::Px(HANDLE_W);
-            l.min_width = Length::Px(HANDLE_W);
-            l.height = Length::Percent(1.0);
+            along(l, at, Length::Percent(1.0));
+            across(l, at, HANDLE_W);
             l.shrink = 0.0;
         })
         .child(
             ui.el("resize_hairline")
                 .layout(|l| {
-                    l.width = Length::Px(2.0);
-                    l.height = Length::Percent(1.0);
+                    along(l, at, Length::Percent(1.0));
+                    across(l, at, 2.0);
                 })
                 // Lights up under the pointer: the pane edge can be dragged.
                 .style(move || {
@@ -1059,7 +1271,7 @@ fn resize_handle(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
                         .radius(crate::tokens::corner(crate::tokens::Corner::Small))
                 }),
         )
-        .cursor(remedy_ui::input::Cursor::ColResize)
+        .cursor(if at.flat() { remedy_ui::input::Cursor::RowResize } else { remedy_ui::input::Cursor::ColResize })
         .on_hover(move |on| hot.set(on))
         .focusable(true)
         .on_pointer(move |e| match e.phase {
@@ -1068,8 +1280,8 @@ fn resize_handle(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
                     start.set(None);
                     chrome_down.set_width(side, RAIL_WIDTH_DEFAULT);
                 } else {
-                    let width = chrome_down.layout().width(side);
-                    start.set(Some((e.position.x, width, false)));
+                    let width = body_size(at, chrome_down.layout().width(side), ui_ptr.window_size().height);
+                    start.set(Some((reach(e.position), width, false)));
                 }
                 true
             }
@@ -1078,11 +1290,7 @@ fn resize_handle(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
             }
             PointerPhase::Move => match move_drag.get() {
                 Some((x0, w0, started)) => {
-                    let dx = if side == Side::Left {
-                        e.position.x - x0
-                    } else {
-                        x0 - e.position.x
-                    };
+                    let dx = reach(e.position) - x0;
                     if started || dx.abs() >= RESIZE_DRAG_THRESHOLD {
                         move_drag.set(Some((x0, w0, true)));
                         let next = f64::from(w0) + f64::from(dx);
@@ -1095,7 +1303,7 @@ fn resize_handle(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
             PointerPhase::Up | PointerPhase::Cancel => end_drag.take().is_some(),
             _ => false,
         })
-        .on_key(move |e| resize_key(e, &chrome_key, side))
+        .on_key(move |e| resize_key(e, &chrome_key, side, at))
         .semantics({
             let chrome = chrome.clone();
             let ui = ui.clone();
@@ -1114,7 +1322,7 @@ fn resize_handle(ui: &Ui, chrome: &WorkspaceChrome, side: Side) -> El {
     handle
 }
 
-fn resize_key(e: &KeyEvent, chrome: &WorkspaceChrome, side: Side) -> bool {
+fn resize_key(e: &KeyEvent, chrome: &WorkspaceChrome, side: Side, at: Edge) -> bool {
     if e.composing || !e.pressed {
         return false;
     }
@@ -1123,8 +1331,10 @@ fn resize_key(e: &KeyEvent, chrome: &WorkspaceChrome, side: Side) -> bool {
     let next = match e.key {
         Key::Home => RAIL_WIDTH_MIN as i32,
         Key::End => RAIL_WIDTH_MAX as i32,
-        Key::ArrowLeft => current + if side == Side::Left { -step } else { step },
-        Key::ArrowRight => current + if side == Side::Left { step } else { -step },
+        Key::ArrowLeft if !at.flat() => current + if at == Edge::Left { -step } else { step },
+        Key::ArrowRight if !at.flat() => current + if at == Edge::Left { step } else { -step },
+        Key::ArrowUp if at.flat() => current + if at == Edge::Top { -step } else { step },
+        Key::ArrowDown if at.flat() => current + if at == Edge::Top { step } else { -step },
         _ => return false,
     };
     chrome.set_width(side, clamp_rail_width(f64::from(next), current as u32));
