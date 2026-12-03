@@ -2,13 +2,14 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-This build is **v2.3.0**.
+This build is **v2.3.1**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.3.1 — Approval cards always show](#231---approval-cards-always-show)
 - [2.3.0 — Clean view and fewer questions](#230---clean-view-and-fewer-questions)
 - [2.2.0 — Tool scripts](#220---tool-scripts)
 - [2.1.22 — In-app update and relaunch](#2122---in-app-update-and-relaunch)
@@ -56,6 +57,11 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.3.1 - Approval cards always show
+
+- **No more silent waits.** When Remedy asked to hand work to another agent (or any other approval), the card could fail to appear in Studio, and the chat waited on a question you never saw. The card now always shows.
+- **Clean view switch.** Switching Clean while a download was showing could crash the window. Fixed.
 
 ## 2.3.0 - Clean view and fewer questions
 

@@ -80,6 +80,41 @@ type approvalQueue struct {
 	// the owner can see afterwards what they were asked and what they decided.
 	// Nil in tests and before the server wires it.
 	observer func(sessionID, id, tool, summary, decision string)
+	// blockingChanged fires when an item gains its first waiter or loses its
+	// last one: "blocking" in the public row flips, and the desktop shows only
+	// blocking cards. The "asked" event fires before the turn starts waiting,
+	// so without this a window that fetched in between never showed the card.
+	blockingChanged func(sessionID string)
+}
+
+// SetBlockingHook installs the sink for blocking flips (see blockingChanged).
+func (q *approvalQueue) SetBlockingHook(fn func(sessionID string)) {
+	if q == nil {
+		return
+	}
+	q.mu.Lock()
+	q.blockingChanged = fn
+	q.mu.Unlock()
+}
+
+func (item *pendingApproval) sid() string {
+	if item.SessionID == nil {
+		return ""
+	}
+	return *item.SessionID
+}
+
+// announceBlocking calls the blocking hook outside the queue lock.
+func (q *approvalQueue) announceBlocking(sids []string) {
+	q.mu.Lock()
+	fn := q.blockingChanged
+	q.mu.Unlock()
+	if fn == nil {
+		return
+	}
+	for _, sid := range sids {
+		fn(sid)
+	}
 }
 
 // SetObserver installs the approval-activity sink (see observer).
@@ -455,6 +490,7 @@ func (q *approvalQueue) WaitAll(ctx context.Context, ids []string) (bool, error)
 	// unblocks the turn immediately, regardless of the order of the cards.
 	resolved := make(chan approvalResolveResult, len(ids))
 	waiting := make([]string, 0, len(ids))
+	var flipped []string
 	q.mu.Lock()
 	for _, id := range ids {
 		item := q.items[id]
@@ -472,16 +508,25 @@ func (q *approvalQueue) WaitAll(ctx context.Context, ids []string) (bool, error)
 		if item.Status == "approved" {
 			continue
 		}
+		if len(q.waiters[id]) == 0 {
+			flipped = append(flipped, item.sid())
+		}
 		q.waiters[id] = append(q.waiters[id], resolved)
 		waiting = append(waiting, id)
 	}
 	q.mu.Unlock()
+	q.announceBlocking(flipped)
 	defer func() {
+		var unblocked []string
 		q.mu.Lock()
-		defer q.mu.Unlock()
 		for _, id := range waiting {
 			q.removeWaiterLocked(id, resolved)
+			if item := q.items[id]; item != nil && item.Status == "pending" && len(q.waiters[id]) == 0 {
+				unblocked = append(unblocked, item.sid())
+			}
 		}
+		q.mu.Unlock()
+		q.announceBlocking(unblocked)
 	}()
 	for range waiting {
 		select {

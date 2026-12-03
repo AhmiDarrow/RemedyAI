@@ -32,7 +32,7 @@ import (
 
 // Version is the shipped product version the Web UI and update check report.
 // It follows the desktop (desktop/remedyui/Cargo.toml), not the Python package.
-const Version = "2.3.0"
+const Version = "2.3.1"
 
 // Config controls the minimal local API server.
 type Config struct {
@@ -230,6 +230,9 @@ func New(cfg Config) (*Server, error) {
 	// window updates its approval banner at once instead of polling for it.
 	s.approvals.SetObserver(func(sessionID, id, tool, summary, decision string) {
 		s.turns.RecordApproval(sessionID, id, tool, summary, decision)
+		s.publishSessionEvent(SessionEvent{Type: "approvals_changed", SessionID: sessionID})
+	})
+	s.approvals.SetBlockingHook(func(sessionID string) {
 		s.publishSessionEvent(SessionEvent{Type: "approvals_changed", SessionID: sessionID})
 	})
 	// Partner trust loop: Auto/Full must unlock coding mutations; Ask must

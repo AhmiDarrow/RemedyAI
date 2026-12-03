@@ -1,6 +1,8 @@
 //! Title-bar download strip, and the "a new version is ready" chip when nothing is downloading.
 
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -43,6 +45,9 @@ impl Downloads {
         };
         self.started.set(true);
         let jobs = self.jobs.clone();
+        // Set false on the UI thread once the strip that owns `jobs` is gone
+        // (a view rebuild disposes it); the poller then stops.
+        let alive = Arc::new(AtomicBool::new(true));
         thread::Builder::new()
             .name("remedy-downloads".into())
             .spawn(move || {
@@ -54,7 +59,13 @@ impl Downloads {
                     // Quick while bytes move; idle it only has to notice a new download.
                     let pause = if next.is_empty() { 8 } else { 2 };
                     let jobs = jobs.clone();
-                    if waker.post(move || jobs.set(next)).is_err() {
+                    let flag = alive.clone();
+                    let posted = waker.post(move || {
+                        if jobs.try_set(next).is_err() {
+                            flag.store(false, Ordering::Relaxed);
+                        }
+                    });
+                    if posted.is_err() || !alive.load(Ordering::Relaxed) {
                         break;
                     }
                     thread::sleep(Duration::from_secs(pause));

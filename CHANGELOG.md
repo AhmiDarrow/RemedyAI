@@ -4,6 +4,14 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-02
+
+### Fixed
+
+- Approvals: a card Remedy asks for now always shows in Studio. The runtime announced the request before the turn started waiting on it, so a window that fetched in between saw it as not blocking, hid it, and was never told again; the turn then waited unseen. The runtime now also announces when a request starts and stops blocking.
+- Desktop: the download strip's poller stops when the strip is rebuilt (switching Clean view) instead of crashing on its next update.
+- Release script: waits for the GitHub run of the tag's commit, not an older run of a deleted and re-pushed tag.
+
 ## [2.3.0] - 2026-12-02
 
 ### Added
