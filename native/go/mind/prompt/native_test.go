@@ -106,15 +106,32 @@ func TestNativeSystemIsTheSameForEveryMessageOfASession(t *testing.T) {
 		t.Error("a work request must not be told to be brief")
 	}
 	sys, ctx := sectionNames(first)
-	for _, name := range []string{"system_prompt", "runtime_info", "isolation", "contract", "builder", "approvals"} {
+	for _, name := range []string{"system_prompt", "runtime_info", "isolation", "builder", "approvals"} {
 		if !hasName(sys, name) {
 			t.Errorf("system sections %v lack %q", sys, name)
 		}
 	}
-	for _, name := range []string{"soul", "workspace", "memory", "skills"} {
+	// Each of these only repeated what the system prompt or the workspace
+	// block already says, on every request.
+	for _, name := range []string{"contract", "access_reminder"} {
+		if hasName(sys, name) {
+			t.Errorf("system sections %v still carry %q", sys, name)
+		}
+	}
+	for _, name := range []string{"soul", "workspace", "memory"} {
 		if !hasName(ctx, name) {
 			t.Errorf("context sections %v lack %q", ctx, name)
 		}
+	}
+	// Small talk carries no skills list; a work request does.
+	if hasName(ctx, "skills") {
+		t.Errorf("small talk carries the skills catalog: %v", ctx)
+	}
+	if _, ctx2 := sectionNames(second); !hasName(ctx2, "skills") {
+		t.Errorf("a work request lacks the skills catalog: %v", ctx2)
+	}
+	if strings.Count(first.System+first.Context, "Identity: you are") > 1 {
+		t.Error("the identity line is said twice")
 	}
 	if first.Goal != "hello" {
 		t.Errorf("goal = %q", first.Goal)

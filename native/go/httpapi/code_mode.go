@@ -150,10 +150,12 @@ func (r *CognitionTurnRunner) codeCatalog() []codeCatalogEntry {
 	var out []codeCatalogEntry
 	for _, d := range r.Registry.List() {
 		if callable[d.ID] {
+			args := codeSignature(d.ID, tools.ModelInputSchema(d.InputSchema))
 			out = append(out, codeCatalogEntry{
 				ID:          d.ID,
-				Signature:   codeSignature(d.ID, tools.ModelInputSchema(d.InputSchema)) + codeReturns(d.OutputSchema),
+				Signature:   args + codeReturns(d.OutputSchema),
 				Description: firstSentence(d.Description),
+				brief:       args + " — " + briefDescription(d.Description),
 			})
 		}
 	}
@@ -177,7 +179,7 @@ func (r *CognitionTurnRunner) codeRunDescriptor() providers.RegistryTool {
 			connectors[server]++
 			continue
 		}
-		lines = append(lines, t.Signature+" — "+t.Description)
+		lines = append(lines, t.brief)
 	}
 	servers := make([]string, 0, len(connectors))
 	for name := range connectors {
@@ -199,7 +201,8 @@ func (r *CognitionTurnRunner) codeRunDescriptor() providers.RegistryTool {
 		"- `await parallel([{tool: \"web.fetch\", args: {...}}, ...])` does the same and gives {error} for a failed call " +
 		"instead of throwing.\n" +
 		"- `search(\"what you need\")` finds tools by what they do; `help(\"sessions.search\")` gives one tool's full " +
-		"description and argument schema.\n" +
+		"description, argument schema and what it returns. Check a result's shape with help() or print() before you " +
+		"rely on a field the list below does not show.\n" +
 		"- `state` is an object kept between your run calls in this chat: store progress, partial results or a cursor.\n" +
 		"- `print(...)` adds a line to the output; `return` a value to send it back (objects come back as JSON).\n" +
 		"- Images a tool returns (screenshots) are attached to the result.\n" +
@@ -371,6 +374,32 @@ func firstSentence(s string) string {
 	return s
 }
 
+// briefDescription is a tool's description cut to what picking the tool
+// needs: the first sentence, without asides in parentheses or how it is
+// implemented, at most briefDescriptionMax characters.
+func briefDescription(s string) string {
+	s = firstSentence(s)
+	s = parenAside.ReplaceAllString(s, "")
+	if i := strings.Index(s, " via "); i > 0 {
+		s = s[:i]
+	}
+	s = strings.TrimRight(strings.TrimSpace(s), ".;,:")
+	if r := []rune(s); len(r) > briefDescriptionMax {
+		cut := string(r[:briefDescriptionMax])
+		if i := strings.LastIndex(cut, " "); i > briefDescriptionMax/2 {
+			cut = cut[:i]
+		}
+		s = strings.TrimRight(cut, ".;,: —-") + "…"
+	}
+	return s
+}
+
+const briefDescriptionMax = 80
+
+// parenAside is a parenthetical phrase ("(fail closed)"); a word or a
+// coordinate pair in parentheses ("(S)", "(x1,y1)") has no space and stays.
+var parenAside = regexp.MustCompile(`\s+\([^()]* [^()]*\)`)
+
 // codeModeTools runs `run` and passes every other call straight through.
 type codeModeTools struct {
 	direct   cognition.ToolExecutor // calls the model makes itself
@@ -407,6 +436,11 @@ type codeCatalogEntry struct {
 	ID          string `json:"id"`
 	Signature   string `json:"signature"`
 	Description string `json:"description"`
+	// brief is the tool's line in the run description: its arguments and a
+	// few words on what it does. The return shape and the full description
+	// stay with search() and help(), so the description, sent on every
+	// request, stays short.
+	brief string
 }
 
 // codeScriptStates holds each chat's script `state` (as JSON), kept in the
@@ -682,7 +716,11 @@ func (c *codeModeTools) run(ctx context.Context, call cognition.ToolCall) cognit
 		if err != nil || !modelVisibleTool(id) {
 			return "no tool named " + id + "; search(\"...\") finds tools by what they do"
 		}
-		return d.ID + ": " + d.Description + "\nArguments (JSON schema): " + string(tools.ModelInputSchema(d.InputSchema))
+		out := d.ID + ": " + d.Description + "\nArguments (JSON schema): " + string(tools.ModelInputSchema(d.InputSchema))
+		if ret := codeReturns(d.OutputSchema); ret != "" {
+			out += "\nReturns" + strings.TrimPrefix(ret, " →")
+		}
+		return out
 	})
 	_ = vm.Set("__print", func(s string) {
 		mu.Lock()

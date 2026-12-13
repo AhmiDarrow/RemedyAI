@@ -297,6 +297,19 @@ func workspaceBlock(p project) string {
 	return strings.Join(lines, "\n")
 }
 
+// nativeWorkspaceBlock is workspaceBlock for the native prompt: the same
+// facts, naming the tools the runtime actually has (read, write, edit, glob,
+// grep, bash) instead of the Python worker's.
+func nativeWorkspaceBlock(p project) string {
+	return nativeToolNames.Replace(workspaceBlock(p))
+}
+
+var nativeToolNames = strings.NewReplacer(
+	"Coding without a focus folder is first-class — list_dir / repo_search / file_* with absolute paths anywhere in scope.",
+	"Coding without a focus folder is fine: read, glob, grep and edit take absolute paths anywhere in scope.",
+	"**file_write / file_edit and mutating shell commands", "**write / edit and mutating shell commands",
+)
+
 // isolationLine is session_continuity.session_isolation_system_line.
 func isolationLine(sessionID, projectPath string) string {
 	if sessionID == "" && projectPath == "" {
