@@ -90,6 +90,8 @@ fn start_mock(state: Arc<Mock>) -> SocketAddr {
                     json(&mut s, r#"{"sessions":[{"id":"1","title":"New chat"}]}"#);
                 } else if path.starts_with("/api/models") {
                     json(&mut s, r#"{"models":[]}"#);
+                } else if path.starts_with("/api/ping") || path.starts_with("/api/status") {
+                    json(&mut s, r#"{"ok":true}"#);
                 } else {
                     json(&mut s, r#"{}"#);
                 }
@@ -128,7 +130,7 @@ fn a_saved_endpoint_answers_the_next_message_without_a_restart() {
     thread::sleep(Duration::from_millis(30));
 
     let studio = Studio::new();
-    studio.attach_client(Client::new(&format!("http://{addr}"), Some("test-token-1")));
+    studio.attach_client(Client::new(&format!("http://{addr}"), None));
     let mut app = TestApp::window({
         let studio = studio.clone();
         move |ui, _| {
@@ -140,7 +142,10 @@ fn a_saved_endpoint_answers_the_next_message_without_a_restart() {
         pump_until(&mut app, 5, move |app| {
             s.provider.get() == "xai" && app.find(Role::Button, "What can you help with?").is_some()
         }),
-        "the picker starts on the old provider"
+        "the picker starts on the old provider: {:?} {:?} {:?}",
+        studio.provider.get(),
+        studio.picker_status.get(),
+        app.ui().map(|ui| ui.reader_view().into_iter().filter_map(|n| n.name).take(40).collect::<Vec<_>>())
     );
 
     // Settings saves the endpoint and makes it the chat model; the runtime says so.
