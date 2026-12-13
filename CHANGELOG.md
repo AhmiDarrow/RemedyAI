@@ -4,6 +4,26 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-13
+
+### Added
+
+- `remedy version` prints the version, like `remedy --version`.
+
+### Changed
+
+- A request longer than the model's context window is said in a sentence with what to do (start a new chat, pick a larger model, or set the model's context window so Remedy shortens the chat), instead of "the provider refused the request (400)".
+- Desktop: the updater's signature and installer check messages are in Spanish, Polish and Japanese too.
+- Desktop and web: a reply stream that arrives in large pieces, such as a turn replayed when a chat is opened, is read in one pass instead of once per line.
+- The memory-backup skill points Remedy at `remedy memory backup` instead of copying the database file.
+
+### Fixed
+
+- Messengers: a reply in Japanese, Chinese, Russian or with emoji is no longer cut inside a character. Telegram and Discord refused such a part, so the reply did not arrive. Replies are split by the messenger's own count of characters, so a reply in another script is no longer split into two or three times as many messages as needed.
+- Messengers: a chat named after a messenger user or group with a long name in another script no longer ends in a broken character.
+- Memory search results, chat previews, imported chat titles and connector or provider errors that are shortened no longer end in a broken character.
+- The memory-backup skill's script copies a consistent snapshot of the database, recent chats included, and checks it. A plain copy of the file missed whatever Remedy had not yet written back, which could be every recent chat. The copy honours `REMEDY_HOME` and is readable only by you.
+
 ## [2.4.0] - 2026-12-03
 
 ### Added
