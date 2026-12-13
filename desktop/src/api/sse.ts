@@ -73,15 +73,19 @@ export function createSseParser(onFrame: SseFrameHandler): SseParser {
     }
   }
 
+  // Lines are read in place and the buffer is cut once per chunk: a long
+  // replay arriving in one chunk costs its length, not length × lines.
   const drain = () => {
+    let start = 0
     let nl = buffer.indexOf('\n')
     while (nl >= 0) {
-      let line = buffer.slice(0, nl)
+      let line = buffer.slice(start, nl)
       if (line.endsWith('\r')) line = line.slice(0, -1)
-      buffer = buffer.slice(nl + 1)
+      start = nl + 1
       handleLine(line)
-      nl = buffer.indexOf('\n')
+      nl = buffer.indexOf('\n', start)
     }
+    if (start > 0) buffer = buffer.slice(start)
   }
 
   return {

@@ -35,7 +35,7 @@ cd native/go && go build -o remedy ./cmd/remedy-runtime
 ### Verify
 
 ```bash
-remedy --version   # prints the installed version
+remedy --version   # prints the installed version (also: remedy version)
 remedy --help      # Lists all commands
 ```
 
