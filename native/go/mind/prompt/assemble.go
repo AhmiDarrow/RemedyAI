@@ -212,6 +212,11 @@ var skillGreetings = map[string]bool{
 
 // skillsPart is the skills catalog part of build_turn_context.
 func (t *turn) skillsPart() (string, []string) {
+	return t.skillsCatalog(24, 140)
+}
+
+// skillsCatalog lists at most limit skills, each description cut to descMax.
+func (t *turn) skillsCatalog(limit, descMax int) (string, []string) {
 	reg := t.env.Skills
 	count := 0
 	if reg != nil {
@@ -226,13 +231,13 @@ func (t *turn) skillsPart() (string, []string) {
 	}
 	var lines []string
 	if st := t.env.State; st != nil && len(st.WarmSkills) >= 3 && taskQ == "" {
-		lines = append(lines, st.WarmSkills[:min(24, len(st.WarmSkills))]...)
+		lines = append(lines, st.WarmSkills[:min(limit, len(st.WarmSkills))]...)
 	}
 	if len(lines) == 0 {
-		for _, row := range reg.Rank(taskQ, 24, t.proj.Active) {
+		for _, row := range reg.Rank(taskQ, limit, t.proj.Active) {
 			desc := pyStrip(row.Description)
-			if cpLen(desc) > 140 {
-				desc = cut(desc, 137) + "…"
+			if cpLen(desc) > descMax {
+				desc = cut(desc, descMax-3) + "…"
 			}
 			lines = append(lines, "- **"+row.Name+"** ["+row.Status+"]: "+desc)
 		}

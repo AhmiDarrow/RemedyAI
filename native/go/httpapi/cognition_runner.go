@@ -182,6 +182,22 @@ func (r *CognitionTurnRunner) modelForTurn(req TurnRequest) cognition.Model {
 	return r.Model
 }
 
+// dropToolsForTurn takes the tool definitions off a model resolved for this
+// turn alone, when its system says to answer without tools: a local model's
+// small talk would otherwise prefill thousands of tokens of tools it is told
+// not to use. A model the runner holds across turns is left as it is.
+func (r *CognitionTurnRunner) dropToolsForTurn(live cognition.Model) {
+	if r == nil || r.forcePrimary != nil || (strings.TrimSpace(r.HomeDir) == "" && r.Model != nil) {
+		return
+	}
+	if g, ok := live.(*gpuScheduledModel); ok {
+		live = g.inner
+	}
+	if adv, ok := live.(providers.ToolAdvertiser); ok {
+		adv.SetTools(nil)
+	}
+}
+
 type assembledPrompt struct {
 	System string
 	// Goal is the user message text for this turn (prompt.assemble may rewrite
@@ -190,6 +206,8 @@ type assembledPrompt struct {
 	// Context is this turn's context note (native prompt only). It goes just
 	// before the owner's message so earlier turns stay a cacheable prefix.
 	Context string
+	// NoTools: the system tells the model to answer without tools.
+	NoTools bool
 }
 
 func (r *CognitionTurnRunner) assemblePrompt(req TurnRequest) (assembledPrompt, error) {
@@ -219,7 +237,7 @@ func (r *CognitionTurnRunner) assemblePrompt(req TurnRequest) (assembledPrompt, 
 	if strings.TrimSpace(n.System) == "" {
 		return assembledPrompt{}, errors.New("native prompt returned empty system")
 	}
-	return assembledPrompt{System: n.System, Context: n.Context, Goal: firstNonEmpty(n.Goal, req.Prompt)}, nil
+	return assembledPrompt{System: n.System, Context: n.Context, Goal: firstNonEmpty(n.Goal, req.Prompt), NoTools: n.NoTools}, nil
 }
 
 func (r *CognitionTurnRunner) RunTurn(ctx context.Context, req TurnRequest, emit func(string) error) error {
@@ -257,6 +275,9 @@ func (r *CognitionTurnRunner) RunTurn(ctx context.Context, req TurnRequest, emit
 		seed.System = assembled.System
 		userText = assembled.Goal
 		turnContext = assembled.Context
+		if assembled.NoTools {
+			r.dropToolsForTurn(live)
+		}
 	}
 	// Runs after the reply; a failure never changes the finished turn.
 	defer r.scheduleTurnEnd(req, &out)
