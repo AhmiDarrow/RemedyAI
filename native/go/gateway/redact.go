@@ -35,10 +35,7 @@ func RedactSecrets(text string) string {
 // SafeErr truncates and redacts an error-ish value for logs.
 func SafeErr(msg any) string {
 	s := RedactSecrets(strings.TrimSpace(stringifyErr(msg)))
-	if len(s) > 200 {
-		return s[:200]
-	}
-	return s
+	return trimRunes(s, 200)
 }
 
 func stringifyErr(msg any) string {

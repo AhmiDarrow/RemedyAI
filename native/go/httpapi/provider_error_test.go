@@ -19,6 +19,13 @@ func TestProviderErrorsSayWhatToDo(t *testing.T) {
 		{`openai-compat HTTP 429: {"error":"slow down"}`, "Wait a little, then send continue. It says: slow down.", "{"},
 		{`Post "http://127.0.0.1:8787/v1/chat/completions": dial tcp 127.0.0.1:8787: connectex: refused`, "local model is not running", "8787"},
 		{`Post "https://api.anthropic.com/v1/messages": dial tcp: lookup api.anthropic.com: no such host`, "Check the internet connection", "https"},
+		{`openai-compat HTTP 400: {"error":{"message":"This model's maximum context length is 128000 tokens. However, your messages resulted in 131072 tokens.","code":"context_length_exceeded"}}`,
+			"longer than this model can take in", "refused the request"},
+		{`anthropic HTTP 400: {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}`,
+			"Settings → Reasoning and context", "refused the request"},
+		{`openai-compat HTTP 400: {"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error"}}`,
+			"Start a new chat", "{"},
+		{`openai-compat HTTP 429: {"error":{"message":"Too many tokens per minute"}}`, "Wait a little", "longer than"},
 	}
 	for _, c := range cases {
 		got := redactStreamError(errors.New(c.err))

@@ -266,9 +266,7 @@ func safeFilenameStem(title string) string {
 	if safe == "" {
 		safe = "Session"
 	}
-	if len(safe) > 60 {
-		safe = safe[:60]
-	}
+	safe = clipUTF8(safe, 60)
 	return safe
 }
 
@@ -427,9 +425,7 @@ func loadBuildTodos(root string) []buildTodoItem {
 		if content == "" || content == "<nil>" {
 			continue
 		}
-		if len(content) > 240 {
-			content = content[:240]
-		}
+		content = clipUTF8(content, 240)
 		status := strings.ToLower(strings.TrimSpace(fmt.Sprint(m["status"])))
 		if _, ok := validTodoStatus[status]; !ok {
 			status = "pending"
@@ -478,7 +474,7 @@ func buildTimeline(messages []ChatMessage) []map[string]any {
 		role := strings.ToLower(strings.TrimSpace(msg.Role))
 		preview := strings.TrimSpace(contentAsString(msg.Content))
 		if len(preview) > 160 {
-			preview = preview[:157] + "…"
+			preview = clipUTF8(preview, 157) + "…"
 		}
 		created := ""
 		if c, ok := msg.CreatedAt.(string); ok {

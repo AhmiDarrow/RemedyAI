@@ -128,7 +128,7 @@ func (c *SlackChannel) Send(ctx context.Context, message, target string) (bool, 
 		return false, nil
 	}
 	status, body, err := c.apiJSON(ctx, http.MethodPost, "https://slack.com/api/chat.postMessage", c.botToken,
-		map[string]any{"channel": ch, "text": trimRunes(message, 3000)})
+		map[string]any{"channel": ch, "text": fitText(message, 3000)})
 	if err != nil {
 		log.Printf("slack: send failed: %s", SafeErr(err))
 		return false, err

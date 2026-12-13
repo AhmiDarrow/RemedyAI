@@ -513,9 +513,7 @@ func (s *sessionStore) SetMessengerOrigin(id, channel, externalChatID string, ex
 	}
 	if externalUser != nil {
 		u := strings.TrimSpace(*externalUser)
-		if len(u) > 120 {
-			u = u[:120]
-		}
+		u = clipUTF8(u, 120)
 		if u != "" {
 			sets = append(sets, "external_user = ?")
 			args = append(args, u)
