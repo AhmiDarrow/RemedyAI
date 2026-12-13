@@ -64,6 +64,7 @@ Earlier notes follow on this page, newest first.
 ## 2.4.2 - A new endpoint answers right away
 
 - **No restart after changing the model.** A custom endpoint you save in Settings, or a new provider or model, answers your next message. Until now the chat kept going to the old one until Remedy was restarted.
+- **Short messages cost less.** Small talk such as “hi” on a local model now uses about 100 input tokens instead of about 6,700, and on a cloud model the tool list is about a quarter smaller.
 
 ## 2.4.1 - Messenger replies in every language
 

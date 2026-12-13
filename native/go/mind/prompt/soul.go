@@ -26,7 +26,10 @@ type soulRequest struct {
 	contract bool // include_contract (and the one-time offers)
 	// offers makes the one-time offers without the contract, for the native
 	// layout where the contract sits in the system prompt.
-	offers      bool
+	offers bool
+	// lean leaves out the lines the native system prompt already carries
+	// (the identity line and the standing "grow with their life" line).
+	lean        bool
 	workThreads bool
 	provider    string
 	model       string
@@ -345,7 +348,10 @@ func soulBlock(env Env, req soulRequest) (string, error) {
 	if req.contract {
 		parts = append(parts, providerMuscleContract(req.provider, req.model, name))
 	}
-	lines := []string{"[Soul Field — " + name + "]", genderPresentationLine(gender, name)}
+	lines := []string{"[Soul Field — " + name + "]"}
+	if !req.lean {
+		lines = append(lines, genderPresentationLine(gender, name))
+	}
 	vow := pyStrip(f.IdentityVow)
 	if vow != "" {
 		lines = append(lines, "Vow: "+vow)
@@ -399,7 +405,9 @@ func soulBlock(env Env, req soulRequest) (string, error) {
 	if rel.HelpMode != "" {
 		lines = append(lines, "Help mode they like: "+rel.HelpMode)
 	}
-	lines = append(lines, "Grow with their life, goals, and work — not only the open file.")
+	if !req.lean {
+		lines = append(lines, "Grow with their life, goals, and work — not only the open file.")
+	}
 	if rel.CorrectionStyle != "" {
 		lines = append(lines, "Correction style: "+rel.CorrectionStyle)
 	}

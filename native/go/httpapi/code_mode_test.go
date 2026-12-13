@@ -423,3 +423,24 @@ func TestCodeModeBigResultOffsetsAreJavaScriptUnits(t *testing.T) {
 		t.Fatalf("note says %d shown, the model saw %d characters", shown, cyr)
 	}
 }
+
+// The run description lists each tool's arguments and a few words; help()
+// carries what the list leaves out, the return shape included.
+func TestCodeModeHelpGivesTheReturnShape(t *testing.T) {
+	c := newCodeMode(&fakeExec{}, fakePolicy{}, nil)
+	c.registry = NewCognitionTurnRunner(nil).Registry
+	res := runScript(t, c, context.Background(), `return help("glob")`)
+	out := string(res.Output)
+	if res.IsError || !strings.Contains(out, "Arguments (JSON schema)") || !strings.Contains(out, "Returns {") || !strings.Contains(out, "files: string[]") {
+		t.Fatalf("help must give the arguments and the return shape: %s", out)
+	}
+	for in, want := range map[string]string{
+		"Click at virtual-screen physical pixels via Zig SendInput/X11 (fail closed)":               "Click at virtual-screen physical pixels",
+		"Drag from (x1,y1) to (x2,y2) via Zig interpolated mouse path":                              "Drag from (x1,y1) to (x2,y2)",
+		"Fetch a public HTTP(S) URL as readable text (public addresses only; robots.txt respected)": "Fetch a public HTTP(S) URL as readable text",
+	} {
+		if got := briefDescription(in); got != want {
+			t.Errorf("briefDescription(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

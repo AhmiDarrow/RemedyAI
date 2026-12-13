@@ -43,7 +43,18 @@ type Native struct {
 	// Sections are the pieces of System, then of Context, for tests and
 	// diagnostics. Context sections follow the one named ContextMarker.
 	Sections []Section
+	// NoTools is true when the system tells the model to answer without
+	// tools (a local model's small talk), so the runtime sends none: their
+	// definitions would cost more than the whole prompt.
+	NoTools bool
 }
+
+// How much of the skills catalog a working turn lists. skill.search ranks
+// the rest on demand.
+const (
+	nativeSkillsListed = 12
+	nativeSkillDescMax = 100
+)
 
 // ContextMarker names the section that opens Context.
 const ContextMarker = "turn_marker"
@@ -80,21 +91,19 @@ func AssembleNative(env Env, input map[string]any) (Native, error) {
 
 	add(&sys, "system_prompt", buildSystemPromptWithUpdates(t.id, true, nativeWorkUpdatesLine(t.id.WorkUpdates)))
 	add(&sys, "runtime_info", runtimeInfo(t.bind, maxReactSteps))
+	// Voice, language, honesty and asking are in the system prompt above;
+	// this adds only what it does not already say.
 	add(&sys, "partner_communication", "Pick up from what the person just said. Answer their direct question first. "+
-		"Match their language, level of formality, and pace. Use plain first-person language and contractions where natural. "+
-		"Build familiarity through what you remember and do for them. Be honest that you’re an AI. "+
-		"If corrected, say briefly what you’ll change and follow through. If stuck, say what you learned, what it means for them, and what you can still do. "+
-		"Ask one grounded question when you need a decision. Keep working after an update when you can. "+
+		"If corrected, say briefly what you’ll change and follow through. "+
 		"Finish with the outcome and any real limitation. Skip stock greetings, repeated summaries, and promises you can’t verify.")
 	if !chat && !t.planMode && !in.Outside {
 		add(&sys, "personal_assistance", personalAssistanceRules)
 	}
 	add(&sys, "isolation", isolationLine(in.SessionID, t.proj.Active))
+	// The soul / muscle contract is not added: the identity preamble already
+	// says she is one being whose models come and go, and runtime_info names
+	// the current model.
 	soulOn := soulFieldEnabled(env.Config)
-	if soulOn {
-		name := pyStrip(normalizeAgentName(cfgStr(env.Config, "name")))
-		add(&sys, "contract", providerMuscleContract(t.bind.Provider, t.bind.Model, name))
-	}
 	if !chat {
 		add(&sys, "builder", builderAddendum(t.muscle))
 	}
@@ -118,6 +127,7 @@ func AssembleNative(env Env, input map[string]any) (Native, error) {
 		req.contract = false
 		req.offers = true
 		req.workThreads = !chat
+		req.lean = true
 		if s, err := soulBlock(env, req); err == nil {
 			add(&ctx, "soul", s)
 		}
@@ -126,7 +136,7 @@ func AssembleNative(env Env, input map[string]any) (Native, error) {
 			add(&ctx, "alive", a)
 		}
 	}
-	add(&ctx, "workspace", workspaceBlock(t.proj))
+	add(&ctx, "workspace", nativeWorkspaceBlock(t.proj))
 	// The owner's rules apply in every mode, chat included.
 	add(&ctx, "rules", instructionsBlock(t.proj.Active, env.Home))
 	if !chat {
@@ -141,13 +151,17 @@ func AssembleNative(env Env, input map[string]any) (Native, error) {
 			add(&ctx, "todos", src.Todos(in.SessionID))
 		}
 	}
-	skills, _ := t.skillsPart()
-	add(&ctx, "skills", skills)
+	smallTalk := isChatOnlyMessage(msg) || (msg != "" && isFeelingPresenceQuestion(msg))
+	// Small talk needs no skill list; skill.search finds one when work comes.
+	if !smallTalk {
+		skills, _ := t.skillsCatalog(nativeSkillsListed, nativeSkillDescMax)
+		add(&ctx, "skills", skills)
+	}
 	if !chat && !t.planMode {
 		add(&ctx, "away", awayGuidance(msg))
 		add(&ctx, "computer_use", computerUseGuidance(msg))
 	}
-	if isChatOnlyMessage(msg) || (msg != "" && isFeelingPresenceQuestion(msg)) {
+	if smallTalk {
 		// Small talk in a working mode: the rules above still apply, but this
 		// message wants an answer, not a build.
 		add(&ctx, "brief", "Reply to the person. Be brief.")
@@ -158,6 +172,7 @@ func AssembleNative(env Env, input map[string]any) (Native, error) {
 		// A small local model gets one short system written for its window
 		// instead of the two-part layout.
 		out.System = slimForLocalBinding(t, sys, ctx)
+		out.NoTools = localPlainChat(t.in.Message)
 		out.Sections = []Section{{Name: "local_slim_system", Text: out.System}}
 		return out, nil
 	}
@@ -170,12 +185,11 @@ func AssembleNative(env Env, input map[string]any) (Native, error) {
 }
 
 // ruleSections are the standing rules that follow from configuration alone.
+// The access reminder is not among them: the workspace block in the turn
+// context states the scope and what it allows.
 func (t *turn) ruleSections(chat bool) []Section {
 	var out []Section
 	add := func(name, text string) { out = append(out, Section{Name: name, Text: text}) }
-	if t.proj.Unset || t.proj.Scope == "full" {
-		add("access_reminder", accessReminderText)
-	}
 	switch approvalMode(t.env.Config) {
 	case "full":
 		add("approvals", approvalsFullText)
@@ -219,10 +233,16 @@ func slimForLocalBinding(t *turn, sys []Section, ctx []Section) string {
 	}
 	system := slimSystemForLocal(Join(head), Join(body), t.bind.Provider, t.bind.Model,
 		maxReactSteps, t.in.Message, t.env.LocalWindow)
-	msg := coerceText(t.in.Message)
-	if isPureTrivia(t.in.Message) || (msg != "" && (isChatOnlyMessage(msg) || isFeelingPresenceQuestion(msg))) {
+	if localPlainChat(t.in.Message) {
 		system += "\nYour name is " + normalizeAgentName(t.id.Name) +
 			". Answer directly and naturally in the person’s language. Match their tone."
 	}
 	return system
+}
+
+// localPlainChat is when slimSystemForLocal writes the short no-tools system:
+// trivia, small talk, or a question about how she is.
+func localPlainChat(message string) bool {
+	msg := coerceText(message)
+	return isPureTrivia(message) || (msg != "" && (isChatOnlyMessage(msg) || isFeelingPresenceQuestion(msg)))
 }
