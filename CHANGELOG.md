@@ -4,6 +4,13 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-13
+
+### Fixed
+
+- Desktop: a custom endpoint saved in Settings, or a new provider or model, answers the next message. Messages kept going to the old provider and model until the app was restarted.
+- Settings lists a newly saved custom endpoint right away.
+
 ## [2.4.1] - 2026-12-13
 
 ### Added
