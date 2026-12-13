@@ -22,7 +22,7 @@ func utf16Units(s string) int {
 func TestSplitNeverCutsInsideACharacter(t *testing.T) {
 	cases := map[string]string{
 		"japanese": strings.Repeat("日本語のテキスト", 1200),
-		"emoji":    strings.Repeat("🙂", 5000),
+		"emoji":    strings.Repeat("🙂", 8000),
 		"mixed":    strings.Repeat("слово 🙂 ", 2000),
 	}
 	for name, text := range cases {

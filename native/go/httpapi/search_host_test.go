@@ -149,6 +149,17 @@ func TestSearchHostFollowsTheWebToolsSetting(t *testing.T) {
 	for !healthy.Load() && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
+	// The start finishes before the stubs are put back, or it reads them as
+	// they are restored.
+	for time.Now().Before(deadline) {
+		h.mu.Lock()
+		busy := h.busy
+		h.mu.Unlock()
+		if !busy {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	if spawned.Load() != 1 {
 		t.Fatalf("spawned=%d want 1", spawned.Load())
 	}
