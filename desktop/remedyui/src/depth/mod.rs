@@ -15,6 +15,7 @@ pub(crate) mod drafts;
 
 pub(crate) mod logic;
 
+pub use actions::on_runtime_event;
 pub(crate) use actions::{
     add_paths, after_finish, apply_frame, approve_plan, ask_delete_skill, ask_remove_project,
     assign_project, background_title, boot, bulk_assign_project, continue_pending, delete_skill, dismiss_library, edit_user_message,

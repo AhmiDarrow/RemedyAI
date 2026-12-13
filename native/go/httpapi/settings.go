@@ -152,7 +152,18 @@ func (s *Server) publishSettingsUpdated(result map[string]any) {
 	if len(changes) == 0 {
 		return
 	}
-	s.publishSessionEvent(SessionEvent{Type: "settings_updated"})
+	s.publishSessionEvent(SessionEvent{Type: "settings_updated", Changes: changes})
+}
+
+// publishModelChanged tells open windows that the chat model changed outside
+// PUT /api/settings (a saved endpoint, a sign-in, the local model, Remedy's
+// own settings tool). The desktop sends its picker's provider and model with
+// every message, so without this the old endpoint answered until a restart.
+func (s *Server) publishModelChanged(changes ...string) {
+	if s == nil || len(changes) == 0 {
+		return
+	}
+	s.publishSessionEvent(SessionEvent{Type: "settings_updated", Changes: changes})
 }
 
 // followDefaultOffDemo moves conversations off the free demo provider at the

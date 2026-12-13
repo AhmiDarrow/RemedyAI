@@ -505,6 +505,8 @@ impl Settings {
         if self.preview || self.client.get().is_none() {
             return;
         }
+        // A saved or removed endpoint is a provider of its own: list it now.
+        self.load_catalog();
         http::get_settings(self, move |out| {
             if let Ok(v) = out {
                 if self.has_unsaved_edits() {

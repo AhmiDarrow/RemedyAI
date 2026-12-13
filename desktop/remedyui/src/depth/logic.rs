@@ -1343,6 +1343,33 @@ pub fn event_request_id(data: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Settings that decide which provider, endpoint or model a message goes to.
+const MODEL_SETTINGS: &[&str] = &[
+    "llm_provider",
+    "llm_model",
+    "llm_base_url",
+    "llm_api_key",
+    "custom_providers",
+    "enabled_providers",
+    "enabled_models",
+];
+
+/// A `settings_updated` payload changed the chat model, so the status-bar
+/// picker (whose provider and model go out with every message) must be read
+/// again. A payload that names no changes, from an older runtime, counts.
+pub fn settings_event_moves_model(data: &str) -> bool {
+    let Some(changes) = serde_json::from_str::<serde_json::Value>(data)
+        .ok()
+        .and_then(|v| v.get("changes").and_then(|c| c.as_array()).cloned())
+    else {
+        return true;
+    };
+    changes
+        .iter()
+        .filter_map(|c| c.as_str())
+        .any(|c| MODEL_SETTINGS.contains(&c))
+}
+
 /// `session_id` from a session-sync JSON payload.
 pub fn event_session_id(data: &str) -> String {
     serde_json::from_str::<serde_json::Value>(data)
@@ -1645,6 +1672,17 @@ mod tests {
         assert!(!is_session_sync_event("hello"));
         assert!(!is_session_sync_event("token"));
         assert!(!is_session_sync_event("settings_updated"));
+    }
+
+    #[test]
+    fn a_saved_endpoint_or_model_reloads_the_picker_and_a_theme_does_not() {
+        assert!(settings_event_moves_model(r#"{"type":"settings_updated","changes":["custom_providers"]}"#));
+        assert!(settings_event_moves_model(r#"{"type":"settings_updated","changes":["theme","llm_base_url"]}"#));
+        assert!(settings_event_moves_model(r#"{"type":"settings_updated","changes":["llm_model"]}"#));
+        assert!(!settings_event_moves_model(r#"{"type":"settings_updated","changes":["theme","privacy_mode"]}"#));
+        // An older runtime names nothing: read the picker again to be safe.
+        assert!(settings_event_moves_model(r#"{"type":"settings_updated"}"#));
+        assert!(settings_event_moves_model(""));
     }
 
     #[test]

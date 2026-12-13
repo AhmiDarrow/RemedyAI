@@ -4,9 +4,16 @@ All notable changes to Remedy are documented here.
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-13
+
 ### Changed
 
 - A short message costs far fewer input tokens. On a local model, small talk such as "hi" goes without tool definitions, since Remedy answers it without tools: about 100 tokens instead of about 6,700. On a cloud model the tool list is about a quarter smaller: the `run` tool lists each tool with its arguments and a few words, and `help()` gives its full description and what it returns. Rules the system prompt already states are no longer repeated in it, and small talk carries no skills list.
+
+### Fixed
+
+- Desktop: a custom endpoint saved in Settings, or a new provider or model, answers the next message. Messages kept going to the old provider and model until the app was restarted.
+- Settings lists a newly saved custom endpoint right away.
 
 ## [2.4.1] - 2026-12-13
 

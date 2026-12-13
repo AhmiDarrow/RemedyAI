@@ -2,13 +2,14 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-This build is **v2.4.1**.
+This build is **v2.4.2**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.4.2 — A new endpoint answers right away](#242---a-new-endpoint-answers-right-away)
 - [2.4.1 — Messenger replies in every language](#241---messenger-replies-in-every-language)
 - [2.4.0 — She carries on, and keeps you posted](#240---she-carries-on-and-keeps-you-posted)
 - [2.3.1 — Approval cards always show](#231---approval-cards-always-show)
@@ -59,6 +60,11 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.4.2 - A new endpoint answers right away
+
+- **No restart after changing the model.** A custom endpoint you save in Settings, or a new provider or model, answers your next message. Until now the chat kept going to the old one until Remedy was restarted.
+- **Short messages cost less.** Small talk such as “hi” on a local model now uses about 100 input tokens instead of about 6,700, and on a cloud model the tool list is about a quarter smaller.
 
 ## 2.4.1 - Messenger replies in every language
 
