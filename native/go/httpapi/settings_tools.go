@@ -256,6 +256,7 @@ func executeSettingsPatch(server SettingsServerProvider, req tools.Request) (too
 		out, _ := json.Marshal(map[string]any{"ok": false, "refused": refused, "error": err.Error()})
 		return tools.Result{Output: out}, nil
 	}
+	s.publishSettingsUpdated(result)
 	resp := map[string]any{
 		"ok":       true,
 		"status":   result["status"],

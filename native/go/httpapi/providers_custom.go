@@ -263,6 +263,12 @@ func (s *Server) handleSaveCustomProvider(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	if key != "" {
+		s.publishModelChanged("custom_providers", "llm_api_key")
+	} else {
+		s.publishModelChanged("custom_providers")
+	}
+
 	var entry any
 	for _, p := range publicProviderCatalog(cfg) {
 		if fmtString(p["id"]) == pid {
@@ -306,6 +312,7 @@ func (s *Server) handleDeleteCustomProvider(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	_ = secret.SetProviderSecret(ResolveHomeDir(s.homeDir), pid, "")
+	s.publishModelChanged("custom_providers")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": pid})
 }
 

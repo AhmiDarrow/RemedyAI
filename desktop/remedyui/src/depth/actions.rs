@@ -1554,6 +1554,13 @@ fn session_events_loop(studio: Studio, client: Client, wake: remedy_ui::reactive
     }
 }
 
+/// One frame from the runtime's session-event stream, as the stream hands it
+/// over (tests drive it without a live stream).
+#[doc(hidden)]
+pub fn on_runtime_event(studio: &Studio, kind: &str, data: &str) {
+    on_session_sync_event(studio, kind, data);
+}
+
 fn on_session_sync_event(studio: &Studio, kind: &str, data: &str) {
     if kind == "approvals_changed" {
         poll_approvals(studio);
@@ -1581,6 +1588,13 @@ fn on_session_sync_event(studio: &Studio, kind: &str, data: &str) {
     if kind == "settings_updated" {
         if let Some(s) = crate::settings::current() {
             s.reload_from_server();
+        }
+        // Every message carries the picker's provider and model, so a new
+        // endpoint or model only answers once the picker has read it.
+        if logic::settings_event_moves_model(data) {
+            if let Some(client) = studio.runtime() {
+                crate::model_picker::refresh(studio, &client);
+            }
         }
         return;
     }

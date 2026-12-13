@@ -26,6 +26,9 @@ type SessionEvent struct {
 	// Session is the row as it is now (filing, project, liveness), so a client
 	// patches that one row instead of reloading its whole list.
 	Session *ChatSession `json:"session,omitempty"`
+	// Changes names the settings a settings_updated event changed, so a
+	// client reloads only what moved (the chat model picker, say).
+	Changes []string `json:"changes,omitempty"`
 }
 
 const sessionEventQueueSize = 256

@@ -77,6 +77,8 @@ pub use slides::{
 };
 pub use studio::Studio;
 pub use model_picker::{parse_connected, PickerStatus, ProviderChoice};
+#[doc(hidden)]
+pub use depth::on_runtime_event;
 pub use status::{compact_bar, status_bar};
 pub use timetravel::{TimeTravel, preview as time_travel_preview};
 pub use usage::{UsageContext, UsageDashboard, UsagePanel, UsageWindow};

@@ -376,9 +376,12 @@ func (s *Server) finalizeSetupSession(sess *setupSession, status string) error {
 	if len(advanced) > 0 {
 		patch["advanced"] = advanced
 	}
-	if _, err := s.applySettingsUpdate(patch); err != nil {
+	result, err := s.applySettingsUpdate(patch)
+	if err != nil {
 		return err
 	}
+	changes, _ := result["changes"].([]string)
+	s.publishModelChanged(changes...)
 	if len(advanced) > 0 {
 		// Re-apply interop / muscle / house-rules advanced knobs so a
 		// partial settings patch cannot drop them from [advanced].

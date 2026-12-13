@@ -608,6 +608,7 @@ func (s *Server) handleXaiAuthAPIKey(w http.ResponseWriter, r *http.Request) {
 			log.Printf("xAI not set as the chat provider: %v", err)
 		}
 		_ = secret.SetProviderSecret(home, "xai", key)
+		s.publishModelChanged("llm_provider", "llm_model", "llm_base_url", "llm_api_key")
 	}
 	out := creds.toPublic(home)
 	out["status"] = "saved"

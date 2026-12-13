@@ -771,7 +771,9 @@ func (s *Server) bindChatToRmb(home string, state map[string]any) {
 		cfg["harness_max_context_pct"] = 0.78
 	}); err != nil {
 		log.Printf("local model not set as the chat model: %v", err)
+		return
 	}
+	s.publishModelChanged("llm_provider", "llm_model", "llm_base_url")
 }
 
 func (s *Server) handleRmbSettings(w http.ResponseWriter, r *http.Request) {
