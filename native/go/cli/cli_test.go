@@ -36,10 +36,13 @@ func TestCLIHelpAndVersion(t *testing.T) {
 	if code, out, _ := runCLI(t, "--version"); code != 0 || strings.TrimSpace(out) != "remedy 9.9.9" {
 		t.Fatalf("--version: %d %q", code, out)
 	}
+	if code, out, _ := runCLI(t, "version"); code != 0 || strings.TrimSpace(out) != "remedy 9.9.9" {
+		t.Fatalf("version: %d %q", code, out)
+	}
 }
 
 func TestCLIIsCLI(t *testing.T) {
-	for _, a := range [][]string{{"memory", "list"}, {"--home", "x", "tool", "list"}, {"--version"}, {"help"}, {"-h"}} {
+	for _, a := range [][]string{{"memory", "list"}, {"--home", "x", "tool", "list"}, {"--version"}, {"version"}, {"help"}, {"-h"}} {
 		if !IsCLI(a) {
 			t.Errorf("IsCLI(%q) = false", a)
 		}

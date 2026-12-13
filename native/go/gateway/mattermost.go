@@ -126,7 +126,7 @@ func (c *MattermostChannel) Send(ctx context.Context, message, target string) (b
 	}
 	raw, err := json.Marshal(map[string]any{
 		"channel_id": ch,
-		"message":    trimRunes(message, 4000),
+		"message":    fitText(message, 4000),
 	})
 	if err != nil {
 		return false, err

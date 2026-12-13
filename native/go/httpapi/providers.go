@@ -821,9 +821,7 @@ func discoverModels(baseURL, apiKey, providerHint string, timeout time.Duration)
 		if out.Error == "" {
 			out.Error = resp.Status
 		}
-		if len(out.Error) > 200 {
-			out.Error = out.Error[:200]
-		}
+		out.Error = clipUTF8(out.Error, 200)
 		return out
 	}
 	var payload map[string]any

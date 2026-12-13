@@ -99,7 +99,7 @@ func (c *WhatsAppChannel) Send(ctx context.Context, message, target string) (boo
 			"messaging_product": "whatsapp",
 			"to":                to,
 			"type":              "text",
-			"text":              map[string]any{"body": trimRunes(message, 4096)},
+			"text":              map[string]any{"body": fitText(message, 4096)},
 		},
 	)
 	if err != nil {

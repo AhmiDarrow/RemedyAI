@@ -411,9 +411,7 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 	results := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		content := row.Content
-		if len(content) > 300 {
-			content = content[:300]
-		}
+		content = clipUTF8(content, 300)
 		var created any
 		if strings.TrimSpace(row.CreatedAt) != "" {
 			created = row.CreatedAt
@@ -501,9 +499,7 @@ func (s *Server) handleMemoryFacts(w http.ResponseWriter, r *http.Request) {
 			hasMore = true
 			break
 		}
-		if len(text) > 300 {
-			text = text[:300]
-		}
+		text = clipUTF8(text, 300)
 		cat := strings.TrimSpace(asString(f["category"]))
 		if cat == "" {
 			cat = "general"

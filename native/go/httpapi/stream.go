@@ -285,10 +285,7 @@ func redactStreamError(err error) string {
 	case strings.Contains(low, "deadline exceeded"):
 		return "That step took too long — send continue to retry from where you left off."
 	}
-	if len(msg) > 800 {
-		msg = msg[:800]
-	}
-	return msg
+	return clipUTF8(msg, 800)
 }
 
 func (s *Server) handleStreamMessage(w http.ResponseWriter, r *http.Request) {

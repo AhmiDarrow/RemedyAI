@@ -136,7 +136,7 @@ func (c *TelegramChannel) Send(ctx context.Context, message, target string) (boo
 	}
 	body := map[string]any{
 		"chat_id": chatID,
-		"text":    trimRunes(message, 4096),
+		"text":    fitText(message, 4096),
 	}
 	status, _, err := c.apiPost(ctx, "sendMessage", body)
 	if err != nil {
@@ -523,12 +523,8 @@ func asInt(v any) (int, bool) {
 	}
 }
 
-func trimRunes(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
-}
+// trimRunes cuts s to at most n bytes, between characters.
+func trimRunes(s string, n int) string { return s[:fitBytes(s, n)] }
 
 func firstNonEmpty(a, b string) string {
 	if strings.TrimSpace(a) != "" {

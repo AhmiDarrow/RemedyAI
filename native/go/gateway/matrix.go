@@ -136,7 +136,7 @@ func (c *MatrixChannel) Send(ctx context.Context, message, target string) (bool,
 	txn := NewEventID()
 	endpoint := c.homeserver + "/_matrix/client/v3/rooms/" + url.PathEscape(room) + "/send/m.room.message/" + txn
 	status, err := c.apiJSON(ctx, http.MethodPut, endpoint,
-		map[string]any{"msgtype": "m.text", "body": trimRunes(message, 4000)})
+		map[string]any{"msgtype": "m.text", "body": fitText(message, 4000)})
 	if err != nil {
 		log.Printf("matrix: send failed: %s", SafeErr(err))
 		return false, err

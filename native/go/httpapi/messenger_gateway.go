@@ -328,9 +328,7 @@ func trimUser(username string) *string {
 	if u == "" {
 		return nil
 	}
-	if len(u) > 120 {
-		u = u[:120]
-	}
+	u = clipUTF8(u, 120)
 	return &u
 }
 

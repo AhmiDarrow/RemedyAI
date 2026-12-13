@@ -42,39 +42,42 @@ impl Parser {
 
     /// Consumes `chunk` and returns every complete frame in order.
     pub fn push(&mut self, chunk: &str) -> Vec<Frame> {
-        self.buf.push_str(chunk);
+        // The lines are read in place and the buffer is shortened once, so a
+        // long replay arriving in one read costs its length, not its length
+        // times its lines.
+        let mut buf = std::mem::take(&mut self.buf);
+        buf.push_str(chunk);
         let mut out = Vec::new();
-        loop {
-            let Some(end) = self.buf.find('\n') else {
-                break;
-            };
-            let mut line = self.buf.drain(..=end).collect::<String>();
-            if line.ends_with('\n') {
-                line.pop();
-            }
-            if line.ends_with('\r') {
-                line.pop();
-            }
-            if line.is_empty() {
-                if !self.data.is_empty() || !self.event.is_empty() {
-                    out.push(self.take_frame());
-                }
-                continue;
-            }
-            if line.starts_with(':') {
-                continue;
-            }
-            if let Some(v) = line.strip_prefix("event:") {
-                self.event = v.trim().to_string();
-            } else if let Some(v) = line.strip_prefix("data:") {
-                let v = v.strip_prefix(' ').unwrap_or(v);
-                if !self.data.is_empty() {
-                    self.data.push('\n');
-                }
-                self.data.push_str(v);
-            }
+        let mut start = 0;
+        while let Some(nl) = buf[start..].find('\n') {
+            let raw = &buf[start..start + nl];
+            start += nl + 1;
+            self.line(raw.strip_suffix('\r').unwrap_or(raw), &mut out);
         }
+        buf.drain(..start);
+        self.buf = buf;
         out
+    }
+
+    fn line(&mut self, line: &str, out: &mut Vec<Frame>) {
+        if line.is_empty() {
+            if !self.data.is_empty() || !self.event.is_empty() {
+                out.push(self.take_frame());
+            }
+            return;
+        }
+        if line.starts_with(':') {
+            return;
+        }
+        if let Some(v) = line.strip_prefix("event:") {
+            self.event = v.trim().to_string();
+        } else if let Some(v) = line.strip_prefix("data:") {
+            let v = v.strip_prefix(' ').unwrap_or(v);
+            if !self.data.is_empty() {
+                self.data.push('\n');
+            }
+            self.data.push_str(v);
+        }
     }
 
     fn take_frame(&mut self) -> Frame {
@@ -85,11 +88,16 @@ impl Parser {
     }
 }
 
+/// The payload's `type`, read without building the rest of it: every token of
+/// a reply passes through here.
 fn json_type(data: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(data).ok()?;
-    v.get("type")
-        .and_then(|t| t.as_str())
-        .map(|s| s.to_string())
+    #[derive(serde::Deserialize)]
+    struct Typed<'a> {
+        #[serde(rename = "type", borrow, default)]
+        kind: Option<std::borrow::Cow<'a, str>>,
+    }
+    let typed: Typed = serde_json::from_str(data).ok()?;
+    typed.kind.map(|k| k.into_owned())
 }
 
 /// Text carried by a `token` (or `text`) frame.
@@ -153,6 +161,29 @@ mod tests {
         let frames = p.push("\"done\"}\n\n");
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0].kind, "done");
+    }
+
+    #[test]
+    fn many_frames_in_one_read_come_out_in_order() {
+        let mut p = Parser::new();
+        let mut chunk = String::new();
+        for i in 0..2000 {
+            chunk.push_str(&format!("event: token\r\ndata: {{\"type\":\"token\",\"text\":\"{i}\"}}\r\n\r\n"));
+        }
+        chunk.push_str("data: {\"type\":\"do");
+        let frames = p.push(&chunk);
+        assert_eq!(frames.len(), 2000);
+        assert_eq!(token_text(&frames[1999].data), "1999");
+        let rest = p.push("ne\"}\n\n");
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].kind, "done");
+    }
+
+    #[test]
+    fn kind_falls_back_to_the_event_name() {
+        let mut p = Parser::new();
+        let frames = p.push("event: ping\ndata: {\"type\":3}\n\nevent: note\ndata: plain words\n\ndata: {\"type\":\"a\\u0062\"}\n\n");
+        assert_eq!(frames.iter().map(|f| f.kind.as_str()).collect::<Vec<_>>(), ["ping", "note", "ab"]);
     }
 
     #[test]

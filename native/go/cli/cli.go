@@ -45,7 +45,7 @@ func (c *Ctx) usage() { fmt.Fprintln(c.Err, usageLine(c.root, c.P.Path)) }
 
 // commandWords are the first-argument words that mean "run the CLI".
 func commandWords(root *Command) map[string]bool {
-	out := map[string]bool{"help": true, "--version": true, "--home": true, "-h": true, "--help": true}
+	out := map[string]bool{"help": true, "--version": true, "version": true, "--home": true, "-h": true, "--help": true}
 	for _, s := range root.Sub {
 		out[s.Name] = true
 	}
@@ -75,7 +75,7 @@ func Run(args []string, out, errw io.Writer, in io.Reader, hooks Hooks, version 
 		printHelp(out, root, args[1:])
 		return 0
 	}
-	if len(args) > 0 && args[0] == "--version" {
+	if len(args) > 0 && (args[0] == "--version" || args[0] == "version") {
 		fmt.Fprintf(out, "remedy %s\n", Version(version))
 		return 0
 	}

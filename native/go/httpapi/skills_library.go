@@ -561,9 +561,7 @@ func rankLibrarySkills(cat skillsCatalog, query string, installed map[string]str
 			tags = tags[:8]
 		}
 		desc := e.Description
-		if len(desc) > 200 {
-			desc = desc[:200]
-		}
+		desc = clipUTF8(desc, 200)
 		scored = append(scored, libraryHit{
 			ID:          e.ID,
 			Name:        name,

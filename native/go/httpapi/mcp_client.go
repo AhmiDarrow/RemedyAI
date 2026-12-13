@@ -385,7 +385,7 @@ func (m *mcpManager) fail(name string, gen int, err error) {
 func mcpErrorText(err error) string {
 	text := strings.TrimSpace(err.Error())
 	if len(text) > 300 {
-		text = text[:300] + "…"
+		text = clipUTF8(text, 300) + "…"
 	}
 	return text
 }

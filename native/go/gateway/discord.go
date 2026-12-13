@@ -185,7 +185,7 @@ func (c *DiscordChannel) Send(ctx context.Context, message, target string) (bool
 	if chID == "" {
 		return false, nil
 	}
-	body, _ := json.Marshal(map[string]any{"content": trimRunes(message, 2000)})
+	body, _ := json.Marshal(map[string]any{"content": fitText(message, 2000)})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		discordAPI+"/channels/"+chID+"/messages", strings.NewReader(string(body)))
 	if err != nil {

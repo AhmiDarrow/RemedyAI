@@ -77,4 +77,15 @@ describe('createSseParser', () => {
     parser.push('data: {"text":"orphan"}\n\n')
     expect(frames).toEqual([])
   })
+
+  it('reads many frames from one chunk in order and keeps the unfinished tail', () => {
+    const { frames, parser } = collect()
+    let wire = ''
+    for (let i = 0; i < 3000; i++) wire += `event: token\r\ndata: {"text":"${i}"}\r\n\r\n`
+    parser.push(wire + 'event: done\ndata: {"request_id"')
+    expect(frames).toHaveLength(3000)
+    expect(frames[2999]).toEqual(['token', { text: '2999' }])
+    parser.push(':"r1"}\n\n')
+    expect(frames[3000]).toEqual(['done', { request_id: 'r1' }])
+  })
 })

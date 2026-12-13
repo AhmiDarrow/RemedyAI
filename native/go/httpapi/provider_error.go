@@ -11,6 +11,11 @@ var (
 	// Account links can carry the key's id, and say nothing the sentence does not.
 	providerLinkRe = regexp.MustCompile(`(?i)[^.!?]*https?://\S+`)
 	localDialRe    = regexp.MustCompile(`dial tcp (?:127\.0\.0\.1|\[::1\]|localhost)[:\d]*`)
+	// How providers say that the conversation is longer than the model takes:
+	// OpenAI and OpenRouter, Anthropic, Gemini, llama.cpp, Ollama, vLLM.
+	contextFullRe = regexp.MustCompile(`(?i)context_length_exceeded|maximum context length|prompt is too long|` +
+		`exceeds? (?:the )?(?:available )?context (?:size|length|window)|exceed_context_size|` +
+		`input token count .{0,40}exceeds|too many (?:input )?tokens|context window (?:is )?exceeded`)
 )
 
 // providerErrorText says what went wrong with a model's provider and what the
@@ -35,6 +40,9 @@ func providerErrorText(msg string) string {
 	low := strings.ToLower(said)
 	status := m[1]
 	switch {
+	case status[0] == '4' && status != "429" && contextFullRe.MatchString(m[2]):
+		return "The conversation is longer than this model can take in. Start a new chat, pick a model with a larger context window, " +
+			"or set this model's context window in Settings → Reasoning and context so Remedy shortens the chat to fit." + because
 	case status == "401":
 		return "The model's provider did not accept the API key. Check the key in Settings → Models." + because
 	case status == "402", strings.Contains(low, "credit"), strings.Contains(low, "key limit"),

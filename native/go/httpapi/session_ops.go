@@ -258,9 +258,7 @@ func (s *Server) handleImportSession(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = "Imported Session"
 	}
-	if len(title) > 200 {
-		title = title[:200]
-	}
+	title = clipUTF8(title, 200)
 	model := req.Model
 	if model == nil && parsed.Model != "" {
 		m := parsed.Model

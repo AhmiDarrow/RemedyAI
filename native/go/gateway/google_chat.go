@@ -241,7 +241,7 @@ func (c *GoogleChatChannel) Send(ctx context.Context, message, target string) (b
 	status, err := jsonPOST(ctx, c.client,
 		base+"/"+space+"/messages",
 		map[string]string{"Authorization": "Bearer " + tok},
-		map[string]any{"text": trimRunes(message, 4096)},
+		map[string]any{"text": fitText(message, 4096)},
 	)
 	if err != nil {
 		log.Printf("google_chat: send failed: %v", err)
@@ -256,7 +256,7 @@ func (c *GoogleChatChannel) Send(ctx context.Context, message, target string) (b
 		status, err = jsonPOST(ctx, c.client,
 			base+"/"+space+"/messages",
 			map[string]string{"Authorization": "Bearer " + tok},
-			map[string]any{"text": trimRunes(message, 4096)},
+			map[string]any{"text": fitText(message, 4096)},
 		)
 		if err != nil {
 			log.Printf("google_chat: send retry failed: %v", err)

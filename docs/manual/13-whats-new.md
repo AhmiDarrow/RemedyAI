@@ -2,13 +2,14 @@
 
 High-level product notes for owners. Full detail: repo `CHANGELOG.md`.
 
-This build is **v2.4.0**.
+This build is **v2.4.1**.
 
 Remedy lives on this computer. She finishes the goal you set, keeps the rules
 you gave her, and waits for you before money, send, or delete.
 
 ## Contents
 
+- [2.4.1 — Messenger replies in every language](#241---messenger-replies-in-every-language)
 - [2.4.0 — She carries on, and keeps you posted](#240---she-carries-on-and-keeps-you-posted)
 - [2.3.1 — Approval cards always show](#231---approval-cards-always-show)
 - [2.3.0 — Clean view and fewer questions](#230---clean-view-and-fewer-questions)
@@ -58,6 +59,14 @@ you gave her, and waits for you before money, send, or delete.
 - [0.63.3 — Clearer UI and reliable tasks](#0633---clearer-ui-and-reliable-tasks)
 
 Earlier notes follow on this page, newest first.
+
+## 2.4.1 - Messenger replies in every language
+
+- **Replies arrive in any script.** On Telegram, Discord and the other messengers, a long reply in Japanese, Chinese, Russian or full of emoji could be cut in the middle of a character, and the messenger refused it. Replies are now split where the messenger allows, and fewer, longer messages are sent.
+- **A full conversation is said plainly.** When a chat is longer than the model can take in, Remedy says so and what to do: start a new chat, pick a model with a larger context window, or set the model's context window in Settings → Reasoning and context.
+- **Backups that hold everything.** The memory-backup skill now copies one consistent snapshot, recent chats included. Remedy also keeps a checked copy each day, and `remedy memory backup` makes an encrypted one.
+- **Tidier text.** Shortened previews, search results and error messages no longer end in a broken character. The updater's messages are translated into Spanish, Polish and Japanese.
+- **`remedy version`** prints the version.
 
 ## 2.4.0 - She carries on, and keeps you posted
 
