@@ -184,6 +184,9 @@ func isLocalURL(raw string) bool {
 
 func providerCredentialsReady(cfg ConfigMap, provider, key string) bool {
 	prov := strings.ToLower(strings.TrimSpace(provider))
+	if savedWithoutKey(cfg, prov) {
+		return true
+	}
 	base := strings.TrimSpace(cfgString(cfg, "llm_base_url", ""))
 	if base == "" {
 		base = strings.TrimSpace(os.Getenv("REMEDY_LLM_BASE_URL"))

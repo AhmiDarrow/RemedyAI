@@ -228,6 +228,7 @@ func tryLiveModel(home string, cfg ConfigMap, provider, model, baseURL string) c
 		Model:       modelID,
 		NCtx:        window,
 		LocalParams: params,
+		NoAuth:      savedWithoutKey(cfg, prov),
 		Family:      providers.FamilyFor(prov),
 		Gen:         generationOptionsFor(cfg, prov, modelID),
 		Headers:     routeHeaders,

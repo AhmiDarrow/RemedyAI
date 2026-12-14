@@ -15,6 +15,7 @@ All notable changes to Remedy are documented here.
 
 ### Fixed
 
+- Saved endpoints configured without an API key now work in chat as well as in the model picker. They no longer inherit a default key.
 - Desktop: a custom endpoint saved in Settings, or a new provider or model, answers the next message. Messages kept going to the old provider and model until the app was restarted.
 - Settings lists a newly saved custom endpoint right away.
 

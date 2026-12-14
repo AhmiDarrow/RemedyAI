@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -8,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/cognition"
 )
 
 // fakeModelsEndpoint serves an OpenAI-style /models listing.
@@ -204,5 +208,64 @@ func TestCustomLocalModelUsesAdvertisedWindow(t *testing.T) {
 	t.Setenv("REMEDY_LIVE_MODELS", "0")
 	if n, params := customLocalOptions("custom", base, "", "large"); n != 0 || params.Effort || params.Budget {
 		t.Error("used discovery when disabled")
+	}
+}
+
+func TestSavedUnkeyedEndpointCanAnswerChat(t *testing.T) {
+	t.Setenv("REMEDY_LIVE_MODELS", "1")
+	t.Setenv("REMEDY_LLM_API_KEY", "stale-default")
+	seen := make(chan bool, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("unkeyed endpoint received an authorization header")
+		}
+		if r.URL.Path == "/v1/models" {
+			_, _ = w.Write([]byte(`{"data":[{"id":"large","context_length":131072,"supported_parameters":["reasoning_effort"]}]}`))
+			return
+		}
+		var body map[string]any
+		if r.URL.Path != "/v1/chat/completions" || json.NewDecoder(r.Body).Decode(&body) != nil {
+			http.NotFound(w, r)
+			return
+		}
+		seen <- body["model"] == "large" && body["reasoning_effort"] == "medium"
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	cr, _ := promptBudgetServer(t, "llm_provider='custom-lab'\nllm_model='large'\nthinking_level='medium'\nsetup_completed=true\n[custom_providers.custom-lab]\nlabel='Lab'\nauth='none'\nbase_url='"+srv.URL+"/v1'\n")
+	cfg := LoadConfig(cr.HomeDir)
+	if providerCredentialsReady(cfg, "custom-missing", "") {
+		t.Fatal("unknown endpoint considered ready")
+	}
+	if resolveProviderAPIKey(cfg, "custom-lab", cr.HomeDir) != "" {
+		t.Fatal("inherited a default key")
+	}
+	t.Setenv("REMEDY_LLM_API_KEY", "")
+	live := ResolveChatModel(cr.HomeDir, "custom-lab", "large", "")
+	if live.ContextWindow() != 131072 {
+		t.Fatalf("unavailable saved endpoint or wrong window: %T", live)
+	}
+	ch, err := live.Stream(context.Background(), cognition.Turn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range ch {
+	}
+	select {
+	case ok := <-seen:
+		if !ok {
+			t.Fatal("lost selected model or effort")
+		}
+	default:
+		t.Fatal("no completion request")
+	}
+	if err := editConfig(cr.HomeDir, func(c ConfigMap) {
+		c["custom_providers"] = map[string]any{"custom-lab": map[string]any{"base_url": srv.URL + "/v1", "auth": "api_key"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if providerCredentialsReady(LoadConfig(cr.HomeDir), "custom-lab", "") {
+		t.Fatal("keyed endpoint accepted without credentials")
 	}
 }

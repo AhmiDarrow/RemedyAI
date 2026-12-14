@@ -102,6 +102,7 @@ type OpenAICompat struct {
 	// NCtx is the physical context window for local models (0 = cloud / unknown).
 	NCtx        int
 	LocalParams LocalParameters
+	NoAuth      bool // Explicitly unkeyed saved endpoint.
 	// LocalFit forces FitLocalRequest even when BaseURL is not loopback.
 	LocalFit bool
 	// Family is the request dialect (FamilyOpenAI / FamilyXAI / FamilyGoogle,
@@ -194,7 +195,9 @@ func (c *OpenAICompat) Stream(ctx context.Context, turn cognition.Turn) (<-chan 
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "text/event-stream")
-		req.Header.Set("Authorization", "Bearer "+key)
+		if !c.NoAuth {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
 		for name, value := range c.Headers {
 			req.Header.Set(name, value)
 		}

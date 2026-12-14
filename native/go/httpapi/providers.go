@@ -203,8 +203,20 @@ func classifyProviderConnection(
 	return false, "no_credentials"
 }
 
+func savedWithoutKey(cfg ConfigMap, prov string) bool {
+	if !strings.HasPrefix(prov, userProviderPrefix) {
+		return false
+	}
+	meta, ok := mergedProviderCatalog(cfg)[prov]
+	return ok && meta.UserDefined && len(meta.Auth) == 1 && meta.Auth[0] == "none"
+}
+
 func resolveProviderAPIKey(cfg ConfigMap, provider, home string) string {
 	prov := strings.ToLower(strings.TrimSpace(provider))
+	// An unkeyed saved host must not inherit a previous endpoint's credentials.
+	if savedWithoutKey(cfg, prov) {
+		return ""
+	}
 	if home == "" {
 		home = ResolveHomeDir("")
 	}
@@ -724,10 +736,9 @@ func discoverModels(baseURL, apiKey, providerHint string, timeout time.Duration)
 	}
 	req.Header.Set("Accept", "application/json")
 	key := strings.TrimSpace(apiKey)
-	if key == "" {
-		key = "unused"
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
 	if strings.EqualFold(providerHint, "anthropic") || strings.Contains(base, "anthropic") {
 		req.Header.Set("x-api-key", key)
 		req.Header.Set("anthropic-version", "2023-06-01")
