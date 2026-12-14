@@ -446,6 +446,8 @@ pub fn preview_models_provider(ui: &Ui, provider: &str) -> El {
         .map(|p| state::Prov::new(p.id, p.name, p.base_url, ""))
         .collect();
     if let Some(p) = catalog.iter().find(|p| p.id == provider) {
+        // The sample allowlist otherwise hides providers this preview is meant to display.
+        s.enabled_providers.set(vec![p.id.clone()]);
         s.provider.set(p.id.clone());
         s.loaded_provider.set(p.id.clone());
         s.base_url.set(p.base_url.clone());
