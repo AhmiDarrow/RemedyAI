@@ -100,7 +100,8 @@ type OpenAICompat struct {
 	// NoTools marks a model client reserved for the local mind's helper roles.
 	NoTools bool
 	// NCtx is the physical context window for local models (0 = cloud / unknown).
-	NCtx int
+	NCtx        int
+	LocalParams LocalParameters
 	// LocalFit forces FitLocalRequest even when BaseURL is not loopback.
 	LocalFit bool
 	// Family is the request dialect (FamilyOpenAI / FamilyXAI / FamilyGoogle,
@@ -172,6 +173,9 @@ func (c *OpenAICompat) Stream(ctx context.Context, turn cognition.Turn) (<-chan 
 		}
 	}
 	ApplyOpenAICompatGeneration(payload, c.Family, model, c.Gen)
+	if IsLocalBaseURL(base) {
+		c.LocalParams.apply(payload, c.Gen)
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err

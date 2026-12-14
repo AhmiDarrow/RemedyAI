@@ -320,33 +320,12 @@ pub fn parse_connected(v: &Value) -> ConnectedList {
     let picker = v.get("picker").and_then(|x| x.as_array());
     let connected = v.get("connected").and_then(|x| x.as_array());
     let all = v.get("providers").and_then(|x| x.as_array());
-    let rows = if picker.map(|a| !a.is_empty()).unwrap_or(false) {
-        picker
-    } else if connected.map(|a| !a.is_empty()).unwrap_or(false) {
-        connected
-    } else {
-        all
-    };
-    let mut providers = rows
-        .unwrap_or(&Vec::new())
-        .iter()
+    // An explicit empty picker means the owner hid every connected provider.
+    let providers = picker.or(connected).or(all)
+        .into_iter().flatten()
         .filter_map(parse_provider)
-        .collect::<Vec<_>>();
-    // If the payload listed every catalog row, keep ones the owner can
-    // actually switch to (connected + enabled), else keep what we were given.
-    if all.is_some()
-        && picker.map(|a| a.is_empty()).unwrap_or(true)
-        && connected.map(|a| a.is_empty()).unwrap_or(true)
-    {
-        let eligible: Vec<_> = providers
-            .iter()
-            .filter(|p| p.connected && p.enabled)
-            .cloned()
-            .collect();
-        if !eligible.is_empty() {
-            providers = eligible;
-        }
-    }
+        .filter(|p| p.enabled && (picker.is_some() || connected.is_some() || p.connected))
+        .collect();
     let active_provider = v
         .get("active_provider")
         .and_then(|x| x.as_str())
@@ -561,9 +540,7 @@ pub fn refresh(studio: &Studio, client: &Client) {
                         .find(|p| p.id == studio.provider.get())
                         .map(|p| p.models.iter().map(|m| m.id.clone()).collect())
                         .unwrap_or_default();
-                    if !names.is_empty() {
-                        studio.models.set(names);
-                    }
+                    studio.models.set(names);
                     studio.picker_status.set(PickerStatus::Ready);
                     // Fill live model lists for each picker row (active first).
                     // Pin each request to that provider's catalog URL so a leftover
@@ -1033,7 +1010,10 @@ mod tests {
             "active_provider": "demo",
             "active_model": "demo-1"
         });
-        let list = parse_connected(&only_connected);
+        assert!(parse_connected(&only_connected).providers.is_empty());
+        let mut legacy = only_connected;
+        legacy.as_object_mut().unwrap().remove("picker");
+        let list = parse_connected(&legacy);
         assert_eq!(list.providers.len(), 1);
         assert_eq!(list.providers[0].id, "demo");
 

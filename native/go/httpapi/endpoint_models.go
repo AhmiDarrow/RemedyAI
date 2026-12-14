@@ -3,6 +3,8 @@ package httpapi
 import (
 	"os"
 	"strings"
+
+	"github.com/AhmiDarrow/RemedyAI/native/go/providers"
 )
 
 // Models always come from the provider's own models endpoint, never from a
@@ -10,14 +12,41 @@ import (
 // versions. These helpers pick and check models against what the endpoint
 // reports right now (cached by discoverModelsCached).
 
+func liveModelsEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("REMEDY_LIVE_MODELS"))) {
+	case "0", "false", "no", "off":
+		return false
+	}
+	return true
+}
+
+// A server may host models with different limits. Only trust the selected row.
+func customLocalOptions(provider, base, key, model string) (int, providers.LocalParameters) {
+	if (provider != "custom" && !strings.HasPrefix(provider, "custom-")) || !providers.IsLocalBaseURL(base) || !liveModelsEnabled() {
+		return 0, providers.LocalParameters{}
+	}
+	for _, row := range discoverModelsCached(base, key, provider).Models {
+		if anyString(row["id"]) == model {
+			n := anyInt(row["context_window"], 0)
+			if n < 2048 || n > providers.MaxContextWindow {
+				n = 0
+			}
+			return n, providers.LocalParameters{
+				Effort: row["supports_reasoning_effort"] == true,
+				Budget: row["supports_thinking_budget_tokens"] == true,
+			}
+		}
+	}
+	return 0, providers.LocalParameters{}
+}
+
 // endpointChatModels lists the chat model ids the endpoint offers.
 // ok is false when the endpoint could not be reached or listed.
 func endpointChatModels(provider, baseURL, apiKey string) (ids []string, loaded []string, ok bool) {
 	if strings.TrimSpace(baseURL) == "" {
 		return nil, nil, false
 	}
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("REMEDY_LIVE_MODELS"))) {
-	case "0", "false", "no", "off":
+	if !liveModelsEnabled() {
 		return nil, nil, false
 	}
 	disc := discoverModelsCached(baseURL, apiKey, provider)

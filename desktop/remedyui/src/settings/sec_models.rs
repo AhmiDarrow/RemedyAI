@@ -86,14 +86,14 @@ fn provider(ui: &Ui, s: Settings) -> El {
         let providers = bits::rebuild_on(
             ui,
             move || {
-                let _ = s.catalog.get().len();
+                let _ = (s.catalog.get(), s.enabled_providers.get(), s.all_providers.get(), s.provider.get());
             },
             move |ui| provider_select(ui, s),
         );
         let models = bits::rebuild_on(
             ui,
             move || {
-                let _ = s.models.get().len();
+                let _ = (s.models.get(), s.hidden_models.get(), s.enabled_models.get(), s.provider.get(), s.model.get());
             },
             move |ui| model_select(ui, s),
         );
@@ -113,16 +113,15 @@ fn provider(ui: &Ui, s: Settings) -> El {
         });
         let check_ollama = bits::visible_when(check_ollama, move || s.provider.get() == "ollama");
         let save_custom = form::action(ui, tx("settings-save-custom-endpoint"), "quiet", move || {
-            bits::ask(
-                s,
-                "POST",
-                "providers/custom",
-                Some(json!({ "name": s.custom_name.get(), "base_url": s.base_url.get() })),
-                tx("settings-custom-endpoint-saved-the-api-key"),
-            );
+            if s.preview { return; }
+            let body = json!({ "name": s.custom_name.get(), "base_url": s.base_url.get() });
+            super::http::request(s, "POST", "providers/custom".into(), Some(body), move |out| {
+                if out.is_ok() { s.load_catalog(); }
+                s.report(out, tx("settings-custom-endpoint-saved-the-api-key"));
+            });
         });
         let save_custom = bits::visible_when(save_custom, move || {
-            crate::setup::model::is_custom_like(&s.provider.get())
+            s.provider.get() == logic::CUSTOM_PROVIDER
         });
         let sleev_warn = form::notice(
             ui,
@@ -192,17 +191,78 @@ fn provider_select(ui: &Ui, s: Settings) -> El {
     if catalog.is_empty() {
         return form::hint(ui, tx("settings-loading-providers"));
     }
-    let pairs: Vec<(String, String)> = catalog.into_iter().map(|p| (p.id, p.name)).collect();
-    bits::picker(ui, tx("usage-col-provider"), &pairs, s.provider)
+    let pairs: Vec<(String, String)> = catalog.into_iter().filter(|p| provider_enabled(s, &p.id)).map(|p| (p.id, p.name)).collect();
+    if pairs.is_empty() { return form::hint(ui, tx("settings-no-visible-providers")); }
+    visibility_picker(ui, tx("usage-col-provider"), pairs, s.provider)
+}
+
+// Filtering the current selection must not silently change the active model
+// or provider. The placeholder does not write back to the settings draft.
+fn visibility_picker(ui: &Ui, title: String, mut pairs: Vec<(String, String)>, value: Signal<String>) -> El {
+    let current = value.get();
+    let initial = if pairs.iter().any(|(id, _)| id == &current) {
+        current
+    } else {
+        pairs.insert(0, (String::new(), tx("settings-select-visible")));
+        String::new()
+    };
+    let choice = Signal::new(initial);
+    Effect::new(move || {
+        let id = choice.get();
+        if !id.is_empty() {
+            value.set_if_changed(id);
+        }
+    });
+    bits::picker(ui, title, &pairs, choice)
 }
 
 fn model_select(ui: &Ui, s: Settings) -> El {
-    let models = s.models.get();
-    if models.is_empty() {
-        return form::hint(ui, tx("settings-no-discovered-models-yet-type-an"));
+    let pid = s.provider.get();
+    let hidden = s.hidden_models.get();
+    let removed = hidden[&pid].as_array();
+    let enabled = s.enabled_models.get();
+    let allowed = enabled[&pid].as_array().filter(|a| !a.is_empty());
+    let pairs: Vec<_> = s.models.get().into_iter()
+        .filter(|m| !removed.is_some_and(|a| a.iter().any(|v| v == m)))
+        .filter(|m| allowed.is_none_or(|a| a.iter().any(|v| v == m)))
+        .map(|m| (m.clone(), m)).collect();
+    let mut col = form::stack(ui);
+    if pairs.is_empty() {
+        col = col.child(form::hint(ui, tx("settings-no-discovered-models-yet-type-an")));
+    } else {
+        let choices = pairs.clone();
+        let remove = form::action(ui, tx("settings-hide-model"), "quiet", move || hide_model(s));
+        col = col.child(visibility_picker(ui, tx("settings-discovered-models"), pairs, s.model))
+            .child(bits::visible_when(remove, move || choices.iter().any(|(id, _)| id == &s.model.get())));
     }
-    let pairs: Vec<(String, String)> = models.into_iter().map(|m| (m.clone(), m)).collect();
-    bits::picker(ui, tx("settings-discovered-models"), &pairs, s.model)
+    if removed.is_some_and(|a| !a.is_empty()) {
+        col = col.child(form::action(ui, tx("settings-restore-models"), "quiet", move || {
+            let mut hidden = s.hidden_models.get();
+            if let Some(map) = hidden.as_object_mut() {
+                map.remove(&pid);
+                s.hidden_models.set(hidden);
+            }
+        }));
+    }
+    col
+}
+
+fn hide_model(s: Settings) {
+    let model = s.model.get();
+    let pid = s.provider.get();
+    if model.is_empty() || pid.is_empty() { return; }
+    let mut hidden = s.hidden_models.get();
+    let mut ids = hidden[&pid].as_array().cloned().unwrap_or_default();
+    if ids.iter().any(|v| v == &model) { return; }
+    ids.push(json!(model));
+    hidden[&pid] = Value::Array(ids);
+    // Choosing a row just to hide it should not make it the new default.
+    if pid == s.loaded_provider.get() {
+        s.model.set_if_changed(s.loaded_model.get());
+    } else {
+        s.model.set(String::new());
+    }
+    s.hidden_models.set(hidden);
 }
 
 fn xai_block(ui: &Ui, s: Settings) -> El {
@@ -306,10 +366,10 @@ fn catalog(ui: &Ui, s: Settings) -> El {
                 move |ui| {
                     let list = bits::rebuild_on(ui, move || {
                         let _ = s.catalog.get();
-                        let _ = query.get();
+                        let _ = (query.get(), s.phase.get());
                     }, move |ui| catalog_rows(ui, s, &query.get()));
                     form::stack(ui)
-                        .child(form::hint(ui, tx("settings-demo-stays-visible-disabled-providers-keep")))
+                        .child(form::hint(ui, tx("settings-provider-visibility-hint")))
                         .child(form::bound_line(ui, tx("settings-search-providers"), query, tx("settings-search-providers")))
                         .child(list)
                 },
@@ -327,23 +387,16 @@ fn catalog_rows(ui: &Ui, s: Settings, query: &str) -> El {
         let id = p.id.clone();
         let on = Signal::new(provider_enabled(s, &id));
         let id_on = id.clone();
-        let demo = id == "demo";
         Effect::new(move || {
             let want = on.get();
-            if demo {
-                if !want {
-                    on.set(true);
-                }
-                return;
-            }
             if s.preview {
                 return;
             }
-            let cur = provider_enabled(s, &id_on);
+            let cur = remedy_ui::reactive::untrack(|| provider_enabled(s, &id_on));
             if want == cur {
                 return;
             }
-            set_provider_enabled(s, &id_on, want);
+            remedy_ui::reactive::untrack(|| set_provider_enabled(s, &id_on, want));
         });
         let allow = Signal::new(model_allow_text(s, &id));
         let id_allow = id.clone();
@@ -352,35 +405,64 @@ fn catalog_rows(ui: &Ui, s: Settings, query: &str) -> El {
             if s.preview {
                 return;
             }
-            if text == model_allow_text(s, &id_allow) {
+            if text == remedy_ui::reactive::untrack(|| model_allow_text(s, &id_allow)) {
                 return;
             }
-            set_model_allow(s, &id_allow, &text);
+            remedy_ui::reactive::untrack(|| set_model_allow(s, &id_allow, &text));
         });
         let row = form::stack(ui)
-            .child(form::toggle(ui, &p.name, if id == "demo" { tx("settings-demo-is-always-available") } else { tx("settings-blank-model-list-allows-every-model") }, on))
+            .child(form::toggle(ui, &p.name, tx("settings-blank-model-list-allows-every-model"), on))
             .child(form::bound_line(ui, txf("settings-models-for", &[("id", id.to_string().into())]), allow, tx("settings-blank-all-models")));
         col = col.child(row);
+        if id.starts_with("custom-") {
+            col = col.child(remove_endpoint(ui, s, id));
+        }
     }
     col
 }
 
+fn remove_endpoint(ui: &Ui, s: Settings, id: String) -> El {
+    let armed = Signal::new(false);
+    let remove = form::action(ui, tx("settings-remove-endpoint"), "quiet", move || armed.set(true));
+    let confirm = form::stack(ui)
+        .child(form::hint(ui, tx("settings-remove-endpoint-warning")))
+        .child(form::action(ui, tx("cancel"), "quiet", move || armed.set(false)))
+        .child(form::action(ui, tx("settings-remove"), "danger", move || {
+            armed.set(false);
+            if s.preview { return; }
+            if s.loaded_provider.get() == id || s.provider.get() == id {
+                s.banner.set(tx("settings-endpoint-in-use"));
+                return;
+            }
+            let pid = id.clone();
+            super::http::request(s, "DELETE", format!("providers/custom/{pid}"), None, move |out| {
+                if out.is_ok() {
+                    s.enabled_providers.update(|ids| ids.retain(|p| p != &pid));
+                    for field in [s.enabled_models, s.hidden_models] {
+                        field.update(|v| {
+                            if let Some(map) = v.as_object_mut() { map.remove(&pid); }
+                        });
+                    }
+                    s.load_catalog();
+                }
+                s.report(out, tx("settings-endpoint-removed"));
+            });
+        }));
+    form::stack(ui)
+        .child(bits::visible_when(remove, move || !armed.get()))
+        .child(bits::visible_when(confirm, move || armed.get()))
+}
+
 fn provider_enabled(s: Settings, id: &str) -> bool {
-    if id == "demo" {
-        return true;
-    }
-    let list = s.enabled_providers.get();
-    list.is_empty() || list.iter().any(|x| x == id)
+    s.all_providers.get() || s.enabled_providers.get().iter().any(|x| x == id)
 }
 
 fn set_provider_enabled(s: Settings, id: &str, on: bool) {
-    if id == "demo" {
-        return;
-    }
-    let mut list = s.enabled_providers.get();
-    if list.is_empty() {
-        list = s.catalog.get().into_iter().map(|p| p.id).collect();
-    }
+    let mut list = if s.all_providers.get() {
+        s.catalog.get().into_iter().map(|p| p.id).collect()
+    } else {
+        s.enabled_providers.get()
+    };
     if on {
         if !list.iter().any(|x| x == id) {
             list.push(id.to_string());
@@ -388,9 +470,7 @@ fn set_provider_enabled(s: Settings, id: &str, on: bool) {
     } else {
         list.retain(|x| x != id);
     }
-    if !list.iter().any(|x| x == "demo") {
-        list.insert(0, "demo".into());
-    }
+    s.all_providers.set(false);
     s.enabled_providers.set(list);
     s.providers_touched.set(true);
 }
@@ -1146,4 +1226,30 @@ fn harness(ui: &Ui, s: Settings) -> El {
             .child(bits::choice(ui, tx("settings-tools"), &[("scripts", tx("settings-tools-scripts")), ("direct", tx("settings-tools-direct"))], s.tool_surface))
             .child(form::hint(ui, tx("settings-tools-hint")))
     })
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use super::*;
+
+    #[test]
+    fn hiding_models_keeps_the_saved_default_and_demo_can_stay_off() {
+        let s = Settings::sample();
+        s.model.set("grok-4-fast".into());
+        hide_model(s);
+        assert_eq!(s.model.get(), "grok-4");
+        assert_eq!(s.hidden_models.get()["xai"], json!(["grok-4-fast"]));
+        set_provider_enabled(s, "demo", false);
+        set_provider_enabled(s, "ollama", false);
+        assert!(!provider_enabled(s, "demo"));
+        let body = logic::save_body(&s.gather()).unwrap();
+        assert_eq!(body["hidden_models"]["xai"], json!(["grok-4-fast"]));
+        assert!(body.get("llm_model").is_none());
+        set_provider_enabled(s, "xai", false);
+        set_provider_enabled(s, "custom", false);
+        assert!(!provider_enabled(s, "demo"));
+        assert_eq!(logic::save_body(&s.gather()).unwrap()["enabled_providers"], json!([]));
+        set_provider_enabled(s, "xai", true);
+        assert_eq!(s.enabled_providers.get(), vec!["xai"]);
+    }
 }

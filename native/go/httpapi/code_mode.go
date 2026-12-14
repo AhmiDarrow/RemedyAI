@@ -107,7 +107,12 @@ func (r *CognitionTurnRunner) shapeToolSurface(model cognition.Model, list []pro
 		out = append(out, t)
 	}
 	if code {
-		out = append(out, r.codeRunDescriptor())
+		run := r.codeRunDescriptor()
+		if oc, ok := model.(*providers.OpenAICompat); ok && providers.IsLocalBaseURL(oc.BaseURL) {
+			// Keep the complete catalog available through search and help on demand.
+			run.Description = "Run async JavaScript for other tools including web, computer, memory, skills and connectors. Discover tools with return search('calendar') and inspect arguments with return help('web.fetch'). Example: return await tools.web.fetch({url:'https://example.com'}). Use print or return for results, state for progress across calls. Use direct tools for edits and commands."
+		}
+		out = append(out, run)
 	}
 	return out
 }

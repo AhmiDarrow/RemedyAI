@@ -1352,6 +1352,7 @@ const MODEL_SETTINGS: &[&str] = &[
     "custom_providers",
     "enabled_providers",
     "enabled_models",
+    "hidden_models",
 ];
 
 /// A `settings_updated` payload changed the chat model, so the status-bar

@@ -194,8 +194,16 @@ func publicProviderRow(pid string, meta providerMeta, cfg ConfigMap) map[string]
 		if savedURL != "" && provNow == "custom" {
 			baseURL = savedURL
 		}
+		// The editable template and a named saved endpoint are distinct rows.
+		// Keep the template label stable when a saved endpoint has the same name.
 		if customName := strings.TrimSpace(cfgString(cfg, "custom_llm_name", "")); customName != "" {
 			name = customName
+			for _, p := range mergedProviderCatalog(cfg) {
+				if p.UserDefined && strings.EqualFold(p.Label, customName) {
+					name = meta.Label
+					break
+				}
+			}
 		}
 	}
 	out := map[string]any{

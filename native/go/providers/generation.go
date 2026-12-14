@@ -5,6 +5,21 @@ import (
 	"strings"
 )
 
+// LocalParameters records the optional controls a loopback model accepts.
+// A compatible chat endpoint alone does not imply support for either field.
+type LocalParameters struct {
+	Effort, Budget bool
+}
+
+func (p LocalParameters) apply(payload map[string]any, o GenerationOptions) {
+	if p.Effort && o.Effort != "" {
+		payload["reasoning_effort"] = o.Effort
+	}
+	if p.Budget && o.ThinkingBudget > 0 && o.Effort != "none" {
+		payload["thinking_budget_tokens"] = o.ThinkingBudget
+	}
+}
+
 // GenerationOptions are the owner's reasoning and context knobs for one model.
 // The zero value means "unset" everywhere: providers keep their built-in
 // behavior (Anthropic's shape-based adaptive effort, no reasoning fields on

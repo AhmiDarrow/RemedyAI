@@ -251,3 +251,25 @@ func TestNativeOutsideTurnGetsNoOwnerMemory(t *testing.T) {
 		t.Errorf("the rest of the context is still there: %v", ctx)
 	}
 }
+
+func TestLocalExplanationAndWorkPrompts(t *testing.T) {
+	ce, in := nativeCase(t, "local_binding")
+	for _, tc := range []struct {
+		msg           string
+		chat, noTools bool
+	}{
+		{"Explain why the sky looks blue in two sentences.", false, true},
+		{"How does gravity work?", false, true},
+		{"Why is my build failing?", false, false},
+		{"How does main.go work?", false, false},
+		{"Explain why the price changed today", false, false},
+		{"Read note.txt in the project", false, false},
+		{"Write a function in chat", true, true},
+	} {
+		in["message"], in["chat_mode"] = tc.msg, tc.chat
+		n, err := AssembleNative(ce.env, in)
+		if err != nil || n.NoTools != tc.noTools || strings.Contains(n.System, "file_write") || strings.Contains(n.System, "Call tools immediately") {
+			t.Errorf("%q: noTools=%v err=%v system=%.160s", tc.msg, n.NoTools, err, n.System)
+		}
+	}
+}

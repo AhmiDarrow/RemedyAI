@@ -239,3 +239,19 @@ func TestAnthropicContextWindowOverride(t *testing.T) {
 		t.Fatalf("override=%d", got)
 	}
 }
+
+func TestLocalParametersRespectModelOptIn(t *testing.T) {
+	opts := GenerationOptions{Effort: "high", ThinkingBudget: 4096}
+	for _, p := range []LocalParameters{{}, {Effort: true}, {Budget: true}, {Effort: true, Budget: true}} {
+		body := map[string]any{}
+		p.apply(body, opts)
+		if (body["reasoning_effort"] == "high") != p.Effort || (body["thinking_budget_tokens"] == 4096) != p.Budget {
+			t.Fatalf("%+v sent %+v", p, body)
+		}
+		body = map[string]any{}
+		p.apply(body, GenerationOptions{Effort: "none", ThinkingBudget: 4096})
+		if body["thinking_budget_tokens"] != nil {
+			t.Error("disabled thinking retained a budget")
+		}
+	}
+}

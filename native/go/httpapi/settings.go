@@ -57,7 +57,7 @@ var settableKeys = map[string]struct{}{
 	"retention_computer_shot_days": {}, "retention_undo_days": {}, "retention_log_days": {},
 	"memory_encrypt": {}, "allow_skill_creation": {}, "auto_approve_threshold": {},
 	"log_level": {}, "sarcasm_mode": {}, "claimidx_enabled": {}, "claimidx_public_ledger": {},
-	"enabled_providers": {}, "enabled_models": {}, "last_model_by_provider": {},
+	"enabled_providers": {}, "enabled_models": {}, "hidden_models": {}, "last_model_by_provider": {},
 	"skills_active_budget": {}, "browser_home_url": {}, "update_check": {}, "enabled_channels": {},
 	"messengers": {}, "assistant": {},
 	// Guards (guards.go, docs/SECURITY.md).
@@ -864,6 +864,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"claimidx_public_ledger":       cfgBool(cfg, "claimidx_public_ledger", false),
 		"enabled_providers":            cfg["enabled_providers"],
 		"enabled_models":               cfgMapOrEmpty(cfg, "enabled_models"),
+		"hidden_models":                cfgMapOrEmpty(cfg, "hidden_models"),
 		"last_model_by_provider":       cfgMapOrEmpty(cfg, "last_model_by_provider"),
 		"skills_active_budget":         cfgInt(cfg, "skills_active_budget", 80),
 		"browser_home_url":             normalizeBrowserHomeURL(cfgString(cfg, "browser_home_url", "")),

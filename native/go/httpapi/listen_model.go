@@ -204,6 +204,11 @@ func tryLiveModel(home string, cfg ConfigMap, provider, model, baseURL string) c
 			return nil
 		}
 	}
+	window := rmbWindow
+	var params providers.LocalParameters
+	if window == 0 {
+		window, params = customLocalOptions(prov, urlOut, key, modelID)
+	}
 	// With Sleev on, a cloud provider's requests go through the gateway.
 	urlOut, routeHeaders := sleevRoute(cfg, prov, urlOut)
 	if prov == "anthropic" {
@@ -218,13 +223,14 @@ func tryLiveModel(home string, cfg ConfigMap, provider, model, baseURL string) c
 		return nil
 	}
 	return &providers.OpenAICompat{
-		BaseURL: urlOut,
-		APIKey:  firstNonEmpty(key, "unused"),
-		Model:   modelID,
-		NCtx:    rmbWindow,
-		Family:  providers.FamilyFor(prov),
-		Gen:     generationOptionsFor(cfg, prov, modelID),
-		Headers: routeHeaders,
+		BaseURL:     urlOut,
+		APIKey:      firstNonEmpty(key, "unused"),
+		Model:       modelID,
+		NCtx:        window,
+		LocalParams: params,
+		Family:      providers.FamilyFor(prov),
+		Gen:         generationOptionsFor(cfg, prov, modelID),
+		Headers:     routeHeaders,
 	}
 }
 

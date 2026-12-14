@@ -163,3 +163,46 @@ func TestListModelsFindsTheLocalRuntimeOnItsOwnPort(t *testing.T) {
 		t.Fatalf("the loaded model is the provider's default: %s", text)
 	}
 }
+
+func TestCustomLocalModelUsesAdvertisedWindow(t *testing.T) {
+	t.Setenv("REMEDY_LIVE_MODELS", "1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"other","context_length":4096},{"id":"large","context_length":262144,"supported_parameters":["reasoning_effort","thinking_budget_tokens"]},{"id":"alt","max_model_len":32768},{"id":"bad","context_length":999999999}]}`))
+	}))
+	defer srv.Close()
+	base := srv.URL + "/v1"
+	cr, _ := promptBudgetServer(t, "llm_provider='custom'\nllm_model='large'\nllm_base_url='"+base+"'\nsetup_completed=true\n")
+	// A second endpoint discovered by the local scheduler must not steal this turn.
+	other := fakeModelsEndpoint(t, "unrelated")
+	if err := os.MkdirAll(filepath.Dir(rmbJSONPath(cr.HomeDir)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rmbJSONPath(cr.HomeDir), []byte(`{"last_coresidence":{"reuse_base_url":"`+other+`"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	req := TurnRequest{SessionID: "window", Prompt: "Read note.txt"}
+	live := cr.modelForTurn(req)
+	if live == nil || live.ContextWindow() != 262144 {
+		t.Fatalf("wrong live model window: %v", live)
+	}
+	p, err := cr.assemblePrompt(req, live)
+	if err != nil || !strings.Contains(p.System, "262144") || p.NoTools {
+		t.Fatalf("local work prompt: %.150s %v", p.System, err)
+	}
+	for id, want := range map[string]int{"missing": 0, "bad": 0, "alt": 32768, "other": 4096} {
+		if got, params := customLocalOptions("custom-local", base, "", id); got != want || params.Effort || params.Budget {
+			t.Errorf("%s window = %d, want %d", id, got, want)
+		}
+	}
+	if _, params := customLocalOptions("custom-local", base, "", "large"); !params.Effort || !params.Budget {
+		t.Fatal("selected model lost advertised controls")
+	}
+	t.Setenv("REMEDY_LIVE_MODELS", "0")
+	if n, params := customLocalOptions("custom", base, "", "large"); n != 0 || params.Effort || params.Budget {
+		t.Error("used discovery when disabled")
+	}
+}

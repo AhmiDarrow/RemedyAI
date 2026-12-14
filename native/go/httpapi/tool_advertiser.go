@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"github.com/AhmiDarrow/RemedyAI/native/go/cognition"
+	"github.com/AhmiDarrow/RemedyAI/native/go/mind/prompt"
 	"github.com/AhmiDarrow/RemedyAI/native/go/providers"
 	"github.com/AhmiDarrow/RemedyAI/native/go/tools"
 )
@@ -13,6 +14,22 @@ import (
 // local request fitter, so the model's own context window is the limit.
 func (r *CognitionTurnRunner) advertiseToolSurface(model cognition.Model, coding bool) {
 	r.configureToolSurface(model, coding, false)
+}
+
+// A single local file read needs neither mutation schemas nor the script catalog.
+// Keep the normal surface for plans, multi-step requests and cloud prefix caches.
+func (r *CognitionTurnRunner) configureTurnTools(model cognition.Model, req TurnRequest) {
+	if oc, ok := model.(*providers.OpenAICompat); ok && !req.ChatMode && !req.PlanMode &&
+		!isVisionHelperCompat(oc) && providers.IsLocalBaseURL(oc.BaseURL) && prompt.SingleFileRead(req.Prompt) {
+		for _, tool := range r.registryToolSurface(false) {
+			if tool.ID == "read" {
+				oc.LocalFit = true
+				oc.SetTools([]providers.RegistryTool{tool})
+				return
+			}
+		}
+	}
+	r.configureToolSurface(model, false, req.ChatMode)
 }
 
 func (r *CognitionTurnRunner) configureToolSurface(model cognition.Model, coding, chatMode bool) {
@@ -36,9 +53,6 @@ func (r *CognitionTurnRunner) configureToolSurface(model cognition.Model, coding
 		// context window, or the fitter would shred a long transcript.
 		if providers.IsLocalBaseURL(oc.BaseURL) {
 			oc.LocalFit = true
-			if oc.NCtx <= 0 {
-				oc.NCtx = providers.LocalContextWindow
-			}
 			// Desktop Chat mode is the no-tools path. Local models otherwise
 			// have to prefill the full registry and may still try to use it.
 			if chatMode {

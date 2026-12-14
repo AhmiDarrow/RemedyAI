@@ -63,6 +63,9 @@ Earlier notes follow on this page, newest first.
 
 ## 2.4.2 - A new endpoint answers right away
 
+- **Use the room your model offers.** Remedy reads the selected local model’s context window and honors a smaller limit you set. Compatible local models also receive your reasoning settings.
+- **Keep your picker tidy.** Hide models and bring them back without touching their files. Turn off Demo or confirm removal of a saved endpoint and its key in Settings.
+- **Less waiting on simple requests.** Reading one file sends just the read tool. Longer tasks still have access to the full tool catalog.
 - **No restart after changing the model.** A custom endpoint you save in Settings, or a new provider or model, answers your next message. Until now the chat kept going to the old one until Remedy was restarted.
 - **Short messages cost less.** Small talk such as “hi” on a local model now uses about 100 input tokens instead of about 6,700, and on a cloud model the tool list is about a quarter smaller.
 

@@ -1,6 +1,8 @@
 package prompt
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -153,7 +155,7 @@ func AssembleNative(env Env, input map[string]any) (Native, error) {
 	}
 	smallTalk := isChatOnlyMessage(msg) || (msg != "" && isFeelingPresenceQuestion(msg))
 	// Small talk needs no skill list; skill.search finds one when work comes.
-	if !smallTalk {
+	if !smallTalk && !isLocalBinding(t.bind) {
 		skills, _ := t.skillsCatalog(nativeSkillsListed, nativeSkillDescMax)
 		add(&ctx, "skills", skills)
 	}
@@ -172,7 +174,7 @@ func AssembleNative(env Env, input map[string]any) (Native, error) {
 		// A small local model gets one short system written for its window
 		// instead of the two-part layout.
 		out.System = slimForLocalBinding(t, sys, ctx)
-		out.NoTools = localPlainChat(t.in.Message)
+		out.NoTools = chat || (!t.planMode && (localPlainChat(msg) || localExplanation(msg)))
 		out.Sections = []Section{{Name: "local_slim_system", Text: out.System}}
 		return out, nil
 	}
@@ -212,32 +214,79 @@ func (t *turn) ruleSections(chat bool) []Section {
 	return out
 }
 
-// slimForLocalBinding rewrites the two-part prompt into the one short system
-// a small local model gets. The identity and runtime lines are the head; the
-// rules and this turn's context are the body it trims to the model's window.
+// A self-contained explanation needs no registry. Keep tools for questions
+// about the user's environment, current information and follow-up actions.
+var explanationStart = regexp.MustCompile("(?i)^(?:please )?(?:explain (?:why|how)|why (?:is|do|does)|how (?:does|do)) ")
+var explanationContext = regexp.MustCompile(`(?i)\b(my|our|this|that|these|those|it|today|now|current|latest|recent|yesterday|search|look up|web|online|sources?|cite|find|check|and then|weather|news|price|stock|email|calendar|you|your)\b`)
+
+func localExplanation(msg string) bool {
+	return cpLen(msg) <= 160 && !strings.Contains(msg, "\n") && explanationStart.MatchString(msg) &&
+		!explanationContext.MatchString(msg) && !toolHintRE.MatchString(msg) && !workShapeRE.MatchString(msg) && !requestWorkRE.MatchString(msg)
+}
+
+// Narrow only a complete, single-file request. A second task (edit, run,
+// compare, etc.) needs the full set of tools even when it starts with read.
+var singleFileRead = regexp.MustCompile(`(?i)^(?:please +)?(?:read|show|print|summarize|explain|display) +(?:me +)?(?:the +)?(?:contents? +of +)?(?:[a-z]:)?[a-z0-9_./\\-]+\.(?:` + workExts + `|log|ini|cfg|env|rst)(?: +in +(?:the +)?(?:project|workspace))?(?: +and +(?:return|show|print|output|summarize) +(?:only +)?(?:(?:its|the) +)?(?:contents?|text|it))?[.!?]?$`)
+
+// SingleFileRead identifies requests that only need the native read tool.
+func SingleFileRead(msg string) bool { return singleFileRead.MatchString(strings.TrimSpace(msg)) }
+
+// Native tools have different names from the original worker. Keep mode,
+// scope and owner rules ahead of optional context on small windows.
 func slimForLocalBinding(t *turn, sys []Section, ctx []Section) string {
-	head, body := sys, []Section(nil)
-	if len(sys) > 2 {
-		head, body = sys[:2], append(body, sys[2:]...)
+	msg := coerceText(t.in.Message)
+	if !t.planMode && localPlainChat(msg) {
+		system := slimSystemForLocal("", "", t.bind.Provider, t.bind.Model, maxReactSteps, msg, t.env.LocalWindow)
+		return system + "\nYour name is " + normalizeAgentName(t.id.Name) + ". Answer directly and naturally in the person’s language. Match their tone."
 	}
-	for _, s := range ctx {
-		if s.Name != ContextMarker {
-			body = append(body, s)
+	direct := t.in.ChatMode || (!t.planMode && localExplanation(msg))
+	parts := []string{"You are " + normalizeAgentName(t.id.Name) + ". Local model: " + t.bind.Model + ". " + languageSystemLine(t.id.UILanguage)}
+	readOnly := !direct && !t.planMode && SingleFileRead(msg)
+	if readOnly {
+		parts = append(parts, "Use read with the requested path, relative to the project unless absolute. Answer from the file. Line numbers are metadata.")
+	} else if direct {
+		parts = append(parts, "Answer directly in chat. No tools are available. Follow the requested format and length.")
+	} else {
+		parts = append(parts, "Answer questions directly. For actions, use the supplied tools, verify results and report the outcome. Never invent tool results or print tool calls.", nativeWorkUpdatesLine(t.id.WorkUpdates))
+	}
+	for _, s := range sys {
+		switch s.Name {
+		case "isolation", "messenger", "approvals", "plan_mode_addendum", "rmb":
+			parts = append(parts, s.Text)
+		case "personal_assistance":
+			if !direct && !readOnly {
+				parts = append(parts, s.Text)
+			}
 		}
 	}
-	for i := range body {
-		body[i].Sep = "\n\n"
+	for _, s := range ctx {
+		if s.Name == "rules" {
+			parts = append(parts, s.Text)
+		}
 	}
-	if len(body) > 0 {
-		body[0].Sep = ""
+	for _, s := range ctx {
+		switch s.Name {
+		case "memory", "soul", "alive":
+			if readOnly {
+				continue
+			}
+			parts = append(parts, s.Text)
+		case "workspace":
+			if !direct {
+				parts = append(parts, s.Text)
+			}
+		case "work_roots", "active_plan", "todos", "away", "computer_use":
+			if !direct && !readOnly {
+				parts = append(parts, s.Text)
+			}
+		}
 	}
-	system := slimSystemForLocal(Join(head), Join(body), t.bind.Provider, t.bind.Model,
-		maxReactSteps, t.in.Message, t.env.LocalWindow)
-	if localPlainChat(t.in.Message) {
-		system += "\nYour name is " + normalizeAgentName(t.id.Name) +
-			". Answer directly and naturally in the person’s language. Match their tone."
+	win := t.env.LocalWindow
+	if win < 2048 {
+		win = 8192
 	}
-	return system
+	parts = append([]string{"Context window: " + strconv.Itoa(win) + " tokens."}, parts...)
+	return cut(strings.Join(parts, "\n\n"), max(3000, win*3/4))
 }
 
 // localPlainChat is when slimSystemForLocal writes the short no-tools system:

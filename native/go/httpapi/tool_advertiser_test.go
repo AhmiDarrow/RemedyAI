@@ -136,3 +136,23 @@ func directSurfaceRunner(t *testing.T) *CognitionTurnRunner {
 	r.HomeDir = home
 	return r
 }
+
+func TestLocalReadSurfaceIsTurnSpecific(t *testing.T) {
+	r := NewCognitionTurnRunner(&cognition.ScriptedModel{})
+	oc := &providers.OpenAICompat{BaseURL: "http://127.0.0.1:1234/v1", Model: "large"}
+	for _, tc := range []struct {
+		msg      string
+		readOnly bool
+	}{
+		{"Read note.txt in the project and return only its contents.", true},
+		{"Summarize docs/intro.md", true},
+		{"Read main.go and fix the bug", false},
+		{"Show example.com", false},
+		{"Read main.go and run the tests", false},
+	} {
+		r.configureTurnTools(oc, TurnRequest{Prompt: tc.msg})
+		if !oc.LocalFit || len(oc.Tools) == 0 || (len(oc.Tools) == 1 && oc.ResolveToolName("read") == "read") != tc.readOnly {
+			t.Errorf("%q: tools=%d", tc.msg, len(oc.Tools))
+		}
+	}
+}

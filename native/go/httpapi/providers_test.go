@@ -388,3 +388,77 @@ func TestProbeProviderLiveSuccess(t *testing.T) {
 		t.Fatalf("model_list empty: %s", text)
 	}
 }
+
+func TestPickerRespectsVisibilityAfterSettingsSave(t *testing.T) {
+	s, _ := newProvidersTestServer(t)
+	for _, test := range []struct {
+		ids  any
+		demo bool
+	}{
+		{[]any{"openai"}, false}, {[]any{}, false}, {[]any{"demo"}, true}, {nil, true},
+	} {
+		if _, err := s.applySettingsUpdate(map[string]any{"enabled_providers": test.ids}); err != nil {
+			t.Fatal(err)
+		}
+		doc := s.listConnectedProviders()
+		found := false
+		for _, p := range doc["picker"].([]map[string]any) {
+			if p["id"] == "demo" {
+				found = true
+			}
+		}
+		if found != test.demo {
+			t.Fatalf("saved %v, demo=%v", test.ids, found)
+		}
+	}
+}
+
+func TestPickerFiltersLiveModelsAndRestores(t *testing.T) {
+	s, _ := newProvidersTestServer(t)
+	t.Setenv("REMEDY_LIVE_MODELS", "1")
+	url := fakeModelsEndpoint(t, "small", "large", "other")
+	for _, test := range []struct {
+		hidden map[string]any
+		want   int
+	}{
+		{map[string]any{"ollama": []any{"small"}}, 1},
+		{map[string]any{"ollama": []any{"small", "large"}}, 0},
+		{map[string]any{}, 2},
+	} {
+		if _, err := s.applySettingsUpdate(map[string]any{"enabled_models": map[string]any{"ollama": []any{"small", "large"}}, "hidden_models": test.hidden}); err != nil {
+			t.Fatal(err)
+		}
+		rows := s.listModels("ollama", url, "")["models"].([]map[string]any)
+		if len(rows) != test.want || (len(rows) == 1 && rows[0]["id"] != "large") {
+			t.Fatalf("hidden %v got %v", test.hidden, rows)
+		}
+		if len(s.listModelChoices("ollama", url, "", true)["models"].([]map[string]any)) != 3 {
+			t.Fatal("settings needs all choices")
+		}
+	}
+}
+
+func TestSavedProviderRemovalAndTemplateLabel(t *testing.T) {
+	s, home := newProvidersTestServer(t)
+	cfg := ConfigMap{"llm_provider": "custom-lab", "custom_llm_name": "Lab", "custom_providers": map[string]any{"custom-lab": map[string]any{"label": "Lab", "base_url": "http://127.0.0.1:1/v1", "auth": "none", "flavour": "openai"}}, "enabled_providers": []string{"custom-lab", "xai"}, "hidden_models": map[string]any{"custom-lab": []string{"small"}}}
+	if err := WriteConfig(DefaultConfigPath(home), cfg); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, row := range publicProviderCatalog(cfg) {
+		if row["name"] == "Lab" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("got %d Lab rows", count)
+	}
+	code, _, _ := doProvidersBody(t, s, http.MethodDelete, "/api/providers/custom/custom-lab", nil)
+	if code != http.StatusConflict {
+		t.Fatalf("active deletion status %d", code)
+	}
+	next := removeCustomSpec(cfg, "custom-lab")
+	if len(normalizeStringList(next["enabled_providers"])) != 1 || len(next["hidden_models"].(map[string]any)) != 0 {
+		t.Fatal("stale visibility settings")
+	}
+}

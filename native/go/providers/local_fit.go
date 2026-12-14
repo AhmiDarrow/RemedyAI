@@ -58,8 +58,8 @@ func envContextWindow() int {
 	if err != nil || n < 2048 {
 		return 0
 	}
-	if n > 256_000 {
-		n = 256_000
+	if n > MaxContextWindow {
+		n = MaxContextWindow
 	}
 	return n
 }

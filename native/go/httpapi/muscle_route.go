@@ -330,6 +330,17 @@ func applyMuscleRoute(home string, req TurnRequest, live cognition.Model) cognit
 	}
 	cfgProv := cfgString(cfg, "llm_provider", "")
 	cfgURL := cfgString(cfg, "llm_base_url", "")
+	// Auto-discovery must not replace a selected local endpoint with an
+	// unrelated service listening on a common local port.
+	selected := strings.ToLower(firstNonEmpty(sessionProv, cfgProv))
+	if policy == "auto" && (selected == "custom" || strings.HasPrefix(selected, "custom-") || selected == "anthropic") {
+		if a, ok := live.(*providers.Anthropic); ok && providers.IsLocalBaseURL(a.BaseURL) && a.Model != "" {
+			return live
+		}
+		if oc, ok := live.(*providers.OpenAICompat); ok && providers.IsLocalBaseURL(oc.BaseURL) && oc.Model != "" && oc.Model != "default" {
+			return live
+		}
+	}
 	activeCloud := false
 	if sessionProv != "" && !isLocalChatProvider(sessionProv, "") {
 		activeCloud = true

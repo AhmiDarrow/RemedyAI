@@ -36,10 +36,11 @@ func (s *Server) handleListConnectedProviders(w http.ResponseWriter, _ *http.Req
 }
 
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.listModels(
+	writeJSON(w, http.StatusOK, s.listModelChoices(
 		r.URL.Query().Get("provider"),
 		r.URL.Query().Get("base_url"),
 		r.URL.Query().Get("api_key"),
+		r.URL.Query().Get("include_hidden") == "1",
 	))
 }
 
@@ -55,64 +56,18 @@ func (s *Server) listConnectedProviders() map[string]any {
 	storedKeys := secret.LoadProviderKeys(home)
 
 	ollama := detectOllama("", 1200*time.Millisecond)
-	enabledRaw := cfg["enabled_providers"]
-	enabledModelsCfg, _ := asStringMap(cfg["enabled_models"])
+	enabledSet := effectiveProviderAllowlist(cfg["enabled_providers"])
 	lastBy, _ := asStringMap(cfg["last_model_by_provider"])
-
-	classified := make([]struct {
-		id        string
-		meta      map[string]any
-		connected bool
-		reason    string
-	}, 0, len(catalog))
-	connectedIDs := map[string]struct{}{}
-	catalogIDs := map[string]struct{}{}
-
+	items := make([]map[string]any, 0, len(catalog))
 	ollamaUp := ollama["available"] == true
 	for _, meta := range catalog {
 		pid, _ := meta["id"].(string)
 		if pid == "" {
 			continue
 		}
-		catalogIDs[pid] = struct{}{}
 		connected, reason := classifyProviderConnection(pid, cfg, home, storedKeys, keysSet, ollamaUp)
-		classified = append(classified, struct {
-			id        string
-			meta      map[string]any
-			connected bool
-			reason    string
-		}{pid, meta, connected, reason})
-		if connected {
-			connectedIDs[pid] = struct{}{}
-		}
-	}
-
-	enabledSet := effectiveProviderAllowlist(enabledRaw, catalogIDs, connectedIDs)
-
-	items := make([]map[string]any, 0, len(classified))
-	for _, row := range classified {
-		pid, meta, connected, reason := row.id, row.meta, row.connected, row.reason
 		enabled := enabledSet == nil || enabledSet[pid]
-		if pid == "demo" && connected {
-			enabled = true
-		}
 		models := cloneAnyMaps(meta["models"])
-		if pid != "demo" && enabledModelsCfg != nil {
-			if allowRaw, ok := enabledModelsCfg[pid]; ok {
-				allow := stringSetFromAny(allowRaw)
-				if len(allow) > 0 {
-					filtered := make([]map[string]any, 0, len(models))
-					for _, m := range models {
-						if id, _ := m["id"].(string); allow[id] {
-							filtered = append(filtered, m)
-						}
-					}
-					if len(filtered) >= 2 || len(models) <= 1 {
-						models = filtered
-					}
-				}
-			}
-		}
 		if pid == "ollama" && ollama["available"] == true {
 			if names, ok := ollama["models"].([]string); ok && len(names) > 0 {
 				models = make([]map[string]any, 0, len(names))
@@ -124,6 +79,7 @@ func (s *Server) listConnectedProviders() map[string]any {
 			}
 		}
 
+		models = visibleModels(cfg, pid, models)
 		lastModel := ""
 		if lastBy != nil {
 			lastModel = strings.TrimSpace(fmtString(lastBy[pid]))
@@ -307,71 +263,38 @@ func looksLikeXaiCredential(raw string) bool {
 	return len(s) >= 20
 }
 
-func effectiveProviderAllowlist(enabledRaw any, catalogIDs, connectedIDs map[string]struct{}) map[string]bool {
-	var enabledSet map[string]bool
-	switch t := enabledRaw.(type) {
-	case string:
-		if strings.TrimSpace(t) == "" {
-			return nil
-		}
-		enabledSet = map[string]bool{}
-		for _, part := range strings.Split(t, ",") {
-			if s := strings.ToLower(strings.TrimSpace(part)); s != "" {
-				enabledSet[s] = true
-			}
-		}
-	case []string:
-		if len(t) == 0 {
-			return nil
-		}
-		enabledSet = map[string]bool{}
-		for _, x := range t {
-			if s := strings.ToLower(strings.TrimSpace(x)); s != "" {
-				enabledSet[s] = true
-			}
-		}
-	case []any:
-		if len(t) == 0 {
-			return nil
-		}
-		enabledSet = map[string]bool{}
-		for _, x := range t {
-			if s := strings.ToLower(strings.TrimSpace(fmtString(x))); s != "" {
-				enabledSet[s] = true
-			}
-		}
-	default:
+// An absent setting enables everything. An explicit empty list hides everything.
+func effectiveProviderAllowlist(raw any) map[string]bool {
+	if raw == nil || raw == "" {
 		return nil
 	}
-	if len(enabledSet) == 0 {
-		return nil
+	return stringSetFromAny(normalizeStringList(raw))
+}
+
+// Apply the same visibility rules after discovery and to the initial catalog.
+func visibleModels(cfg ConfigMap, pid string, rows []map[string]any) []map[string]any {
+	enabled, _ := asStringMap(cfg["enabled_models"])
+	hidden, _ := asStringMap(cfg["hidden_models"])
+	allow, deny := stringSetFromAny(enabled[pid]), stringSetFromAny(hidden[pid])
+	if len(allow) == 0 && len(deny) == 0 {
+		return rows
 	}
-	// Buggy Settings save: allowlist == currently connected → treat as all-on.
-	onlyConnected := true
-	for id := range enabledSet {
-		if id == "demo" {
-			continue
-		}
-		if _, ok := connectedIDs[id]; !ok {
-			onlyConnected = false
-			break
-		}
-	}
-	if onlyConnected {
-		missing := 0
-		for id := range catalogIDs {
-			if !enabledSet[id] {
-				missing++
-			}
-		}
-		if missing >= 2 {
-			return nil
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		id := fmtString(row["id"])
+		if !deny[id] && (len(allow) == 0 || allow[id]) {
+			out = append(out, row)
 		}
 	}
-	return enabledSet
+	return out
 }
 
 func (s *Server) listModels(reqProvider, overrideURL, overrideKey string) map[string]any {
+	return s.listModelChoices(reqProvider, overrideURL, overrideKey, false)
+}
+
+// Settings needs the unfiltered list to preview local edits before Save.
+func (s *Server) listModelChoices(reqProvider, overrideURL, overrideKey string, includeHidden bool) map[string]any {
 	cfg := LoadConfig(s.homeDir)
 	home := ResolveHomeDir(s.homeDir)
 	activeProvider := strings.ToLower(strings.TrimSpace(firstNonEmpty(
@@ -570,6 +493,9 @@ func (s *Server) listModels(reqProvider, overrideURL, overrideKey string) map[st
 	// The default is the owner's own choice, or what the provider itself says
 	// (the model a local runtime has loaded). Remedy never recommends one: with
 	// neither, there is no default and the owner picks.
+	if !includeHidden {
+		mergedRows = visibleModels(cfg, configuredProvider, mergedRows)
+	}
 	preferred := []string{configuredID}
 	if lastBy, ok := asStringMap(cfg["last_model_by_provider"]); ok {
 		preferred = append(preferred, strings.TrimSpace(fmtString(lastBy[configuredProvider])))
@@ -851,6 +777,17 @@ func discoverModels(baseURL, apiKey, providerHint string, timeout time.Duration)
 			row["context_window"] = ctxWin
 		} else if ctxWin := m["context_length"]; ctxWin != nil {
 			row["context_window"] = ctxWin
+		} else if ctxWin := m["max_model_len"]; ctxWin != nil {
+			row["context_window"] = ctxWin
+		}
+		// Only forward known, explicitly advertised request parameters.
+		if params, ok := m["supported_parameters"].([]any); ok {
+			for _, param := range params {
+				switch param {
+				case "reasoning_effort", "thinking_budget_tokens":
+					row["supports_"+param.(string)] = true
+				}
+			}
 		}
 		models = append(models, row)
 	}

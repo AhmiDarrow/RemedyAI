@@ -176,7 +176,7 @@ func (r *CognitionTurnRunner) modelForTurn(req TurnRequest) cognition.Model {
 			}
 		}
 		live = applyMuscleRoute(home, req, live)
-		r.configureToolSurface(live, false, req.ChatMode)
+		r.configureTurnTools(live, req)
 		return wrapGPUSchedule(home, live)
 	}
 	return r.Model
@@ -210,7 +210,7 @@ type assembledPrompt struct {
 	NoTools bool
 }
 
-func (r *CognitionTurnRunner) assemblePrompt(req TurnRequest) (assembledPrompt, error) {
+func (r *CognitionTurnRunner) assemblePrompt(req TurnRequest, live cognition.Model) (assembledPrompt, error) {
 	if r == nil || !r.nativeOn() {
 		return assembledPrompt{}, errors.New("the prompt needs its sources (memory, plan, checklist)")
 	}
@@ -230,7 +230,11 @@ func (r *CognitionTurnRunner) assemblePrompt(req TurnRequest) (assembledPrompt, 
 	if proj := strings.TrimSpace(req.ProjectPath); proj != "" && !isUnsetProjectPath(proj) {
 		input["project_path"] = proj
 	}
-	n, err := prompt.AssembleNative(r.nativePromptEnv(LoadConfig(r.HomeDir)), input)
+	env := r.nativePromptEnv(LoadConfig(r.HomeDir))
+	if live != nil && live.ContextWindow() > 0 {
+		env.LocalWindow = live.ContextWindow()
+	}
+	n, err := prompt.AssembleNative(env, input)
 	if err != nil {
 		return assembledPrompt{}, fmt.Errorf("native prompt: %w", err)
 	}
@@ -268,7 +272,7 @@ func (r *CognitionTurnRunner) RunTurn(ctx context.Context, req TurnRequest, emit
 	// message alone.
 	turnContext := ""
 	if r.nativeOn() {
-		assembled, err := r.assemblePrompt(req)
+		assembled, err := r.assemblePrompt(req, live)
 		if err != nil {
 			return fmt.Errorf("prompt.assemble required: %w", err)
 		}
@@ -631,7 +635,7 @@ func (r *CognitionTurnRunner) fallbackModel(req TurnRequest, live cognition.Mode
 	if alt == nil || sameChatEndpoint(live, alt) {
 		return nil
 	}
-	r.configureToolSurface(alt, false, req.ChatMode)
+	r.configureTurnTools(alt, req)
 	return wrapGPUSchedule(r.HomeDir, alt)
 }
 

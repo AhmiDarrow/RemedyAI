@@ -18,12 +18,12 @@ const userProviderPrefix = "custom-"
 var slugRE = regexp.MustCompile(`[^a-z0-9]+`)
 
 type customProviderRequest struct {
-	Name        string  `json:"name"`
-	BaseURL     string  `json:"base_url"`
-	APIKey      string  `json:"api_key"`
-	Flavour     string  `json:"flavour"`
-	RequiresKey *bool   `json:"requires_key"`
-	ID          string  `json:"id"`
+	Name        string `json:"name"`
+	BaseURL     string `json:"base_url"`
+	APIKey      string `json:"api_key"`
+	Flavour     string `json:"flavour"`
+	RequiresKey *bool  `json:"requires_key"`
+	ID          string `json:"id"`
 }
 
 type providerProbeRequest struct {
@@ -163,7 +163,25 @@ func removeCustomSpec(cfg ConfigMap, pid string) ConfigMap {
 			table[k] = v
 		}
 	}
-	delete(table, strings.ToLower(strings.TrimSpace(pid)))
+	pid = strings.ToLower(strings.TrimSpace(pid))
+	delete(table, pid)
+	for _, k := range []string{"enabled_models", "hidden_models", "last_model_by_provider"} {
+		if m, ok := asStringMap(cfg[k]); ok {
+			m = maps.Clone(m)
+			delete(m, pid)
+			cfg[k] = m
+		}
+	}
+	if raw := cfg["enabled_providers"]; raw != nil {
+		list := normalizeStringList(raw)
+		kept := list[:0]
+		for _, id := range list {
+			if id != pid {
+				kept = append(kept, id)
+			}
+		}
+		cfg["enabled_providers"] = kept
+	}
 	cfg["custom_providers"] = table
 	return cfg
 }
@@ -307,11 +325,24 @@ func (s *Server) handleDeleteCustomProvider(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "no such saved endpoint"})
 		return
 	}
-	if err := editConfig(s.homeDir, func(cfg ConfigMap) { maps.Copy(cfg, removeCustomSpec(cfg, pid)) }); err != nil {
+	active := false
+	if err := editConfig(s.homeDir, func(cfg ConfigMap) {
+		active = strings.EqualFold(cfgString(cfg, "llm_provider", ""), pid)
+		if !active {
+			maps.Copy(cfg, removeCustomSpec(cfg, pid))
+		}
+	}); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
 		return
 	}
-	_ = secret.SetProviderSecret(ResolveHomeDir(s.homeDir), pid, "")
+	if active {
+		writeJSON(w, http.StatusConflict, map[string]string{"detail": "Select and save another provider before removing the active endpoint."})
+		return
+	}
+	if err := secret.SetProviderSecret(ResolveHomeDir(s.homeDir), pid, ""); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Endpoint removed, but its saved key could not be cleared."})
+		return
+	}
 	s.publishModelChanged("custom_providers")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": pid})
 }

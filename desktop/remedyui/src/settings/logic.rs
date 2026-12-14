@@ -748,6 +748,7 @@ pub struct SaveDraft {
     pub enabled_providers: Vec<String>,
     pub catalog_ids: Vec<String>,
     pub enabled_models: Value,
+    pub hidden_models: Value,
     pub messengers_dirty: bool,
     pub messengers: Option<Value>,
     pub assistant: Value,
@@ -808,6 +809,7 @@ impl Default for SaveDraft {
             enabled_providers: Vec::new(),
             catalog_ids: Vec::new(),
             enabled_models: json!({}),
+            hidden_models: json!({}),
             messengers_dirty: false,
             messengers: None,
             assistant: json!({}),
@@ -959,6 +961,7 @@ pub fn save_body(d: &SaveDraft) -> Result<Value, String> {
     }
     let models = if d.enabled_models.is_object() { d.enabled_models.clone() } else { json!({}) };
     body.insert("enabled_models".into(), models);
+    body.insert("hidden_models".into(), d.hidden_models.clone());
     if !d.api_key.trim().is_empty() {
         body.insert("llm_api_key".into(), json!(d.api_key));
     }

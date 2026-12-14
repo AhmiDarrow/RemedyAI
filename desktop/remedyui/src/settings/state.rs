@@ -131,6 +131,8 @@ pub struct Settings {
     pub providers_touched: Signal<bool>,
     pub enabled_providers: Signal<Vec<String>>,
     pub enabled_models: Signal<Value>,
+    pub hidden_models: Signal<Value>,
+    pub all_providers: Signal<bool>,
     pub skills_budget: Signal<f64>,
     pub xai: Signal<Value>,
 
@@ -290,6 +292,8 @@ impl Settings {
             providers_touched: Signal::new(false),
             enabled_providers: Signal::new(Vec::new()),
             enabled_models: Signal::new(json!({})),
+            hidden_models: Signal::new(json!({})),
+            all_providers: Signal::new(true),
             skills_budget: Signal::new(80.0),
             xai: Signal::new(Value::Null),
             project_path: Signal::new(String::new()),
@@ -425,6 +429,7 @@ impl Settings {
             Prov::new("custom", "Custom endpoint", "", ""),
         ]);
         s.models.set(vec!["grok-4".into(), "grok-4-fast".into()]);
+        s.all_providers.set(false);
         s.enabled_providers.set(vec!["demo".into(), "xai".into(), "ollama".into(), "custom".into()]);
         s.xai.set(json!({"connected": true, "auth_method": "api_key", "has_api_key": true}));
         s.messengers.set(json!([
@@ -600,6 +605,8 @@ impl Settings {
         self.advanced_schema.set(v.get("advanced_schema").cloned().unwrap_or_else(|| json!([])));
         self.vision_enabled.set_if_changed(jbool(v, "vision_enabled", false));
         self.vision_force.set_if_changed(jbool(v, "vision_force_decode", false));
+        self.hidden_models.set(v.get("hidden_models").filter(|x| x.is_object()).cloned().unwrap_or_else(|| json!({})));
+        self.all_providers.set(!v["enabled_providers"].is_array());
         if let Some(list) = v.get("enabled_providers").and_then(|x| x.as_array()) {
             self.enabled_providers.set(list.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect());
         }
@@ -634,7 +641,7 @@ impl Settings {
                 let rows = v.get("providers").and_then(|x| x.as_array()).or_else(|| v.as_array());
                 if let Some(rows) = rows {
                     let provs = rows.iter().filter_map(Prov::from_row).collect::<Vec<_>>();
-                    if self.enabled_providers.get().is_empty() {
+                    if self.all_providers.get() {
                         self.enabled_providers.set(provs.iter().map(|p| p.id.clone()).collect());
                     }
                     self.catalog.set(provs);
@@ -660,8 +667,9 @@ impl Settings {
             .map(|p| p.base_url.clone())
             .unwrap_or_default();
         let url = crate::setup::model::discovery_url(&pid, &form_url, &catalog_url);
-        let q = crate::setup::model::models_request_path(&pid, &url);
+        let q = crate::setup::model::models_request_path(&pid, &url) + "&include_hidden=1";
         http::request(self, "GET", q, None, move |out| {
+            if self.provider.get() != pid { return; }
             match out {
                 Ok(v) => {
                     let page = crate::model_picker::parse_models_page(&v);
@@ -961,6 +969,7 @@ impl Settings {
         d.enabled_providers = self.enabled_providers.get();
         d.catalog_ids = self.catalog.get().into_iter().map(|p| p.id).collect();
         d.enabled_models = self.enabled_models.get();
+        d.hidden_models = self.hidden_models.get();
         d.messengers_dirty = self.messengers_dirty.get();
         d.messengers = logic::messengers_update(&self.messengers.get(), &self.messenger_drafts.get());
         d.assistant = self.assistant_draft.get();
