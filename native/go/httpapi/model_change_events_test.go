@@ -63,6 +63,21 @@ func TestSavedEndpointAndModelChangesTellOpenWindows(t *testing.T) {
 	settingsEvent("llm_provider")
 
 	code, _, text = doProvidersBody(t, s, http.MethodDelete, "/api/providers/custom/"+body["id"].(string), nil)
+	if code != http.StatusConflict {
+		t.Fatalf("active endpoint deletion status=%d body=%s", code, text)
+	}
+
+	// Move off the active endpoint before removing it. A rejected deletion
+	// must not send a spurious custom_providers change to the open windows.
+	code, _, text = doProvidersBody(t, s, http.MethodPut, "/api/settings", map[string]any{
+		"llm_provider": "demo", "llm_model": "demo",
+	})
+	if code != http.StatusOK {
+		t.Fatalf("switch status=%d body=%s", code, text)
+	}
+	settingsEvent("llm_provider")
+
+	code, _, text = doProvidersBody(t, s, http.MethodDelete, "/api/providers/custom/"+body["id"].(string), nil)
 	if code != http.StatusOK {
 		t.Fatalf("delete status=%d body=%s", code, text)
 	}
